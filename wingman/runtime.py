@@ -3,11 +3,14 @@ import contextlib
 import hashlib
 import json
 import time
+from dataclasses import replace
+from pathlib import Path
 from .codex import Codex
 from .prompts import instructions
 from .store import dumps
-from .tools import ToolService, TOOLS
+from .tools import CORPORATE_READ, ToolService, TOOLS
 from .hosts import Host
+from .remote_launcher import verify_workspace
 
 
 class Runtime:
@@ -21,6 +24,10 @@ class Runtime:
         self.host_errors = {hid: None for hid in self.hosts}
         self.retry_attempts = {hid: 0 for hid in self.hosts}
         self.next_retry_at = {hid: None for hid in self.hosts}
+        self.last_heartbeat = {hid: None for hid in self.hosts}
+        self.endpoint_index = {hid: 0 for hid in self.hosts}
+        self.connected_host = dict(self.hosts)
+        self.started_hosts = set()
         self.connecting = {hid: False for hid in self.hosts}
         self.transport_exited = {hid: False for hid in self.hosts}
         self.host_locks = {hid: asyncio.Lock() for hid in self.hosts}
@@ -37,6 +44,8 @@ class Runtime:
         self.error = None
         self.stopping = False
         self.s.set_meta('default_project_host', config.default_project_host)
+        for hid in self.hosts:
+            self.s.corporate_agent(hid)
         self.publish_hosts()
 
     def new_client(self, hid):
@@ -48,7 +57,7 @@ class Runtime:
             if self.clients.get(hid) is not client or not self.host_online[hid]:
                 raise RuntimeError('Stale execution-host connection')
             return await self.on_request(msg, hid)
-        client = Codex(self.config, event, request, host=self.hosts[hid])
+        client = Codex(self.config, event, request, host=self.connected_host[hid])
         return client
 
     def publish_hosts(self):
@@ -58,6 +67,8 @@ class Runtime:
             'error': self.host_errors[hid],
             'reconnecting': self.connecting[hid], 'retry_attempts': self.retry_attempts[hid],
             'next_retry_at': self.next_retry_at[hid],
+            'last_heartbeat': self.last_heartbeat[hid],
+            'connected_via': self.connected_host[hid].ssh_target if self.host_online[hid] else None,
         } for hid, h in self.hosts.items()})
 
     async def mirror(self, project_id):
@@ -65,12 +76,18 @@ class Runtime:
             return
         project = self.s.one('select host_id from projects where id=?', (project_id,))
         if project:
-            spec = self.hosts.get(project['host_id'])
+            spec = self.connected_host.get(project['host_id'])
             if spec and spec.ssh_target:
                 await spec.sync(self.s, project_id)
 
+    async def check_account(self, hid, client):
+        if self.hosts[hid].account:
+            response = await client.rpc('account/read', {'refreshToken': False}, timeout=10)
+            if not response.get('account'):
+                raise RuntimeError('Codex is signed out on this host; waiting for its authorized user to sign in')
+
     def retry_later(self, hid):
-        if self.hosts[hid].ssh_target and not self.stopping:
+        if not self.stopping:
             delay = min(self.config.host_retry_max_seconds,
                         self.config.host_retry_seconds * 2 ** min(self.retry_attempts[hid], 16))
             self.retry_attempts[hid] += 1
@@ -78,6 +95,7 @@ class Runtime:
 
     async def start_host(self, hid):
         async with self.host_locks[hid]:
+            self.started_hosts.add(hid)
             self.connecting[hid] = True
             self.host_online[hid] = False
             self.publish_hosts()
@@ -93,6 +111,13 @@ class Runtime:
                 actors = {a['id'] for a in self.s.rows('select id from agents where host_id=?', (hid,))}
                 self.loaded.difference_update(actors)
                 self.turn_done = {key: value for key, value in self.turn_done.items() if key[0] != hid}
+                spec = self.hosts[hid]
+                if spec.targets:
+                    selected = spec.targets[self.endpoint_index[hid] % len(spec.targets)]
+                    self.connected_host[hid] = replace(spec, ssh_target=selected, alternates=())
+                else:
+                    verify_workspace(Path(spec.root), spec.account)
+                    Path(spec.root).mkdir(parents=True, exist_ok=True)
                 client = self.new_client(hid)
                 self.clients[hid] = client
                 self.transport_exited[hid] = False
@@ -101,9 +126,10 @@ class Runtime:
                 # Bound a stalled SSH/app-server handshake, not only TCP connection setup.
                 async with asyncio.timeout(20):
                     await client.start()
+                    await self.check_account(hid, client)
                     available = (await client.rpc('model/list', {})).get('data', [])
-                    if self.hosts[hid].ssh_target:
-                        await self.hosts[hid].sync(self.s)
+                    if spec.ssh_target:
+                        await self.connected_host[hid].sync(self.s)
                 if self.transport_exited[hid]:
                     raise ConnectionError('Codex transport closed during host initialization')
                 model = self.config.model or next((m['model'] for m in available if m.get('isDefault')), None)
@@ -117,6 +143,7 @@ class Runtime:
                     self.model, self.online, self.error = model, True, None
                     self.s.set_meta('model', model)
                 self.retry_attempts[hid], self.next_retry_at[hid] = 0, None
+                self.last_heartbeat[hid] = time.time()
                 self.s.event('host.ready', {'host_id': hid, 'model': model, 'transport_pid': client.proc.pid})
             except Exception as exc:
                 with contextlib.suppress(Exception):
@@ -125,6 +152,7 @@ class Runtime:
                 self.host_online[hid], self.host_errors[hid] = False, error
                 if hid == 'mac':
                     self.online, self.error = False, error
+                self.endpoint_index[hid] += 1
                 self.retry_later(hid)
                 self.s.event('host.start_error', {'host_id': hid, 'error': error})
             finally:
@@ -144,8 +172,21 @@ class Runtime:
                         self.next_retry_at[hid] is None or time.time() >= self.next_retry_at[hid]):
                     self.s.event('host.retry', {'host_id': hid, 'attempt': self.retry_attempts[hid]})
                     await self.start_host(hid)
+                elif self.host_online[hid] and time.time() - (self.last_heartbeat[hid] or 0) >= self.config.host_heartbeat_seconds:
+                    try:
+                        await self.check_account(hid, self.clients[hid])
+                        await self.clients[hid].rpc('model/list', {}, timeout=10)
+                    except Exception:
+                        self.s.event('host.heartbeat_failed', {'host_id': hid})
+                        await self.clients[hid].close()
+                        if self.host_online[hid]:
+                            await self.on_event({'method': 'wingman/runtimeExited'}, hid)
+                    else:
+                        if self.host_online[hid]:
+                            self.last_heartbeat[hid] = time.time()
+                            self.publish_hosts()
                 await asyncio.sleep(min(1, self.config.host_retry_seconds))
-        await asyncio.gather(*(watch(hid) for hid, host in self.hosts.items() if host.ssh_target))
+        await asyncio.gather(*(watch(hid) for hid in self.hosts if hid != 'mac' or hid in self.started_hosts))
 
     async def on_request(self, message, host_id='mac'):
         p = message.get('params', {})
@@ -160,7 +201,7 @@ class Runtime:
                 call_id = p['threadId'] + ':' + p['callId']
                 result = self.tools.call(call_id, actor['id'], p['tool'], a)
                 success = True
-                if p['tool'] != 'wm_status':
+                if p['tool'] not in {'wm_status', 'wm_corporate_read'}:
                     pid = a.get('project_id') or actor['project_id']
                     if p['tool'] == 'wm_project_create':
                         pid = a['slug']
@@ -215,31 +256,30 @@ class Runtime:
         elif method == 'wingman/runtimeExited':
             self.transport_exited[host_id] = True
             self.host_online[host_id] = False
-            self.host_errors[host_id] = ('Owned Codex transport exited; automatic SSH reconnection pending'
-                                         if self.hosts[host_id].ssh_target else
-                                         'Owned Codex transport exited; restart Wingman to recover the Mac coordinator')
+            self.host_errors[host_id] = 'Owned Codex transport exited; automatic reconnection pending'
             if host_id == 'mac':
                 self.online = False
                 self.error = self.host_errors[host_id]
             if not self.connecting[host_id] and self.next_retry_at[host_id] is None:
+                self.endpoint_index[host_id] += 1
                 self.retry_later(host_id)
             self.publish_hosts()
             if not self.stopping:
                 self.s.event('host.offline', {'host_id': host_id, 'error': self.host_errors[host_id]})
 
     async def ensure_thread(self, actor):
-        if actor['id'] in self.loaded:
-            return actor['thread_id']
         hid = actor['host_id']
         spec, client = self.hosts[hid], self.clients[hid]
-        await self.mirror(actor['project_id'])
         workspace = spec.workspace(actor['project_id'])
         if not spec.ssh_target:
-            from pathlib import Path
+            verify_workspace(Path(workspace), spec.account)
             Path(workspace).mkdir(parents=True, exist_ok=True)
+        if actor['id'] in self.loaded:
+            return actor['thread_id']
+        await self.mirror(actor['project_id'])
         params = {'cwd': workspace, 'model': self.models[hid], 'sandbox': 'danger-full-access',
                   'approvalPolicy': 'never', 'developerInstructions': instructions(actor, spec.root),
-                  'dynamicTools': TOOLS}
+                  'dynamicTools': [TOOLS[0], CORPORATE_READ] if actor['role'] == 'CorporateFixer' else TOOLS}
         if actor['thread_id']:
             params.pop('dynamicTools')  # Restored from durable rollout metadata on resume.
             response = await client.rpc('thread/resume', {**params, 'threadId': actor['thread_id'], 'excludeTurns': True})
@@ -257,6 +297,8 @@ class Runtime:
         hid = actor['host_id']
         try:
             tid = await self.ensure_thread(actor)
+            if actor['role'] == 'CorporateFixer':
+                s.execute("update agents set last_message='' where id=?", (actor['id'],))
             response = await self.clients[hid].rpc('turn/start', {'threadId': tid, 'input': [{'type': 'text',
                 'text': f'Wingman durable inbox job {job["id"]}; kind={job["kind"]}; attempt={job["attempts"]}.\n' + job['body']}]})
             turn_id = response['turn']['id']
@@ -273,11 +315,14 @@ class Runtime:
             with s.tx():
                 s.execute("update jobs set state='completed',finished=? where id=?", (time.time(), job['id']))
                 s.execute("update agents set state='idle',error=null where id=?", (actor['id'],))
+                if actor['role'] == 'CorporateFixer':
+                    report = s.one('select last_message from agents where id=?', (actor['id'],))['last_message']
+                    s.corporate_result(job, report or 'The turn ended without a verified report.')
         except asyncio.CancelledError:
             # Keep running state for startup recovery; do not assume a cancelled coroutine undid effects.
             raise
         except Exception as exc:
-            if self.hosts[hid].ssh_target and not self.host_online[hid]:
+            if not self.host_online[hid]:
                 # Recovery waits for old-session cleanup. Keep the claim until then, so
                 # queued work cannot overlap the interrupted turn or burn retry attempts offline.
                 s.event('job.transport_interrupted', {'job_id': job['id'], 'error': str(exc)}, actor['id'], actor['project_id'])
@@ -286,7 +331,9 @@ class Runtime:
                 s.execute("update jobs set state='failed',error=?,finished=? where id=?", (str(exc), time.time(), job['id']))
                 s.execute("update agents set state='error',error=? where id=?", (str(exc), actor['id']))
                 s.event('job.failed', {'job_id': job['id'], 'error': str(exc)}, actor['id'], actor['project_id'])
-                if actor['id'] != 'ProjectMaster':
+                if actor['role'] == 'CorporateFixer':
+                    s.corporate_result(job, 'Execution failed: ' + str(exc))
+                elif actor['id'] != 'ProjectMaster':
                     s.enqueue('ProjectMaster', f'Agent {actor["id"]} job {job["id"]} failed: {exc}. '
                               'Inspect durable state, coordinate a bounded recovery or escalate through Butler.',
                               actor['project_id'], 'failure', 'job-failure:' + job['id'])
@@ -323,8 +370,8 @@ class Runtime:
             s.set_meta('last_audit', now)
             problems = {
                 'stalled_tickets': s.rows("select id,project_id,title,status,assignee,updated from tickets where status in ('blocked','in_progress','queued','review') and updated<?", (now - self.config.audit_seconds,)),
-                'errors': s.rows("select id,project_id,error from agents where state='error'"),
-                'silent_active_agents': s.rows("select id,project_id,last_activity from agents where state='running' and last_activity<?", (now - self.config.audit_seconds,)),
+                'errors': s.rows("select id,project_id,error from agents where state='error' and role!='CorporateFixer'"),
+                'silent_active_agents': s.rows("select id,project_id,last_activity from agents where state='running' and role!='CorporateFixer' and last_activity<?", (now - self.config.audit_seconds,)),
                 'idle_unfinished_projects': s.rows("""select p.id,p.status,p.updated from projects p
                     where p.status!='completed' and p.updated<?
                     and (p.status!='awaiting_user' or not exists

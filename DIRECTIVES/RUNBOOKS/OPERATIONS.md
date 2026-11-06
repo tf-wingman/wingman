@@ -13,7 +13,8 @@ under the ignored `runtime/` directory. Start regenerates the plist for the curr
 checkout path. It does not install a login item.
 After logout/reboot, run start again. `status`, `stop`, and `restart` manage only this label.
 The controller waits until launchd removes the old job before loading a replacement, and
-start/restart report ready only after HTTP, Telegram and all configured Codex execution hosts are online.
+start/restart report ready after HTTP, Telegram and the coordinator are online. Unavailable
+optional workers are listed and retried in the background.
 
 ## State and observability
 
@@ -50,28 +51,36 @@ is attempted on an acknowledgment timeout in a running service.
 
 ## Configuration
 
-Ignored `.secret` holds TELEGRAM_BOT_TOKEN and TELEGRAM_ALLOWED_USERNAME. Keep mode 0600.
+Ignored `.secret` holds TELEGRAM_BOT_TOKEN. Keep mode 0600. The sole Telegram operator is
+fixed by `TELEGRAM_OPERATOR` in `wingman/config.py`; environment overrides cannot change it.
 The token is used only by the Telegram adapter, excluded from child-process environment and
 never included in agent prompts. Initial private-message username validation binds numeric user ID.
-Other-account update contents are discarded. Changes of authorized account require an explicit
-operator migration rather than silently rebinding to an impersonating username.
+Other-account update contents are discarded. On an approved operator change, the previous binding
+and unsent messages are retired. The next private message from the new username binds its numeric ID.
 
 Environment overrides: WINGMAN_ROOT, WINGMAN_PORT, WINGMAN_MODEL (otherwise each host's account default),
 WINGMAN_CONCURRENCY (default 8), WINGMAN_AUDIT_SECONDS (300), CODEX_BIN,
 WINGMAN_HOSTS_FILE (default hosts.local.json in the checkout), WINGMAN_DEFAULT_PROJECT_HOST
 (otherwise from the local host file, or mac for a local-only install),
-WINGMAN_HOST_RETRY_SECONDS (5), WINGMAN_HOST_RETRY_MAX_SECONDS (60).
+WINGMAN_HOST_RETRY_SECONDS (5), WINGMAN_HOST_RETRY_MAX_SECONDS (60),
+WINGMAN_HOST_HEARTBEAT_SECONDS (30).
 WINGMAN_AGENTS=0 and WINGMAN_TELEGRAM=0 support isolated local preview/testing.
 Codex config overrides disable inherited desktop MCP/plugins only for the owned runtime.
 The user's on-disk Codex configuration is never modified. Built-in web search remains live.
 
-## Two-host operation
+## Fleet operation
 
 `hosts.example.json` shows a two-slot coordinator and a six-slot SSH worker. Copy it to
 `hosts.local.json` and set the actual SSH target, remote absolute paths and preferred project
-host. Host placement is durable per project and inherited by newly spawned workers.
-Existing delivered projects remain on the Mac. Do not change placement or copy persistent
-threads between machines as an ad hoc migration.
+host. Add further worker entries and optional alternate LAN addresses. Pin each address
+to its host key; use `known_hosts_file` for a private fleet pin file when needed.
+New projects use available fleet capacity, preferring the configured worker on ties.
+Existing projects keep their host and persistent thread IDs.
+
+Set the authorized OS `account` and a project `root` inside that user's real `~/workspace`
+tree on every host. The controller DB can remain at its existing path; it is not an agent
+workspace. Legacy source can be copied into the workspace while delivered services retain
+their existing state and paths. See [fleet access rules](../SCOPES/FLEET.md).
 
 Use a trusted SSH host key and the worker's own signed-in Codex. Configure the absolute paths
 to its Python and launcher in the local file. No remote Telegram poller is started.
@@ -95,6 +104,14 @@ seconds until it succeeds. Startup failures also enter this loop. Each handshake
 timeout in addition to SSH's 5-second TCP connect timeout. Strict host-key checks stay enabled.
 No manual service restart is needed after SSH/Codex becomes available again. `/health` exposes
 reconnecting, retry_attempts and next_retry_at; the tracker shows the next retry while offline.
+The 30-second heartbeat checks the responding Codex process and its account status.
+If a transport fails, the next attempt can use an alternate address of the same host.
+
+CorporateFixer jobs and results go through Butler's private route. Butler routes by intent using
+[its routing directive](../SPECS/BUTLER-ROUTING.md); the fixer can page through project tasks,
+rooms and the active operator's Telegram history, but cannot post to them or wake peers.
+The silence fallback uses actual successful delivery time, queues at most one status update
+per unanswered inbound message, and cancels a queued fallback if a normal reply arrives first.
 
 Recovery closes the old owned connection, cancels its remaining job tasks, and requeues only
 that host's interrupted claims with a warning to inspect durable state/files before repeating

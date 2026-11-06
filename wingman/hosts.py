@@ -16,25 +16,48 @@ class Host:
     python: str = 'python3'
     launcher: str = ''
     codex_bin: str = 'codex'
+    account: str | None = None
+    alternates: tuple[str, ...] = ()
+    known_hosts_file: str | None = None
 
     def __post_init__(self):
         if not re.fullmatch(r'[a-z][a-z0-9-]*', self.id) or not self.root.startswith('/') or self.capacity < 1:
             raise ValueError('Invalid execution host')
-        if self.ssh_target and (self.ssh_target.startswith('-') or not re.fullmatch(r'[\w.@:-]+', self.ssh_target)):
-            raise ValueError('Invalid SSH target')
+        object.__setattr__(self, 'alternates', tuple(self.alternates))
+        for target in self.targets:
+            if target.startswith('-') or not re.fullmatch(r'[\w.@:-]+', target):
+                raise ValueError('Invalid SSH target')
+            if self.account and target.split('@', 1)[0] != self.account:
+                raise ValueError('SSH target must use the authorized account')
+        if self.account and not re.fullmatch(r'[a-z_][a-z0-9_-]*', self.account):
+            raise ValueError('Invalid authorized account')
+        if self.alternates and not self.ssh_target:
+            raise ValueError('SSH alternates require a primary target')
         if self.ssh_target and not self.launcher.startswith('/'):
             raise ValueError('Remote launcher must be an absolute path')
 
     def workspace(self, project_id=None):
         return posixpath.join(self.root, project_id) if project_id else self.root
 
-    def command(self, mode='serve'):
-        remote = [self.python, self.launcher, mode, '--root', self.root, '--codex', self.codex_bin]
-        return ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2',
-                self.ssh_target, shlex.join(remote)]
+    @property
+    def targets(self):
+        return (self.ssh_target, *self.alternates) if self.ssh_target else ()
 
-    async def sync(self, store, project_id=None):
+    def command(self, mode='serve', target=None):
+        remote = [self.python, self.launcher, mode, '--root', self.root, '--codex', self.codex_bin]
+        if self.account:
+            remote += ['--account', self.account]
+        args = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2',
+                '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes']
+        if self.known_hosts_file:
+            args += ['-o', 'UserKnownHostsFile=' + self.known_hosts_file, '-o', 'GlobalKnownHostsFile=/dev/null']
+        target = target or self.ssh_target
+        if target not in self.targets:
+            raise ValueError('Unknown SSH endpoint')
+        return args + [target, shlex.join(remote)]
+
+    async def sync(self, store, project_id=None, *, target=None):
         if not self.ssh_target:
             return
         files = []
@@ -45,7 +68,7 @@ class Host:
             path = store.root / 'Communication' / room / 'messages.md'
             if path.exists():
                 files.append({'path': f'Communication/{room}/messages.md', 'content': path.read_text()})
-        proc = await asyncio.create_subprocess_exec(*self.command('sync'), stdin=asyncio.subprocess.PIPE,
+        proc = await asyncio.create_subprocess_exec(*self.command('sync', target), stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
             out, err = await asyncio.wait_for(proc.communicate(json.dumps({'files': files}).encode()), 20)

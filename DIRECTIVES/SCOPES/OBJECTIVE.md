@@ -2,6 +2,9 @@
 
 Source: supplied goal-objective.md attachment. This record deliberately excludes its bot credential.
 
+This is the original build record. The current agent workspace and access rules
+in [FLEET.md](FLEET.md) supersede the original product work directory.
+
 ## Boundaries
 
 - Build from scratch using the prototype and research as references. The replacement

@@ -3,7 +3,9 @@ import asyncio
 import json
 import time
 import httpx
-from .store import dumps
+from .store import dumps, uid
+
+BUTLER_SILENCE_SECONDS = 600
 
 
 class TelegramAPIError(RuntimeError):
@@ -45,6 +47,25 @@ class Telegram:
         self.s.set_meta('bot_username', bot['username'])
         return {'id': bot['id'], 'username': bot['username'], 'webhook': False}
 
+    def reconcile_operator(self):
+        """Retire the previous account's binding and unsent messages before polling."""
+        s = self.s
+        with s.tx():
+            previous = s.meta('telegram_bound_username')
+            if previous is None and s.meta('telegram_user_id') is not None:
+                row = s.one('select payload from telegram_updates where accepted=1 order by id desc limit 1')
+                previous = json.loads(row['payload']).get('message', {}).get('from', {}).get('username') if row else None
+            if previous and previous.casefold() == self.config.username.casefold():
+                s.set_meta('telegram_bound_username', self.config.username)
+                return
+            if s.meta('chat_id') is not None or s.meta('telegram_user_id') is not None:
+                s.execute("delete from meta where key in ('telegram_user_id','chat_id','telegram_bound_username','telegram_latest_inbound')")
+                s.execute("update outbox set state='cancelled',error='Telegram operator changed' where state='pending'")
+                s.execute("""update jobs set state='cancelled',error='Telegram operator changed',finished=?
+                             where state='queued' and (kind in ('telegram','corporate','corporate_result') or agent_id='Butler')""",
+                          (time.time(),))
+                s.event('telegram.operator_reset', {})
+
     def ingest(self, update):
         s = self.s
         with s.tx():
@@ -65,8 +86,16 @@ class Telegram:
             s.set_meta('telegram_offset', update['update_id'] + 1)
             if not accepted:
                 return False
+            if s.meta('chat_id') != chat['id']:
+                s.execute('update projects set chat_id=?', (chat['id'],))
             s.set_meta('telegram_user_id', sender['id'])
+            s.set_meta('telegram_bound_username', self.config.username)
             s.set_meta('chat_id', chat['id'])
+            now = time.time()
+            stamp = msg.get('date')
+            s.set_meta('telegram_latest_inbound', {'id': update['update_id'], 'chat_id': chat['id'],
+                       'at': min(now, stamp) if isinstance(stamp, (int, float)) and stamp > 0 else now,
+                       'text': text[:500]})
             reply = msg.get('reply_to_message', {})
             original = s.one('select question_id,text from outbox where chat_id=? and message_id=?',
                              (chat['id'], reply.get('message_id', -1)))
@@ -77,6 +106,36 @@ class Telegram:
             s.enqueue('Butler', dumps(body), kind='telegram', dedupe=f'telegram:{update["update_id"]}')
             s.event('telegram.received', {'message_id': msg['message_id'], 'chat_id': chat['id']}, 'Butler')
         return True
+
+    def fallback_due(self, inbound, now):
+        return bool(inbound and inbound['chat_id'] == self.s.meta('chat_id')
+                    and now - inbound['at'] >= BUTLER_SILENCE_SECONDS
+                    and not self.s.one("select id from outbox where chat_id=? and state='sent' and sent_at>=?",
+                                       (inbound['chat_id'], inbound['at'])))
+
+    def enqueue_silence_update(self, now=None):
+        if not self.online:
+            return False
+        s, now = self.s, time.time() if now is None else now
+        with s.tx():
+            inbound = s.meta('telegram_latest_inbound')
+            if not self.fallback_due(inbound, now):
+                return False
+            if s.one('select id from outbox where fallback_for=?', (inbound['id'],)):
+                return False
+            jobs = {r['state']: r['n'] for r in s.rows(
+                "select state,count(*) n from jobs where state in ('queued','running') group by state")}
+            pending = s.one("select count(*) n from questions where status='open'")['n']
+            active = s.rows("select name,status from projects where status!='completed' order by updated desc limit 2")
+            projects = '; '.join(f"{p['name'][:45]} ({p['status'].replace('_',' ')})" for p in active)
+            request = ' '.join(inbound['text'].split())[:90]
+            text = (f'Quick update: no reply yet on “{request}”. '
+                    f'{jobs.get("running", 0)} active, {jobs.get("queued", 0)} queued, {pending} open questions.'
+                    + (f' {projects}.' if projects else ''))
+            s.execute('insert into outbox(id,chat_id,text,created,fallback_for) values(?,?,?,?,?)',
+                      (uid('out'), inbound['chat_id'], text, now, inbound['id']))
+            s.event('telegram.silence_update', {'update_id': inbound['id']}, 'Butler')
+            return True
 
     async def poll(self):
         failures = 0
@@ -104,9 +163,14 @@ class Telegram:
         if s.meta('telegram_send_after', 0) > time.time():
             return False
         with s.tx():
-            out = s.one("select * from outbox where state='pending' order by created limit 1")
+            out = s.one("select * from outbox where state='pending' order by fallback_for is not null,created limit 1")
             if not out:
                 return False
+            inbound = s.meta('telegram_latest_inbound')
+            if out['chat_id'] != s.meta('chat_id') or (out['fallback_for'] is not None and (
+                    not inbound or inbound['id'] != out['fallback_for'] or not self.fallback_due(inbound, time.time()))):
+                s.execute("update outbox set state='cancelled',error='Superseded Telegram delivery' where id=?", (out['id'],))
+                return True
             s.execute("update outbox set state='sending' where id=?", (out['id'],))
         try:
             sent = await self.api('sendMessage', {'chat_id': out['chat_id'], 'text': out['text'],
@@ -135,13 +199,15 @@ class Telegram:
                           kind='delivery_error', dedupe='delivery-error:' + out['id'])
             return True
         with s.tx():
-            s.execute("update outbox set state='sent',message_id=?,error=null where id=?", (sent['message_id'], out['id']))
+            s.execute("update outbox set state='sent',message_id=?,error=null,sent_at=? where id=?",
+                      (sent['message_id'], time.time(), out['id']))
             s.set_meta('telegram_send_after', time.time() + 1.05)
             s.event('telegram.sent', {'outbox_id': out['id'], 'message_id': sent['message_id']}, 'Butler')
         return True
 
     async def send_loop(self):
         while True:
+            self.enqueue_silence_update()
             if not await self.send_one():
                 await asyncio.sleep(.5)
             else:

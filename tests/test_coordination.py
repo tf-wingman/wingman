@@ -307,6 +307,7 @@ def test_http_tracker_and_documents(tmp_path):
         assert 'WINGMAN' in client.get('/').text
         assert client.get('/static/app.js').status_code == 200
         assert client.get('/health').json()['service'] == 'wingman-newman'
-        assert len(client.get('/api/state').json()['agents']) == 2
+        assert {a['id'] for a in client.get('/api/state').json()['agents']} == {
+            'Butler', 'ProjectMaster', 'CorporateFixer'}
         assert client.get('/api/tickets/missing').status_code == 404
         assert client.get('/api/document', params={'project_id': '../escape', 'path': '../../x'}).status_code == 400

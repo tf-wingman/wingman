@@ -36,8 +36,8 @@ def wait_ready():
             if state.get('service') == 'wingman-newman' and state.get('codex_online') and state.get('telegram_online'):
                 offline = [name for name, host in state.get('hosts', {}).items() if not host['online']]
                 if offline:
-                    sys.exit('Coordinator online, but execution hosts are offline: ' + ', '.join(offline) +
-                             '. Assigned work stays queued; SSH reconnection will retry automatically. Inspect /health.')
+                    print('Coordinator online; waiting for optional fleet hosts: ' + ', '.join(offline) +
+                          '. Assigned work stays queued and reconnection is automatic.')
                 return
             if state.get('codex_error'):
                 sys.exit('Service loaded, but Codex is not ready: ' + state['codex_error'])

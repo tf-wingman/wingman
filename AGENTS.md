@@ -9,7 +9,9 @@ preserve queued work and durable thread identities, and never silently relocate 
 Read DIRECTIVES/INDEX.md and DIRECTIVES/PLANS/IMPLEMENTATION.md before changes.
 Keep credentials in ignored `.secret` and machine details in ignored `hosts.local.json`.
 Never copy either into source, prompts, logs, screenshots, or shareable documentation.
-Generated products belong in ~/neuralForge/wingman, never this source checkout.
+Agent work and generated product source belong in the configured project workspace
+under the assigned account's real ~/workspace tree, never this source checkout.
+Follow DIRECTIVES/SCOPES/FLEET.md, including the absolute exclusion of /mn/courier.
 After Wingman is operational, its agents are directed only by the human Telegram channel.
 The development agent may observe and repair Wingman infrastructure, but must not send instructions
 to Wingman agents, edit their project directives/tickets, or implement the generated products.

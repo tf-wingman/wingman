@@ -20,7 +20,7 @@ TOOLS = [
     tool('wm_status', 'Read shared project registry, tickets, questions, agents, room messages and pending work. Start each turn here.',
          {'project_id': S}),
     tool('wm_project_create', 'ProjectMaster only: register a new project, create DIRECTIVES, wake ProductMaster and notify Butler.',
-         {'slug': S, 'name': S, 'request': S, 'chat_id': I}, ['slug', 'name', 'request', 'chat_id']),
+         {'slug': S, 'name': S, 'request': S, 'chat_id': I, 'host_id': S}, ['slug', 'name', 'request', 'chat_id']),
     tool('wm_project_update', 'Update project status/summary. Only ProductMaster may complete, after verified tickets and product acceptance.',
          {'project_id': S, 'status': S, 'summary': S}, ['project_id', 'status', 'summary']),
     tool('wm_document', 'List/read/write canonical shared DIRECTIVES Markdown. Writes require expected_version (0 for new). Files mirror atomically.',
@@ -44,6 +44,13 @@ TOOLS = [
     tool('wm_spawn', 'Masters: create another named independent specialist instance. It stays idle until messaged or assigned a ticket.',
          {'project_id': S, 'role': S, 'instance': S}, ['project_id', 'role', 'instance']),
 ]
+
+
+CORPORATE_READ = tool('wm_corporate_read', 'CorporateFixer only: page through read-only Wingman records. '
+                      'Use project_id or room to narrow results; for document contents specify path.',
+                      {'collection': {'type': 'string', 'enum': ['projects', 'tickets', 'comments', 'messages',
+                        'agents', 'jobs', 'questions', 'documents', 'telegram_inbox', 'telegram_outbox']},
+                       'project_id': S, 'room': S, 'path': S, 'offset': I, 'limit': I}, ['collection'])
 
 
 def telegram_chunks(text, limit=3500):
@@ -85,6 +92,8 @@ class ToolService:
             s.execute('insert into tool_calls values(?,?,?,?,?)',
                       (call_id, agent_id, name, dumps(result), time.time()))
             s.event('tool.' + name, {'call_id': call_id}, agent_id, args.get('project_id') or agent['project_id'])
+        if name in {'wm_status', 'wm_corporate_read'} or (name == 'wm_document' and args.get('action') in {'read', 'list'}):
+            return result
         try:
             s.project_files()
         except OSError as exc:
@@ -92,6 +101,54 @@ class ToolService:
             # Canonical mutation committed: retries return the same result; startup retries the mirror.
             result = {**result, 'projection_warning': str(exc)} if isinstance(result, dict) else result
         return result
+
+    def corporate_read(self, args):
+        tables = {
+            'projects': ('projects r', 'r.id', 'r.*', 'r.created, r.id'),
+            'tickets': ('tickets r', 'r.project_id', 'r.*', 'r.created, r.id'),
+            'comments': ('comments r join tickets t on t.id=r.ticket_id', 't.project_id', 'r.*', 'r.id'),
+            'messages': ('messages r', 'r.project_id', 'r.*', 'r.id'),
+            'agents': ('agents r', 'r.project_id', 'r.*', 'r.id'),
+            'jobs': ('jobs r', 'r.project_id', 'r.*', 'r.created, r.id'),
+            'questions': ('questions r', 'r.project_id', 'r.*', 'r.created, r.id'),
+            'documents': ('documents r', 'r.project_id', 'r.project_id,r.path,r.version,r.author,r.updated', 'r.updated, r.path'),
+            'telegram_inbox': ('telegram_updates r', None, 'r.id,r.created,json_extract(r.payload,\'$.message.text\') text', 'r.id'),
+            'telegram_outbox': ('outbox r', None, 'r.id,r.text,r.state,r.created,r.sent_at', 'r.created,r.id'),
+        }
+        collection = args['collection']
+        if collection not in tables:
+            raise ValueError('Unknown CorporateFixer collection')
+        table, project_col, columns, order = tables[collection]
+        limit, offset = args.get('limit', 20), args.get('offset', 0)
+        if not isinstance(limit, int) or not 1 <= limit <= 50 or not isinstance(offset, int) or offset < 0:
+            raise ValueError('Use limit 1–50 and nonnegative offset')
+        filters, values = [], []
+        if collection == 'telegram_inbox':
+            filters.append("r.accepted=1 and json_extract(r.payload,'$.message.from.id')=?")
+            values.append(self.s.meta('telegram_user_id'))
+        if collection == 'telegram_outbox':
+            filters.append('r.chat_id=?')
+            values.append(self.s.meta('chat_id'))
+        if args.get('project_id'):
+            if not project_col:
+                raise ValueError('This collection does not belong to a project')
+            filters.append(project_col + '=?')
+            values.append(args['project_id'])
+        if args.get('room'):
+            if collection != 'messages' or args['room'] not in {'Room1', 'Room2'}:
+                raise ValueError('Room applies only to messages')
+            filters.append('r.room=?')
+            values.append(args['room'])
+        if args.get('path'):
+            if collection != 'documents' or not args.get('project_id'):
+                raise ValueError('A document path requires its project ID')
+            filters.append('r.path=?')
+            values.append(args['path'])
+            columns = 'r.*'
+        where = ' where ' + ' and '.join(filters) if filters else ''
+        rows = self.s.rows(f'select {columns} from {table}{where} order by {order} desc limit ? offset ?',
+                           (*values, limit + 1, offset))
+        return {'records': rows[:limit], 'next_offset': offset + limit if len(rows) > limit else None}
 
     def scope(self, agent, project_id):
         if not self.s.one('select id from projects where id=?', (project_id,)):
@@ -107,16 +164,24 @@ class ToolService:
     def _dispatch(self, actor, name, a):
         s, role, aid = self.s, actor['role'], actor['id']
         pid = a.get('project_id') or actor['project_id']
+        if role == 'CorporateFixer' and name not in {'wm_status', 'wm_corporate_read'}:
+            raise ValueError('CorporateFixer has no project or room mutation tools')
+        if name == 'wm_corporate_read':
+            self.require(actor, {'CorporateFixer'})
+            return self.corporate_read(a)
         if name == 'wm_status':
             state = s.snapshot(pid)
             for item in state['projects']:
                 host = state['hosts'].get(item['host_id'], {'root': str(s.root)})
                 item['execution_workspace'] = host['root'].rstrip('/') + '/' + item['id']
             # Exclude verbose provider and Telegram data from every model context.
+            if role not in {'Butler', 'CorporateFixer'}:
+                state['agents'] = [entry for entry in state['agents'] if entry['role'] != 'CorporateFixer']
+                state['jobs'] = [entry for entry in state['jobs'] if not entry['kind'].startswith('corporate')]
             return {k: v for k, v in state.items() if k not in {'outbox', 'events'}}
         if name == 'wm_project_create':
             self.require(actor, {'ProjectMaster'})
-            return s.create_project(a['slug'], a['name'], a['request'], a['chat_id'])
+            return s.create_project(a['slug'], a['name'], a['request'], a['chat_id'], a.get('host_id'))
         if name == 'wm_project_update':
             self.require(actor, MASTER_ROLES - {'Butler'})
             self.scope(actor, pid)
@@ -146,6 +211,29 @@ class ToolService:
             self.require(actor, {'ProductMaster', 'TechMaster'} | WORKERS)
             return s.write_document(pid, path, a['content'], aid, a['expected_version'])
         if name == 'wm_message':
+            target = a.get('target') or ''
+            if target == 'CorporateFixer' or target.startswith('CorporateFixer@'):
+                self.require(actor, {'Butler'})
+                if pid is not None:
+                    raise ValueError('CorporateFixer cannot be assigned to a project')
+                host_id = target.partition('@')[2] or 'mac'
+                host = s.meta('execution_hosts', {}).get(host_id)
+                if host is None:
+                    raise ValueError('Unknown CorporateFixer execution host')
+                incoming = s.one("""select id,body from jobs
+                                    where agent_id='Butler' and kind='telegram' and state='running'""")
+                if incoming is None:
+                    raise ValueError('CorporateFixer requires an active human Telegram request')
+                human = json.loads(incoming['body'].split('\n[Runtime recovery:', 1)[0])
+                if human.get('source') != 'authorized_human_telegram' or human.get('chat_id') != s.meta('chat_id'):
+                    raise ValueError('CorporateFixer requires the currently authorized operator')
+                fixer = s.corporate_agent(host_id)
+                body = dumps({'source': 'authorized_human_telegram', 'request': human['text'],
+                              'assigned_host': host_id, 'host_scope': a['body']})
+                job = s.enqueue(fixer, body, kind='corporate',
+                                dedupe=f"corporate:{incoming['id']}:{host_id}")
+                return {'job_id': job['id'], 'host_id': host_id, 'host_online': host['online'],
+                        'delivery': 'private', 'state': job['state']}
             if pid:
                 self.scope(actor, pid)
             room = a['room']

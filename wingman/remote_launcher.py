@@ -5,11 +5,23 @@ import contextlib
 import fcntl
 import json
 import os
+import pwd
 from pathlib import Path, PurePosixPath
 import re
 import signal
 import sys
 import tomllib
+
+
+def verify_workspace(root, account):
+    if not account:
+        return
+    owner = pwd.getpwuid(os.geteuid())
+    boundary = Path(owner.pw_dir) / 'workspace'
+    if owner.pw_name != account:
+        raise PermissionError('Wingman is running as an unauthorized account')
+    if boundary.resolve() != boundary or not root.resolve().is_relative_to(boundary):
+        raise PermissionError('Wingman execution must remain inside the account workspace')
 
 
 def sync_files(root, payload):
@@ -91,11 +103,16 @@ async def serve(root, codex):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('mode', choices=['serve', 'sync'])
+    p.add_argument('mode', choices=['serve', 'sync', 'probe'])
     p.add_argument('--root', required=True)
     p.add_argument('--codex', default='codex')
+    p.add_argument('--account')
     a = p.parse_args()
     root = Path(a.root).expanduser().resolve()
+    verify_workspace(root, a.account)
+    if a.mode == 'probe':
+        print(json.dumps({'account': pwd.getpwuid(os.geteuid()).pw_name, 'threads': os.cpu_count()}))
+        return
     root.mkdir(parents=True, exist_ok=True)
     if a.mode == 'sync':
         state = root / 'ProjectTracker'

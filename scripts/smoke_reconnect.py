@@ -22,7 +22,7 @@ async def main():
     if not host or not host.ssh_target:
         parser.error('Select a configured SSH host with --host')
     root = Path('/tmp/wingman/ssh-reconnect-smoke')
-    remote = replace(host, root='/tmp/wingman/ssh-reconnect-smoke')
+    remote = replace(host, root=host.root + '/.wingman-smoke/reconnect')
     s = Store(root)
     r = Runtime(Config(root=root, hosts={'mac': Host('mac', str(root), 1), host_id: remote},
                        host_retry_seconds=1, host_retry_max_seconds=2), s)
@@ -45,6 +45,7 @@ async def main():
                           'elapsed_seconds': round(time.monotonic() - started, 2),
                           'old_ssh_pid': old_pid, 'new_ssh_pid': r.clients[host_id].proc.pid,
                           'remote_hostname': probe['stdout'].strip(),
+                          'endpoint_changed': r.connected_host[host_id].ssh_target != host.ssh_target,
                           'retry_events': len(s.rows("select id from events where kind='host.retry'"))}))
     finally:
         if watcher:

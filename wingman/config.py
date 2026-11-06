@@ -2,9 +2,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import json
 import os
+import pwd
 from .hosts import Host
 
 SOURCE = Path(__file__).resolve().parents[1]
+TELEGRAM_OPERATOR = 'telegram_operator'
 
 
 @dataclass
@@ -22,6 +24,7 @@ class Config:
     default_project_host: str = 'mac'
     host_retry_seconds: float = 5
     host_retry_max_seconds: float = 60
+    host_heartbeat_seconds: float = 30
 
     @classmethod
     def load(cls):
@@ -37,16 +40,21 @@ class Config:
         host_file = Path(values.get('WINGMAN_HOSTS_FILE', str(SOURCE / 'hosts.local.json'))).expanduser()
         settings = json.loads(host_file.read_text()) if host_file.exists() else {}
         hosts = {name: Host(id=name, **data) for name, data in settings.get('hosts', {}).items()}
-        if 'mac' in hosts:
-            from dataclasses import replace
-            hosts['mac'] = replace(hosts['mac'], root=str(root))
+        if 'mac' not in hosts and hosts:
+            raise ValueError('The local coordinator entry mac is required')
+        if not hosts:
+            account = pwd.getpwuid(os.geteuid())
+            work = Path(account.pw_dir) / 'workspace/wingman-projects'
+            hosts['mac'] = Host('mac', str(work), 2, account=account.pw_name)
+        if hosts['mac'].ssh_target:
+            raise ValueError('The coordinator must be local')
         default_host = values.get('WINGMAN_DEFAULT_PROJECT_HOST', settings.get('default_project_host', 'mac'))
         if hosts and default_host not in hosts:
             raise ValueError('Default project host is not configured')
         return cls(
             root=root,
             token=values.get('TELEGRAM_BOT_TOKEN', ''),
-            username=values.get('TELEGRAM_ALLOWED_USERNAME', '').strip().lstrip('@'),
+            username=TELEGRAM_OPERATOR,
             codex_bin=values.get('CODEX_BIN', 'codex'),
             model=values.get('WINGMAN_MODEL') or None,
             concurrency=int(values.get('WINGMAN_CONCURRENCY', '8')),
@@ -56,4 +64,5 @@ class Config:
             hosts=hosts, default_project_host=default_host,
             host_retry_seconds=max(1, float(values.get('WINGMAN_HOST_RETRY_SECONDS', '5'))),
             host_retry_max_seconds=max(1, float(values.get('WINGMAN_HOST_RETRY_MAX_SECONDS', '60'))),
+            host_heartbeat_seconds=max(1, float(values.get('WINGMAN_HOST_HEARTBEAT_SECONDS', '30'))),
         )

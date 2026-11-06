@@ -8,7 +8,7 @@ import time
 import uuid
 
 ROLES = {'Butler', 'ProjectMaster', 'ProductMaster', 'TechMaster',
-         'BackendCoder', 'FrontendCoder', 'MobileCoder', 'TestMaster'}
+         'BackendCoder', 'FrontendCoder', 'MobileCoder', 'TestMaster', 'CorporateFixer'}
 WORKERS = {'BackendCoder', 'FrontendCoder', 'MobileCoder', 'TestMaster'}
 MASTER_ROLES = {'Butler', 'ProjectMaster', 'ProductMaster', 'TechMaster'}
 
@@ -22,8 +22,9 @@ def dumps(value):
 
 
 class Store:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, work_root: Path | None = None):
         self.root = root.resolve()
+        self.work_root = work_root.resolve() if work_root else self.root
         tracker = self.root / 'ProjectTracker'
         tracker.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(tracker / 'wingman.sqlite3', isolation_level=None)
@@ -86,9 +87,16 @@ class Store:
         for table in ['projects', 'agents']:
             if 'host_id' not in {r['name'] for r in self.rows(f'pragma table_info({table})')}:
                 self.execute(f"alter table {table} add column host_id text not null default 'mac'")
+        columns = {r['name'] for r in self.rows('pragma table_info(outbox)')}
+        if 'sent_at' not in columns:
+            self.execute('alter table outbox add column sent_at real')
+        if 'fallback_for' not in columns:
+            self.execute('alter table outbox add column fallback_for integer')
+        self.execute('create unique index if not exists one_fallback_per_update on outbox(fallback_for)')
         with self.tx():
             self.agent('Butler')
             self.agent('ProjectMaster')
+            self.corporate_agent('mac')
 
     @contextmanager
     def tx(self):
@@ -125,6 +133,8 @@ class Store:
     def agent(self, role, project_id=None, instance='1'):
         if role not in ROLES:
             raise ValueError('Unknown agent role')
+        if role == 'CorporateFixer':
+            raise ValueError('CorporateFixer is provisioned only by the private fleet route')
         if role in {'Butler', 'ProjectMaster'}:
             project_id = None
             aid = role
@@ -139,6 +149,16 @@ class Store:
                      (aid, role, project_id, time.time(), host_id))
         return self.one('select * from agents where id=?', (aid,))
 
+    def corporate_agent(self, host_id):
+        aid = 'CorporateFixer' if host_id == 'mac' else f'CorporateFixer@{host_id}'
+        self.execute('insert or ignore into agents(id,role,last_activity,host_id) values(?,?,?,?)',
+                     (aid, 'CorporateFixer', time.time(), host_id))
+        return aid
+
+    def corporate_result(self, job, text):
+        self.enqueue('Butler', f"Private CorporateFixer result ({job['agent_id']}, {job['id']}):\n{text}",
+                     kind='corporate_result', dedupe='corporate-result:' + job['id'])
+
     def enqueue(self, agent_id, body, project_id=None, kind='message', dedupe=None):
         if not self.one('select id from agents where id=?', (agent_id,)):
             raise ValueError('Unknown recipient')
@@ -152,6 +172,8 @@ class Store:
     def message(self, sender, body, project_id=None, target=None, room='Room2'):
         if room not in {'Room1', 'Room2'}:
             raise ValueError('Unknown room')
+        if sender.startswith('CorporateFixer') or (target or '').startswith('CorporateFixer'):
+            raise ValueError('CorporateFixer does not use project rooms')
         cur = self.execute('insert into messages(room,project_id,sender,target,body,created) values(?,?,?,?,?,?)',
                            (room, project_id, sender, target, body, time.time()))
         if target:
@@ -159,13 +181,13 @@ class Store:
                          dedupe=f'message:{cur.lastrowid}')
         return {'message_id': cur.lastrowid, 'target': target, 'delivery': 'queued' if target else 'room_only'}
 
-    def create_project(self, slug, name, request, chat_id):
+    def create_project(self, slug, name, request, chat_id, host_id=None):
         if not re.fullmatch(r'[a-z][a-z0-9-]{1,47}', slug) or slug in {'communication', 'projecttracker'}:
             raise ValueError('Use a lowercase slug with 2–48 characters')
         old = self.one('select * from projects where id=?', (slug,))
         if old:
             return old
-        folder = self.root / slug
+        folder = self.project_workspace(slug)
         if folder.exists() and not (folder / 'DIRECTIVES').exists():
             raise ValueError('Directory already exists without Wingman directives')
         if not self.one('select id from telegram_updates where accepted=1 limit 1') and not self.meta('test_mode'):
@@ -174,7 +196,18 @@ class Store:
         if known_chat and int(chat_id) != int(known_chat):
             raise ValueError('Unknown Telegram conversation')
         now = time.time()
-        host_id = self.meta('default_project_host', 'mac')
+        hosts = self.meta('execution_hosts', {})
+        preferred = self.meta('default_project_host', 'mac')
+        if host_id and host_id not in hosts:
+            raise ValueError('Unknown project execution host')
+        if not host_id:
+            online = [hid for hid, host in hosts.items() if hid != 'mac' and host['online']]
+            if preferred != 'mac' and online:
+                counts = {r['host_id']: r['n'] for r in self.rows(
+                    "select host_id,count(*) n from projects where status!='completed' group by host_id")}
+                host_id = min(online, key=lambda hid: (counts.get(hid, 0) / hosts[hid]['capacity'], hid != preferred, hid))
+            else:
+                host_id = preferred
         self.execute('insert into projects(id,name,request,chat_id,created,updated,host_id) values(?,?,?,?,?,?,?)',
                      (slug, name, request, int(chat_id), now, now, host_id))
         for role in ['ProductMaster', 'TechMaster']:
@@ -193,12 +226,18 @@ class Store:
         self.event('project.created', {'name': name}, 'ProjectMaster', slug)
         return self.one('select * from projects where id=?', (slug,))
 
+    def project_workspace(self, project_id):
+        workspace = (self.work_root / project_id).resolve()
+        if workspace != self.work_root / project_id:
+            raise ValueError('Project workspace must not redirect through a symlink')
+        return workspace
+
     def document_path(self, project_id, path):
         if not self.one('select id from projects where id=?', (project_id,)):
             raise ValueError('Unknown project')
         if not path.startswith('DIRECTIVES/') or not path.endswith('.md'):
             raise ValueError('Shared documents must be Markdown inside DIRECTIVES/')
-        base = (self.root / project_id).resolve()
+        base = self.project_workspace(project_id)
         destination = (base / path).resolve()
         if not destination.is_relative_to(base / 'DIRECTIVES'):
             raise ValueError('Document path escapes project DIRECTIVES')
@@ -220,9 +259,12 @@ class Store:
     def project_files(self):
         """Rebuildable, ordered projection. Called synchronously on the service event loop."""
         for project in self.rows('select * from projects'):
-            base = self.root / project['id']
+            base = self.project_workspace(project['id'])
             for section in ['SCOPES', 'SPECS', 'HARNESS', 'RESEARCH', 'PLANS', 'RUNBOOKS', 'EVALS', 'NOTES', 'DESIGNS']:
-                (base / 'DIRECTIVES' / section).mkdir(parents=True, exist_ok=True)
+                folder = (base / 'DIRECTIVES' / section).resolve()
+                if not folder.is_relative_to(base / 'DIRECTIVES'):
+                    raise ValueError('Project directives escape their workspace')
+                folder.mkdir(parents=True, exist_ok=True)
         for row in self.rows('select * from documents'):
             path = self.document_path(row['project_id'], row['path'])
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -264,10 +306,12 @@ class Store:
         with self.tx():
             interrupted = self.rows("select * from jobs where state='running'")
             for job in interrupted:
-                state = 'queued' if job['attempts'] < 3 else 'failed'
+                state = 'queued' if job['attempts'] < 3 and job['kind'] != 'corporate' else 'failed'
                 warning = '\n[Runtime recovery: previous attempt interrupted. Inspect durable state and files before repeating side effects.]'
                 self.execute('update jobs set state=?,body=body||?,error=? where id=?',
                              (state, warning, 'Service restarted during execution', job['id']))
+                if job['kind'] == 'corporate':
+                    self.corporate_result(job, 'Interrupted by coordinator restart. Verify prior effects before reissuing.')
             self.execute("update agents set state='idle' where state='running'")
             self.execute("update outbox set state='uncertain',error='Restart during send; verify Telegram before resending' where state='sending'")
             self.event('runtime.recovered', {'interrupted_jobs': len(interrupted)})
@@ -278,14 +322,17 @@ class Store:
             jobs = self.rows("""select j.* from jobs j join agents a on a.id=j.agent_id
                                 where j.state='running' and a.host_id=?""", (host_id,))
             for job in jobs:
-                state = 'queued' if job['attempts'] < 3 else 'failed'
+                state = 'queued' if job['attempts'] < 3 and job['kind'] != 'corporate' else 'failed'
                 warning = '\n[Runtime recovery: previous attempt interrupted by host disconnection. Inspect durable state and files before repeating side effects.]'
                 self.execute('update jobs set state=?,body=body||?,turn_id=null,error=?,finished=? where id=?',
                              (state, warning, 'Execution host disconnected', time.time() if state == 'failed' else None, job['id']))
                 self.execute('update agents set state=?,error=? where id=?',
                              ('idle' if state == 'queued' else 'error', None if state == 'queued' else 'Host interruption retry limit reached', job['agent_id']))
                 if state == 'failed':
-                    self.enqueue('ProjectMaster', f'Agent {job["agent_id"]} job {job["id"]} reached the host interruption retry limit. '
+                    if job['kind'] == 'corporate':
+                        self.corporate_result(job, 'Execution host disconnected. Verify prior effects before reissuing.')
+                    else:
+                        self.enqueue('ProjectMaster', f'Agent {job["agent_id"]} job {job["id"]} reached the host interruption retry limit. '
                                  'Inspect durable state and escalate through Butler if recovery needs human input.',
                                  job['project_id'], 'failure', 'job-failure:' + job['id'])
             if jobs:

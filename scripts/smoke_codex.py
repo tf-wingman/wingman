@@ -34,7 +34,7 @@ async def main():
         host = config.hosts.get(options.host)
         if not host or not host.ssh_target:
             parser.error('--host must name a configured SSH host or mac')
-        host = replace(host, root='/tmp/wingman/ssh-codex-smoke')
+        host = replace(host, root=host.root + '/.wingman-smoke/codex')
         fixture = SimpleNamespace(root=root, rows=lambda *_: [
             {'path': 'DIRECTIVES/HARNESS/SMOKE.md', 'content': 'WINGMAN_SSH_MIRROR_OK'}])
         await host.sync(fixture, 'protocol-smoke')

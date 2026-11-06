@@ -10,6 +10,7 @@ from .config import Config
 from .store import Store
 from .runtime import Runtime
 from .telegram import Telegram
+from .remote_launcher import verify_workspace
 
 STATIC = Path(__file__).parent / 'static'
 
@@ -27,10 +28,16 @@ def create_app(config=None):
         except BlockingIOError:
             lock.close()
             raise RuntimeError('Another Wingman service owns this root; refusing duplicate Telegram poller') from None
-        s = Store(config.root)
+        local = config.hosts.get('mac')
+        workspace = Path(local.root) if local else None
+        if local:
+            verify_workspace(workspace, local.account)
+        s = Store(config.root, workspace)
         s.recover()
         s.project_files()
         runtime, telegram = Runtime(config, s), Telegram(config, s)
+        if config.telegram:
+            telegram.reconcile_operator()
         app.state.store, app.state.runtime, app.state.telegram = s, runtime, telegram
         tasks = []
         try:

@@ -35,7 +35,8 @@ class Codex:
         env = dict(os.environ)
         env.pop('TELEGRAM_BOT_TOKEN', None)
         command = self.host.command() if self.host and self.host.ssh_target else args
-        self.proc = await asyncio.create_subprocess_exec(*command, cwd=self.config.root, env=env,
+        cwd = self.host.root if self.host and not self.host.ssh_target else self.config.root
+        self.proc = await asyncio.create_subprocess_exec(*command, cwd=cwd, env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             limit=32 * 1024 * 1024, start_new_session=True)
         self.reader_task = asyncio.create_task(self.read())
