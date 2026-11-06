@@ -27,7 +27,7 @@ def source_path(name):
             or any(p in GENERATED or p.lower() in {'.git', '.ssh', '.codex', '.aws', '.local', 'runtime', '.runtime', 'secrets'}
                    or p.lower().startswith('.secret')
                    or (p.startswith('.env') and p not in {'.env.example', '.envrc.example'})
-                   or (p.startswith('hosts.') and p != 'hosts.example.json')
+                   or (p.startswith('hosts.') and p.endswith('.json') and p != 'hosts.example.json')
                    or p.lower().endswith(('.pem', '.key', '.p12', '.sqlite', '.sqlite3', '.log'))
                    for p in path.parts)):
         raise ValueError('Unsafe or private source path in maintenance artifact')

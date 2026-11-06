@@ -201,7 +201,7 @@ def test_maintenance_room_and_actions_are_separate(setup):
 
 
 def test_artifact_stage_rejects_secrets_and_symlinks(tmp_path):
-    clean = {'ok.py': [0o644, 'eD0xCg==']}
+    clean = {'ok.py': [0o644, 'eD0xCg=='], 'wingman/hosts.py': [0o644, 'eD0xCg==']}
     with pytest.raises(ValueError, match='Unsafe or private'):
         stage_maintenance(tmp_path, 'job-123456789abc-1', {'source': {**clean, '../bad': [0o644, 'eA==']}})
     assert not (tmp_path / '.wingman-maintenance').exists()
@@ -219,6 +219,10 @@ def test_artifact_stage_rejects_secrets_and_symlinks(tmp_path):
         capture_source(source)
     (source / 'linked').unlink()
     (source / '.secret').write_text('dummy')
+    with pytest.raises(ValueError, match='Unsafe or private'):
+        capture_source(source)
+    (source / '.secret').unlink()
+    (source / 'hosts.local.json').write_text('{}')
     with pytest.raises(ValueError, match='Unsafe or private'):
         capture_source(source)
 
