@@ -48,7 +48,8 @@ def create_app(config=None):
                     runtime.error = str(exc)
                     s.event('runtime.start_error', {'error': str(exc)})
                 tasks += [asyncio.create_task(runtime.schedule()), asyncio.create_task(runtime.audit()),
-                          asyncio.create_task(runtime.reconnect_hosts())]
+                          asyncio.create_task(runtime.reconnect_hosts()), asyncio.create_task(runtime.publish_maintenance()),
+                          asyncio.create_task(runtime.apply_interrupts())]
             if config.telegram:
                 tasks += [asyncio.create_task(telegram.poll()), asyncio.create_task(telegram.send_loop())]
             yield
@@ -78,6 +79,10 @@ def create_app(config=None):
     @app.get('/api/state')
     async def state(project_id: str | None = None):
         return app.state.store.snapshot(project_id)
+
+    @app.get('/api/maintenance')
+    async def maintenance(task_id: str | None = None):
+        return app.state.runtime.maintenance.board(task_id)
 
     @app.get('/api/tickets/{ticket_id}')
     async def ticket(ticket_id: str):

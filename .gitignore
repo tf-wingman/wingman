@@ -22,6 +22,7 @@ id_rsa*
 
 # Machine-specific configuration
 hosts.json
+.wingman-settings.json
 hosts.*.json
 !hosts.example.json
 *.local

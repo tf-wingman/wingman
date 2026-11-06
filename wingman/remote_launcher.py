@@ -1,6 +1,7 @@
 """Standalone standard-library SSH runner. No Telegram token or controller DB is deployed."""
 import argparse
 import asyncio
+import base64
 import contextlib
 import fcntl
 import json
@@ -11,6 +12,113 @@ import re
 import signal
 import sys
 import tomllib
+import stat
+
+
+MAX_SOURCE_BYTES = 12 * 1024 * 1024
+GENERATED = {'.venv', '__pycache__', '.pytest_cache', '.ruff_cache', '.mypy_cache', 'node_modules'}
+EMPTY_SANDBOX_MARKERS = {'.git', '.codex', '.agents', '.aws'}
+
+
+def source_path(name):
+    path = PurePosixPath(name)
+    if (path.is_absolute() or not path.parts or str(path) != name or '..' in path.parts
+            or any(c in name for c in '\0\n\r\t\\')
+            or any(p in GENERATED or p.lower() in {'.git', '.ssh', '.codex', '.aws', '.local', 'runtime', '.runtime', 'secrets'}
+                   or p.lower().startswith('.secret')
+                   or (p.startswith('.env') and p not in {'.env.example', '.envrc.example'})
+                   or (p.startswith('hosts.') and p != 'hosts.example.json')
+                   or p.lower().endswith(('.pem', '.key', '.p12', '.sqlite', '.sqlite3', '.log'))
+                   for p in path.parts)):
+        raise ValueError('Unsafe or private source path in maintenance artifact')
+    return path
+
+
+def decode_source(files):
+    if not isinstance(files, dict) or not files or len(files) > 1500:
+        raise ValueError('Invalid maintenance source file count')
+    total, records = 0, []
+    for name, entry in sorted(files.items()):
+        path = source_path(name)
+        mode, encoded = entry
+        if mode not in (0o644, 0o755):
+            raise ValueError('Unsupported maintenance file mode')
+        data = base64.b64decode(encoded, validate=True)
+        total += len(data)
+        if total > MAX_SOURCE_BYTES:
+            raise ValueError('Maintenance source exceeds the size limit')
+        records.append((path, mode, data))
+    return records
+
+
+def capture_source(root):
+    files, size = {}, 0
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError('Missing or redirected maintenance source')
+    def fail(exc):
+        raise exc
+    for folder, dirs, names, dir_fd in os.fwalk(root, follow_symlinks=False, onerror=fail):
+        parent = Path(folder)
+        dirs[:] = sorted(d for d in dirs if d not in GENERATED)
+        for d in dirs[:]:
+            if parent == root and d in EMPTY_SANDBOX_MARKERS:
+                marker = os.open(d, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=dir_fd)
+                try:
+                    if not os.listdir(marker):
+                        dirs.remove(d)
+                        continue
+                finally:
+                    os.close(marker)
+            source_path((parent / d).relative_to(root).as_posix())
+            if stat.S_ISLNK(os.stat(d, dir_fd=dir_fd, follow_symlinks=False).st_mode):
+                raise ValueError('Maintenance source cannot contain symlinks')
+        for name in names:
+            file = parent / name
+            rel = file.relative_to(root).as_posix()
+            if name in {'.DS_Store'}:
+                continue
+            source_path(rel)
+            info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError('Maintenance source must contain only regular, unlinked files')
+            with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd), 'rb') as stream:
+                opened = os.fstat(stream.fileno())
+                if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1 or opened.st_ino != info.st_ino:
+                    raise ValueError('Maintenance source changed during collection')
+                data = stream.read(MAX_SOURCE_BYTES + 1 - size)
+            size += len(data)
+            if size > MAX_SOURCE_BYTES or len(files) >= 1500:
+                raise ValueError('Maintenance source exceeds its limits')
+            files[rel] = [0o755 if info.st_mode & 0o111 else 0o644, base64.b64encode(data).decode()]
+    decode_source(files)
+    return files
+
+
+def maintenance_path(root, slot):
+    if not slot or not re.fullmatch(r'job-[a-f0-9]{12}-[1-9][0-9]*', slot):
+        raise ValueError('Invalid maintenance slot')
+    result = root / '.wingman-maintenance' / slot
+    if result.resolve() != result:
+        raise ValueError('Maintenance slot redirects outside its expected path')
+    return result
+
+
+def stage_maintenance(root, slot, payload):
+    task = maintenance_path(root, slot)
+    sources = [(task / 'source', decode_source(payload['source']))]
+    if 'baseline' in payload:
+        sources.append((task / 'baseline', decode_source(payload['baseline'])))
+    task.mkdir(mode=0o700, parents=True, exist_ok=False)
+    (task / 'scratch').mkdir(mode=0o700)
+    for base, records in sources:
+        base.mkdir(mode=0o700)
+        for path, mode, data in records:
+            file = base / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with file.open('xb') as stream:
+                stream.write(data)
+            file.chmod(mode)
+    return {'staged': True}
 
 
 def verify_workspace(root, account):
@@ -103,15 +211,22 @@ async def serve(root, codex):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('mode', choices=['serve', 'sync', 'probe'])
+    p.add_argument('mode', choices=['serve', 'sync', 'probe', 'maintenance-stage', 'maintenance-collect'])
     p.add_argument('--root', required=True)
     p.add_argument('--codex', default='codex')
     p.add_argument('--account')
+    p.add_argument('--slot')
     a = p.parse_args()
     root = Path(a.root).expanduser().resolve()
     verify_workspace(root, a.account)
     if a.mode == 'probe':
         print(json.dumps({'account': pwd.getpwuid(os.geteuid()).pw_name, 'threads': os.cpu_count()}))
+        return
+    if a.mode == 'maintenance-stage':
+        print(json.dumps(stage_maintenance(root, a.slot, json.load(sys.stdin))))
+        return
+    if a.mode == 'maintenance-collect':
+        print(json.dumps(capture_source(maintenance_path(root, a.slot) / 'source')))
         return
     root.mkdir(parents=True, exist_ok=True)
     if a.mode == 'sync':

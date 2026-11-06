@@ -62,8 +62,12 @@ class Telegram:
                 s.execute("delete from meta where key in ('telegram_user_id','chat_id','telegram_bound_username','telegram_latest_inbound')")
                 s.execute("update outbox set state='cancelled',error='Telegram operator changed' where state='pending'")
                 s.execute("""update jobs set state='cancelled',error='Telegram operator changed',finished=?
-                             where state='queued' and (kind in ('telegram','corporate','corporate_result') or agent_id='Butler')""",
+                             where state='queued' and (kind in ('telegram','corporate','corporate_result','corporate_nudge')
+                                 or kind like 'maintenance_%' or agent_id='Butler')""",
                           (time.time(),))
+                s.execute("""update maintenance_tasks set state='blocked',error='Telegram operator changed',updated=?
+                             where state in ('building','review','approved')""", (time.time(),))
+                s.execute("update job_interrupts set state='obsolete',error='Telegram operator changed' where state='pending'")
                 s.event('telegram.operator_reset', {})
 
     def ingest(self, update):

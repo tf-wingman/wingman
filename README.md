@@ -48,10 +48,15 @@ in the queue; it does not push heavy work back onto the Mac. Lost SSH hosts reco
 with retries starting at five seconds and backing off to one minute until available again.
 Heartbeats verify that each Codex process responds and is signed in.
 
-For unusual work outside the project workflow, or when the human asks for direct
-handling, Butler dispatches CorporateFixer on the relevant host. It can inspect all projects and
-channel history, and returns results privately to Butler. It never posts to rooms or
-messages workers. All roles follow [the fleet access rules](DIRECTIVES/SCOPES/FLEET.md).
+For live operational work, Butler dispatches CorporateFixer on the relevant host.
+It can inspect projects and channel history, intervene in authorized team jobs,
+and return results privately to Butler.
+
+For Wingman code or configuration changes, Butler dispatches Seeker. Hunter tests
+and reviews the sealed proposal. The coordinator automatically pushes the exact
+approved revision to `main`; neither agent has push access. See the separate
+Maintenance board and room in the tracker and the [maintenance runbook](DIRECTIVES/RUNBOOKS/MAINTENANCE.md).
+All roles follow [the fleet access rules](DIRECTIVES/SCOPES/FLEET.md).
 
 Product discovery and human answers precede technical tickets. Workers report review evidence;
 TechMaster accepts tickets; ProductMaster checks product acceptance before declaring completion.

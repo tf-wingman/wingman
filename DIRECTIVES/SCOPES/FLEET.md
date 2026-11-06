@@ -9,6 +9,8 @@
   for heavy project work. Hold work on a disconnected host; do not relocate it.
 - Do not read or relay secrets, authentication files, or credentials. Use the
   application tools for canonical tracker status. Do not edit the tracker database.
-- CorporateFixer may read all project tasks and communication channels. It interacts
-  only with Butler through a private inbox and results route; it never posts to project
-  rooms, messages other agents, changes tracker tasks, or sends Telegram directly.
+- CorporateFixer may read project tasks and communication channels and use the
+  authorized live intervention tool. It reports only to Butler and never posts to
+  project rooms, publishes code, or sends Telegram directly.
+- Seeker and Hunter use isolated maintenance source copies and their separate
+  board and room with Butler. Only the coordinator can publish a reviewed revision.

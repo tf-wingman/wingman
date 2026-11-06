@@ -109,7 +109,9 @@ If a transport fails, the next attempt can use an alternate address of the same 
 
 CorporateFixer jobs and results go through Butler's private route. Butler routes by intent using
 [its routing directive](../SPECS/BUTLER-ROUTING.md); the fixer can page through project tasks,
-rooms and the active operator's Telegram history, but cannot post to them or wake peers.
+rooms and the active operator's Telegram history. It can directly intervene in authorized
+team work using the dedicated job controls. Source and configuration changes go through
+[maintenance](MAINTENANCE.md).
 The silence fallback uses actual successful delivery time, queues at most one status update
 per unanswered inbound message, and cancels a queued fallback if a normal reply arrives first.
 

@@ -4,6 +4,7 @@ import re
 import time
 from pathlib import PurePosixPath
 from .store import WORKERS, MASTER_ROLES, uid, dumps
+from .maintenance import MAINTAINERS, PRIVATE_KIND, Maintenance
 
 S = {'type': 'string'}
 I = {'type': 'integer'}
@@ -51,6 +52,22 @@ CORPORATE_READ = tool('wm_corporate_read', 'CorporateFixer only: page through re
                       {'collection': {'type': 'string', 'enum': ['projects', 'tickets', 'comments', 'messages',
                         'agents', 'jobs', 'questions', 'documents', 'telegram_inbox', 'telegram_outbox']},
                        'project_id': S, 'room': S, 'path': S, 'offset': I, 'limit': I}, ['collection'])
+CORPORATE_INTERVENE = tool('wm_corporate_intervene', 'Apply a specific, operator-authorized intervention '
+    'to a team agent or job on your assigned host. Nudge uses agent_id and a precise instruction; '
+    'retry, cancel, and interrupt require the exact job_id.', {
+        'action': {'type': 'string', 'enum': ['nudge', 'retry', 'cancel', 'interrupt']},
+        'agent_id': S, 'job_id': S, 'reason': S}, ['action', 'reason'])
+MAINTENANCE_TOOLS = [
+    tool('wm_maintenance_status', 'Read your task, all revision verdicts, and its private maintenance room.', {}),
+    tool('wm_maintenance_note', 'Post an update to the maintenance room for Butler, Seeker, and Hunter.',
+         {'text': S}, ['text']),
+    tool('wm_maintenance_submit', 'Seeker: seal the current source and tests and immediately wake Hunter.',
+         {'summary': S}, ['summary']),
+    tool('wm_maintenance_review', 'Hunter: approve or reject the exact revision you reviewed. '
+         'Include test commands, results, and findings. Approval authorizes the coordinator to push main.',
+         {'digest': S, 'decision': {'type': 'string', 'enum': ['approve', 'reject']}, 'evidence': S},
+         ['digest', 'decision', 'evidence']),
+]
 
 
 def telegram_chunks(text, limit=3500):
@@ -77,7 +94,7 @@ class ToolService:
     def __init__(self, store):
         self.s = store
 
-    def call(self, call_id, agent_id, name, args):
+    def call(self, call_id, agent_id, name, args, *, prepared=None):
         s = self.s
         with s.tx():
             old = s.one('select * from tool_calls where call_id=?', (call_id,))
@@ -88,11 +105,14 @@ class ToolService:
             agent = s.one('select * from agents where id=?', (agent_id,))
             if not agent:
                 raise ValueError('Unknown calling agent')
-            result = self._dispatch(agent, name, args)
+            result = self._dispatch(agent, name, args, prepared)
             s.execute('insert into tool_calls values(?,?,?,?,?)',
                       (call_id, agent_id, name, dumps(result), time.time()))
             s.event('tool.' + name, {'call_id': call_id}, agent_id, args.get('project_id') or agent['project_id'])
-        if name in {'wm_status', 'wm_corporate_read'} or (name == 'wm_document' and args.get('action') in {'read', 'list'}):
+        if (name in {'wm_status', 'wm_corporate_read', 'wm_corporate_intervene'}
+                or name.startswith('wm_maintenance_')
+                or (name == 'wm_message' and (args.get('target') or '').startswith(('Seeker', 'Maintenance@', 'CorporateFixer')))
+                or (name == 'wm_document' and args.get('action') in {'read', 'list'})):
             return result
         try:
             s.project_files()
@@ -129,6 +149,10 @@ class ToolService:
         if collection == 'telegram_outbox':
             filters.append('r.chat_id=?')
             values.append(self.s.meta('chat_id'))
+        if collection == 'jobs':
+            filters.append("r.kind not like 'maintenance_%'")
+        if collection == 'agents':
+            filters.append("r.role not in ('Seeker','Hunter')")
         if args.get('project_id'):
             if not project_col:
                 raise ValueError('This collection does not belong to a project')
@@ -150,6 +174,41 @@ class ToolService:
                            (*values, limit + 1, offset))
         return {'records': rows[:limit], 'next_offset': offset + limit if len(rows) > limit else None}
 
+    def corporate_intervene(self, actor, args):
+        s = self.s
+        origin, human = s.operator_job(actor['id'], 'corporate')
+        action, reason = args['action'], args['reason']
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 6000:
+            raise ValueError('Describe the specific authorized intervention')
+        job = None if action == 'nudge' else s.one('select * from jobs where id=?', (args.get('job_id'),))
+        if action != 'nudge' and not job:
+            raise ValueError('Use the exact team job ID')
+        target = s.one('select * from agents where id=?', (job['agent_id'] if job else args.get('agent_id'),))
+        if not target or target['role'] not in (MASTER_ROLES - {'Butler'}) | WORKERS:
+            raise ValueError('Only project team agents may be intervened with')
+        if target['host_id'] != actor['host_id']:
+            raise ValueError('Have Butler dispatch CorporateFixer on the target agent’s execution host')
+        if action == 'nudge':
+            result = s.enqueue(target['id'], dumps({'source': 'authorized_operator_intervention',
+                'request': human['request'], 'instruction': reason}), target['project_id'], 'corporate_nudge',
+                f"corporate-nudge:{origin['id']}:{target['id']}")
+            return {'job_id': result['id'], 'state': result['state']}
+        if action == 'retry' and job['state'] in {'failed', 'cancelled'}:
+            s.execute("""update jobs set state='queued',error=null,finished=null,turn_id=null,attempts=0,
+                        body=body||? where id=?""",
+                      ('\n[Operator-authorized retry; verify prior effects first] ' + reason, job['id']))
+            return {'job_id': job['id'], 'state': 'queued'}
+        if action == 'cancel' and job['state'] == 'queued':
+            s.execute("update jobs set state='cancelled',error=?,finished=? where id=?", (reason, time.time(), job['id']))
+            return {'job_id': job['id'], 'state': 'cancelled'}
+        if action == 'interrupt' and job['state'] == 'running' and job['turn_id'] and target['thread_id']:
+            s.execute("""insert or ignore into job_interrupts(id,job_id,thread_id,turn_id,host_id,actor,state,reason,created)
+                values(?,?,?,?,?,?,'pending',?,?)""",
+                (uid('INT'), job['id'], target['thread_id'], job['turn_id'], target['host_id'], actor['id'], reason, time.time()))
+            return s.one('select id,job_id,state from job_interrupts where job_id=? and turn_id=?',
+                         (job['id'], job['turn_id']))
+        raise ValueError('That intervention does not apply to the current job state')
+
     def scope(self, agent, project_id):
         if not self.s.one('select id from projects where id=?', (project_id,)):
             raise ValueError('Unknown project')
@@ -161,11 +220,33 @@ class ToolService:
         if agent['role'] not in roles:
             raise ValueError('Operation is not allowed for this role')
 
-    def _dispatch(self, actor, name, a):
+    def _dispatch(self, actor, name, a, prepared=None):
         s, role, aid = self.s, actor['role'], actor['id']
         pid = a.get('project_id') or actor['project_id']
-        if role == 'CorporateFixer' and name not in {'wm_status', 'wm_corporate_read'}:
+        maintenance = Maintenance(s)
+        if role in MAINTAINERS or name.startswith('wm_maintenance_'):
+            self.require(actor, MAINTAINERS)
+            current = maintenance.active(aid)
+            if name == 'wm_maintenance_status':
+                return maintenance.board(current['id'])
+            if name == 'wm_maintenance_note':
+                return maintenance.note(current['id'], aid, a['text'])
+            if name == 'wm_maintenance_submit':
+                self.require(actor, {'Seeker'})
+                if prepared is None:
+                    raise ValueError('The coordinator must seal the source snapshot')
+                return maintenance.submit(current, prepared, a['summary'])
+            if name == 'wm_maintenance_review':
+                self.require(actor, {'Hunter'})
+                if a['decision'] == 'approve' and prepared != a['digest']:
+                    raise ValueError('The reviewed source must match the sealed revision')
+                return maintenance.review(current, a['digest'], a['decision'], a['evidence'])
+            raise ValueError('Maintenance agents use only the separate board and room')
+        if role == 'CorporateFixer' and name not in {'wm_status', 'wm_corporate_read', 'wm_corporate_intervene'}:
             raise ValueError('CorporateFixer has no project or room mutation tools')
+        if name == 'wm_corporate_intervene':
+            self.require(actor, {'CorporateFixer'})
+            return self.corporate_intervene(actor, a)
         if name == 'wm_corporate_read':
             self.require(actor, {'CorporateFixer'})
             return self.corporate_read(a)
@@ -178,6 +259,11 @@ class ToolService:
             if role not in {'Butler', 'CorporateFixer'}:
                 state['agents'] = [entry for entry in state['agents'] if entry['role'] != 'CorporateFixer']
                 state['jobs'] = [entry for entry in state['jobs'] if not entry['kind'].startswith('corporate')]
+            if role != 'Butler':
+                state['agents'] = [entry for entry in state['agents'] if entry['role'] not in MAINTAINERS]
+                state['jobs'] = [entry for entry in state['jobs'] if entry['kind'] not in PRIVATE_KIND]
+            else:
+                state['maintenance'] = maintenance.board()
             return {k: v for k, v in state.items() if k not in {'outbox', 'events'}}
         if name == 'wm_project_create':
             self.require(actor, {'ProjectMaster'})
@@ -212,6 +298,17 @@ class ToolService:
             return s.write_document(pid, path, a['content'], aid, a['expected_version'])
         if name == 'wm_message':
             target = a.get('target') or ''
+            if target == 'Seeker' or target.startswith('Maintenance@'):
+                self.require(actor, {'Butler'})
+                if pid is not None:
+                    raise ValueError('Wingman maintenance cannot be assigned to a product project')
+                if target == 'Seeker':
+                    incoming, human = s.operator_job(aid, 'telegram')
+                    return maintenance.dispatch(incoming['id'], human['text'], a['body'])
+                task_id = target.partition('@')[2]
+                if not s.one('select id from maintenance_tasks where id=?', (task_id,)):
+                    raise ValueError('Unknown maintenance task')
+                return maintenance.note(task_id, aid, a['body'])
             if target == 'CorporateFixer' or target.startswith('CorporateFixer@'):
                 self.require(actor, {'Butler'})
                 if pid is not None:
@@ -220,16 +317,10 @@ class ToolService:
                 host = s.meta('execution_hosts', {}).get(host_id)
                 if host is None:
                     raise ValueError('Unknown CorporateFixer execution host')
-                incoming = s.one("""select id,body from jobs
-                                    where agent_id='Butler' and kind='telegram' and state='running'""")
-                if incoming is None:
-                    raise ValueError('CorporateFixer requires an active human Telegram request')
-                human = json.loads(incoming['body'].split('\n[Runtime recovery:', 1)[0])
-                if human.get('source') != 'authorized_human_telegram' or human.get('chat_id') != s.meta('chat_id'):
-                    raise ValueError('CorporateFixer requires the currently authorized operator')
+                incoming, human = s.operator_job(aid, 'telegram')
                 fixer = s.corporate_agent(host_id)
                 body = dumps({'source': 'authorized_human_telegram', 'request': human['text'],
-                              'assigned_host': host_id, 'host_scope': a['body']})
+                              'chat_id': human['chat_id'], 'assigned_host': host_id, 'host_scope': a['body']})
                 job = s.enqueue(fixer, body, kind='corporate',
                                 dedupe=f"corporate:{incoming['id']}:{host_id}")
                 return {'job_id': job['id'], 'host_id': host_id, 'host_online': host['online'],

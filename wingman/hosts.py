@@ -43,10 +43,12 @@ class Host:
     def targets(self):
         return (self.ssh_target, *self.alternates) if self.ssh_target else ()
 
-    def command(self, mode='serve', target=None):
+    def command(self, mode='serve', target=None, *, slot=None):
         remote = [self.python, self.launcher, mode, '--root', self.root, '--codex', self.codex_bin]
         if self.account:
             remote += ['--account', self.account]
+        if slot:
+            remote += ['--slot', slot]
         args = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                 '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2',
                 '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes']

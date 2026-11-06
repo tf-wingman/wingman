@@ -8,7 +8,7 @@ import time
 import uuid
 
 ROLES = {'Butler', 'ProjectMaster', 'ProductMaster', 'TechMaster',
-         'BackendCoder', 'FrontendCoder', 'MobileCoder', 'TestMaster', 'CorporateFixer'}
+         'BackendCoder', 'FrontendCoder', 'MobileCoder', 'TestMaster', 'CorporateFixer', 'Seeker', 'Hunter'}
 WORKERS = {'BackendCoder', 'FrontendCoder', 'MobileCoder', 'TestMaster'}
 MASTER_ROLES = {'Butler', 'ProjectMaster', 'ProductMaster', 'TechMaster'}
 
@@ -93,6 +93,15 @@ class Store:
         if 'fallback_for' not in columns:
             self.execute('alter table outbox add column fallback_for integer')
         self.execute('create unique index if not exists one_fallback_per_update on outbox(fallback_for)')
+        from .maintenance import SCHEMA
+        self.db.executescript(SCHEMA)
+        if 'settings_base' not in {r['name'] for r in self.rows('pragma table_info(maintenance_tasks)')}:
+            self.execute('alter table maintenance_tasks add column settings_base text')
+        self.db.execute("""create table if not exists job_interrupts(
+            id text primary key, job_id text not null references jobs(id), thread_id text not null,
+            turn_id text not null, host_id text not null, actor text not null, state text not null,
+            reason text not null, error text, created real not null,
+            unique(job_id,turn_id))""")
         with self.tx():
             self.agent('Butler')
             self.agent('ProjectMaster')
@@ -133,8 +142,8 @@ class Store:
     def agent(self, role, project_id=None, instance='1'):
         if role not in ROLES:
             raise ValueError('Unknown agent role')
-        if role == 'CorporateFixer':
-            raise ValueError('CorporateFixer is provisioned only by the private fleet route')
+        if role in {'CorporateFixer', 'Seeker', 'Hunter'}:
+            raise ValueError('This role is provisioned only by its private route')
         if role in {'Butler', 'ProjectMaster'}:
             project_id = None
             aid = role
@@ -155,6 +164,23 @@ class Store:
                      (aid, 'CorporateFixer', time.time(), host_id))
         return aid
 
+    def maintenance_agents(self, host_id):
+        for role in ('Seeker', 'Hunter'):
+            self.execute('insert or ignore into agents(id,role,last_activity,host_id) values(?,?,?,?)',
+                         (role, role, time.time(), host_id))
+            if not self.one("select id from jobs where agent_id=? and state in ('queued','running')", (role,)):
+                self.execute('update agents set host_id=? where id=?', (host_id, role))
+
+    def operator_job(self, actor, kind):
+        job = self.one("select * from jobs where agent_id=? and kind=? and state='running'", (actor, kind))
+        if not job:
+            raise ValueError('This operation requires an active human Telegram request')
+        request = json.loads(job['body'].split('\n[Runtime recovery:', 1)[0])
+        chat = self.meta('chat_id')
+        if chat is None or request.get('source') != 'authorized_human_telegram' or request.get('chat_id') != chat:
+            raise ValueError('This operation requires the currently authorized operator')
+        return job, request
+
     def corporate_result(self, job, text):
         self.enqueue('Butler', f"Private CorporateFixer result ({job['agent_id']}, {job['id']}):\n{text}",
                      kind='corporate_result', dedupe='corporate-result:' + job['id'])
@@ -172,8 +198,9 @@ class Store:
     def message(self, sender, body, project_id=None, target=None, room='Room2'):
         if room not in {'Room1', 'Room2'}:
             raise ValueError('Unknown room')
-        if sender.startswith('CorporateFixer') or (target or '').startswith('CorporateFixer'):
-            raise ValueError('CorporateFixer does not use project rooms')
+        if any(name.startswith(('CorporateFixer', 'Maintenance')) or name in {'Seeker', 'Hunter'}
+               for name in (sender, target or '')):
+            raise ValueError('Private operators do not use project rooms')
         cur = self.execute('insert into messages(room,project_id,sender,target,body,created) values(?,?,?,?,?,?)',
                            (room, project_id, sender, target, body, time.time()))
         if target:
@@ -295,7 +322,9 @@ class Store:
               ''' + (" and j.agent_id='Butler' " if butler_only else '') +
               (' and exists(select 1 from agents a where a.id=j.agent_id ' + host_filter +
                (" and (a.host_id!='mac' or j.agent_id='Butler') " if mac_butler_only else '') + ') ') + '''
-              order by case when j.agent_id='Butler' then 0 else 1 end,j.created limit 1''', tuple(allowed_hosts or []))
+              order by case when j.agent_id='Butler' then 0
+                 when j.kind in ('maintenance_review','maintenance_build','corporate','corporate_nudge') then 1
+                 else 2 end,j.created limit 1''', tuple(allowed_hosts or []))
             if not job:
                 return None
             self.execute("update jobs set state='running',attempts=attempts+1,started=? where id=?", (time.time(), job['id']))
@@ -303,6 +332,7 @@ class Store:
             return self.one('select * from jobs where id=?', (job['id'],))
 
     def recover(self):
+        from .maintenance import Maintenance
         with self.tx():
             interrupted = self.rows("select * from jobs where state='running'")
             for job in interrupted:
@@ -312,12 +342,15 @@ class Store:
                              (state, warning, 'Service restarted during execution', job['id']))
                 if job['kind'] == 'corporate':
                     self.corporate_result(job, 'Interrupted by coordinator restart. Verify prior effects before reissuing.')
+                if state == 'failed' and job['kind'] in {'maintenance_build', 'maintenance_review'}:
+                    Maintenance(self).stalled(job, 'Maintenance recovery exhausted its retries.')
             self.execute("update agents set state='idle' where state='running'")
             self.execute("update outbox set state='uncertain',error='Restart during send; verify Telegram before resending' where state='sending'")
             self.event('runtime.recovered', {'interrupted_jobs': len(interrupted)})
 
     def recover_host(self, host_id):
         """After closing the old transport, recover only that host's interrupted claims."""
+        from .maintenance import Maintenance
         with self.tx():
             jobs = self.rows("""select j.* from jobs j join agents a on a.id=j.agent_id
                                 where j.state='running' and a.host_id=?""", (host_id,))
@@ -331,6 +364,8 @@ class Store:
                 if state == 'failed':
                     if job['kind'] == 'corporate':
                         self.corporate_result(job, 'Execution host disconnected. Verify prior effects before reissuing.')
+                    elif job['kind'] in {'maintenance_build', 'maintenance_review'}:
+                        Maintenance(self).stalled(job, 'Maintenance execution host disconnected repeatedly.')
                     else:
                         self.enqueue('ProjectMaster', f'Agent {job["agent_id"]} job {job["id"]} reached the host interruption retry limit. '
                                  'Inspect durable state and escalate through Butler if recovery needs human input.',

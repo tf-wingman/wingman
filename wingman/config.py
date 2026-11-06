@@ -1,9 +1,10 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 import json
 import os
 import pwd
 from .hosts import Host
+from .settings import LIMITS, read_settings, validate_settings
 
 SOURCE = Path(__file__).resolve().parents[1]
 TELEGRAM_OPERATOR = 'telegram_operator'
@@ -25,6 +26,11 @@ class Config:
     host_retry_seconds: float = 5
     host_retry_max_seconds: float = 60
     host_heartbeat_seconds: float = 30
+    maintenance_repo: Path | None = None
+    maintenance_host: str | None = None
+    maintenance_python: str | None = None
+    maintenance_readable_roots: tuple[str, ...] = ()
+    maintenance_require_bootstrap: bool = False
 
     @classmethod
     def load(cls):
@@ -48,7 +54,17 @@ class Config:
             hosts['mac'] = Host('mac', str(work), 2, account=account.pw_name)
         if hosts['mac'].ssh_target:
             raise ValueError('The coordinator must be local')
-        default_host = values.get('WINGMAN_DEFAULT_PROJECT_HOST', settings.get('default_project_host', 'mac'))
+        _, reviewed = read_settings(SOURCE)
+        overrides = validate_settings(reviewed.get('settings', {}), hosts)
+        for host, capacity in overrides.get('host_capacities', {}).items():
+            hosts[host] = replace(hosts[host], capacity=capacity)
+        for key in LIMITS:
+            env_key = 'WINGMAN_' + key.upper()
+            if key in overrides and env_key not in os.environ:
+                values[env_key] = str(overrides[key])
+        default_host = os.environ.get('WINGMAN_DEFAULT_PROJECT_HOST',
+                                     overrides.get('default_project_host', values.get('WINGMAN_DEFAULT_PROJECT_HOST',
+                                     settings.get('default_project_host', 'mac'))))
         if hosts and default_host not in hosts:
             raise ValueError('Default project host is not configured')
         return cls(
@@ -65,4 +81,9 @@ class Config:
             host_retry_seconds=max(1, float(values.get('WINGMAN_HOST_RETRY_SECONDS', '5'))),
             host_retry_max_seconds=max(1, float(values.get('WINGMAN_HOST_RETRY_MAX_SECONDS', '60'))),
             host_heartbeat_seconds=max(1, float(values.get('WINGMAN_HOST_HEARTBEAT_SECONDS', '30'))),
+            maintenance_repo=SOURCE if (SOURCE / '.git').exists() else None,
+            maintenance_host=values.get('WINGMAN_MAINTENANCE_HOST', default_host),
+            maintenance_python=values.get('WINGMAN_MAINTENANCE_PYTHON'),
+            maintenance_readable_roots=tuple(json.loads(values.get('WINGMAN_MAINTENANCE_READ_ROOTS', '[]'))),
+            maintenance_require_bootstrap=True,
         )
