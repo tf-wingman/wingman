@@ -16,13 +16,16 @@ from .store import dumps, uid
 MAINTAINERS = {'Seeker', 'Hunter'}
 PRIVATE_KIND = {'maintenance_build', 'maintenance_review', 'maintenance_notice'}
 STARTUP_PROBE = '''\
+import asyncio
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 from tempfile import TemporaryDirectory
 
-from fastapi.testclient import TestClient
+signal.alarm(10)
+sys.dont_write_bytecode = True
 
 source = Path(__file__).parent / 'source'
 sys.path.insert(0, str(source))
@@ -33,10 +36,13 @@ with TemporaryDirectory(dir=Path(__file__).parent / 'scratch') as temporary:
     os.environ.update(WINGMAN_ROOT=temporary, WINGMAN_HOSTS_FILE=str(hosts),
                       WINGMAN_DEFAULT_PROJECT_HOST='mac', WINGMAN_AGENTS='0', WINGMAN_TELEGRAM='0')
     from wingman.app import create_app
-    with TestClient(create_app()) as client:
-        response = client.get('/health')
-        response.raise_for_status()
-        assert response.json()['service'] == 'wingman-newman'
+    app = create_app()
+    async def boot():
+        async with app.router.lifespan_context(app):
+            health = next(route.endpoint for route in app.routes if route.path == '/health')
+            assert (await health())['service'] == 'wingman-newman'
+    asyncio.run(boot())
+signal.alarm(0)
 print('wingman-startup-ok')
 '''
 SECRET = re.compile(rb'\d{8,12}:[A-Za-z0-9_-]{30,}|-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|'

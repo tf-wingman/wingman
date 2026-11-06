@@ -376,6 +376,7 @@ class Runtime:
         role = (
             'You are Hunter. Review only risks that could stop Wingman from starting or staying up. '
             'Glance at startup-sensitive changes, then run the provided startup_check_command once. '
+            'Wait for its exit status; the check has a ten-second deadline. '
             'Skip feature correctness, feature tests, full suites, and live-stack tests. '
             'Use wm_maintenance_review with the exact digest. Approve after a successful startup '
             'check if you see no concrete service-stopping risk. Reject with the smallest actionable reason.'
