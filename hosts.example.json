@@ -1,0 +1,14 @@
+{
+  "default_project_host": "linux-worker",
+  "hosts": {
+    "mac": {"root": "/srv/wingman/workspaces", "capacity": 2},
+    "linux-worker": {
+      "root": "/srv/wingman/workspaces",
+      "capacity": 6,
+      "ssh_target": "worker@compute.example.invalid",
+      "python": "/usr/bin/python3",
+      "launcher": "/srv/wingman/main/wingman/remote_launcher.py",
+      "codex_bin": "/usr/bin/codex"
+    }
+  }
+}

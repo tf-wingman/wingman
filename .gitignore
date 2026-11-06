@@ -1,0 +1,42 @@
+# Credentials and local environment
+.secret*
+*.secret
+.secrets/
+secret*
+.env
+.env.*
+.envrc
+.envrc.local
+*[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]*
+*[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]*
+*[Aa][Pp][Ii][ _-][Kk][Ee][Yy]*
+*[Aa][Pp][Ii][Kk][Ee][Yy]*
+auth.json
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+id_ed25519*
+id_rsa*
+
+# Machine-specific configuration
+hosts.json
+hosts.*.json
+!hosts.example.json
+*.local
+*.local.*
+.local/
+known_hosts*
+ssh_config*
+
+# Generated files, application state, and private evidence
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
+*.sqlite3*
+*.log
+runtime/
+.runtime/

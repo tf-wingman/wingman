@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wingman · ProjectTracker</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<aside class="rail"><a class="brand" href="/" aria-label="Wingman home"><span class="mark">W</span> WINGMAN<span class="edition">NEWMAN</span></a>
+<p class="eyebrow">WORKSPACE</p><nav id="nav"><button data-view="projects" class="selected">Projects <span id="project-count">0</span></button><button data-view="tickets">Tickets <span id="ticket-count">0</span></button><button data-view="rooms">Communication</button><button data-view="agents">Agents</button><button data-view="questions">Questions</button><button data-view="documents">Directives</button></nav>
+<div class="rail-bottom"><span class="dot" id="health-dot"></span><span id="service-state">Connecting</span><small id="telegram-channel">Human direction via Telegram</small></div></aside>
+<main><header><div class="crumb">neuralForge <span>/</span> wingman</div><div class="live"><span class="dot"></span><span id="updated">Connecting</span><button id="refresh" aria-label="Refresh workspace">↻</button></div></header>
+<section class="heading"><div><p class="eyebrow">PROJECT TRACKER</p><h1 id="title">Projects</h1><p id="subtitle">Product work, from discovery to verified delivery.</p></div><label class="filter-label">Project<select id="project-filter"><option value="">All projects</option></select></label></section>
+<div id="health-banner" role="status"></div><div id="hosts" class="hosts"></div><div id="content" aria-live="polite"></div>
+<footer><span id="root-path">~/neuralForge/wingman</span><span>Durable state · Named agents · Telegram control</span></footer></main>
+<dialog id="inspector"><div class="dialog-top"><span class="eyebrow" id="detail-kind">DETAIL</span><button id="close-detail" aria-label="Close details">✕</button></div><div id="detail"></div></dialog>
+<script type="module" src="/static/app.js"></script></body></html>
