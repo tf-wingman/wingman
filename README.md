@@ -35,6 +35,19 @@ Without that file the coordinator runs locally under its own `~/workspace` tree.
 Keep machine details, credentials, private notes, and logs in ignored files. Use
 `.local/` or a `*.local.*` filename for other installation-specific files.
 
+## Parallel feature development
+
+From the permanent `main/` checkout, run `scripts/workspace/workspace_manager.py list`
+and `scripts/workspace/workspace_manager.py create tracker-search`. The manager
+assigns a sibling directory such as `a01-tracker-search/` and a branch such as
+`agent/a01/tracker-search`, starting from committed local `main`. It leaves
+uncommitted changes and ignored files in `main/`.
+
+Work and test in the feature directory. Use the canonical manager under `main/`
+to `sync <workspace>` when you want to merge local `main` into the feature, or
+`close <workspace>` after the feature is clean and merged into local `main`.
+Run `--help` for commands. Use Git for review and integration.
+
 ## Organization
 
 Butler receives human messages and relays questions/deliveries. ProjectMaster tracks new/existing

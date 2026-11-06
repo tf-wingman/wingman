@@ -10,6 +10,7 @@ import pwd
 from pathlib import Path, PurePosixPath
 import re
 import signal
+import subprocess
 import sys
 import tomllib
 import stat
@@ -51,7 +52,7 @@ def decode_source(files):
     return records
 
 
-def capture_source(root):
+def capture_source(root, *, worktree=False):
     files, size = {}, 0
     if not root.is_dir() or root.is_symlink():
         raise ValueError('Missing or redirected maintenance source')
@@ -75,7 +76,7 @@ def capture_source(root):
         for name in names:
             file = parent / name
             rel = file.relative_to(root).as_posix()
-            if name in {'.DS_Store'}:
+            if name == '.DS_Store' or (worktree and parent == root and name == '.git'):
                 continue
             source_path(rel)
             info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
@@ -105,7 +106,8 @@ def maintenance_path(root, slot):
 
 def stage_maintenance(root, slot, payload):
     task = maintenance_path(root, slot)
-    sources = [(task / 'source', decode_source(payload['source']))]
+    source = task / ('main' if payload.get('feature') else 'source')
+    sources = [(source, decode_source(payload['source']))]
     if 'baseline' in payload:
         sources.append((task / 'baseline', decode_source(payload['baseline'])))
     task.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -118,7 +120,33 @@ def stage_maintenance(root, slot, payload):
             with file.open('xb') as stream:
                 stream.write(data)
             file.chmod(mode)
+    if payload.get('feature'):
+        env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null')
+        for args in [('init', '--quiet', '--initial-branch=main', '--template='),
+                     ('config', '--local', 'user.name', 'Wingman Maintenance'),
+                     ('config', '--local', 'user.email', 'maintenance@wingman.invalid'),
+                     ('config', '--local', 'core.hooksPath', '/dev/null'),
+                     ('add', '--force', '--all'),
+                     ('commit', '--quiet', '-m', 'Stage Wingman maintenance baseline')]:
+            subprocess.run(['git', '-C', str(source), *args], env=env, check=True,
+                           stdout=subprocess.DEVNULL, timeout=15)
+    if 'startup_probe' in payload:
+        (task / 'check-startup.py').write_text(payload['startup_probe'])
     return {'staged': True}
+
+
+def collect_maintenance(root, slot, *, feature=False):
+    task = maintenance_path(root, slot)
+    if not feature:
+        return capture_source(task / 'source')
+    checkout = task / 'a01-change'
+    marker = checkout / '.git'
+    if checkout.is_symlink() or marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 4096:
+        raise ValueError('Maintenance source must be in the manager-created a01-change worktree')
+    if marker.read_text().strip() != f'gitdir: {task}/main/.git/worktrees/a01-change':
+        raise ValueError('Maintenance source has an unexpected worktree registration')
+    return capture_source(checkout, worktree=True)
 
 
 def verify_workspace(root, account):
@@ -211,7 +239,8 @@ async def serve(root, codex):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('mode', choices=['serve', 'sync', 'probe', 'maintenance-stage', 'maintenance-collect'])
+    p.add_argument('mode', choices=['serve', 'sync', 'probe', 'maintenance-stage', 'maintenance-collect',
+                                    'maintenance-collect-feature'])
     p.add_argument('--root', required=True)
     p.add_argument('--codex', default='codex')
     p.add_argument('--account')
@@ -225,8 +254,8 @@ def main():
     if a.mode == 'maintenance-stage':
         print(json.dumps(stage_maintenance(root, a.slot, json.load(sys.stdin))))
         return
-    if a.mode == 'maintenance-collect':
-        print(json.dumps(capture_source(maintenance_path(root, a.slot) / 'source')))
+    if a.mode in {'maintenance-collect', 'maintenance-collect-feature'}:
+        print(json.dumps(collect_maintenance(root, a.slot, feature=a.mode.endswith('-feature'))))
         return
     root.mkdir(parents=True, exist_ok=True)
     if a.mode == 'sync':

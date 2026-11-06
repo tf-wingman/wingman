@@ -1,6 +1,7 @@
 """SSH execution hosts. Central state never leaves the coordinator's SQLite connection."""
 from dataclasses import dataclass
 import asyncio
+import contextlib
 import json
 import posixpath
 import re
@@ -50,7 +51,7 @@ class Host:
         if slot:
             remote += ['--slot', slot]
         args = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2',
+                '-o', 'ConnectTimeout=60', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4',
                 '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes']
         if self.known_hosts_file:
             args += ['-o', 'UserKnownHostsFile=' + self.known_hosts_file, '-o', 'GlobalKnownHostsFile=/dev/null']
@@ -73,11 +74,14 @@ class Host:
         proc = await asyncio.create_subprocess_exec(*self.command('sync', target), stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
-            out, err = await asyncio.wait_for(proc.communicate(json.dumps({'files': files}).encode()), 20)
-        except BaseException:
-            proc.kill()
-            await proc.wait()
-            raise
+            out, err = await asyncio.wait_for(proc.communicate(json.dumps({'files': files}).encode()), 90)
+        except TimeoutError:
+            raise RuntimeError(f'{self.id} document sync timed out after 90 seconds') from None
+        finally:
+            if proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                await asyncio.wait_for(proc.wait(), 8)
         if proc.returncode:
             raise RuntimeError(f'{self.id} document sync failed: {err.decode(errors="replace")[-1000:]}')
         return json.loads(out)

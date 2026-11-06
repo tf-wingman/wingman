@@ -59,6 +59,7 @@ Other-account update contents are discarded. On an approved operator change, the
 and unsent messages are retired. The next private message from the new username binds its numeric ID.
 
 Environment overrides: WINGMAN_ROOT, WINGMAN_PORT, WINGMAN_MODEL (otherwise each host's account default),
+WINGMAN_REASONING_EFFORT (otherwise Codex chooses the effort),
 WINGMAN_CONCURRENCY (default 8), WINGMAN_AUDIT_SECONDS (300), CODEX_BIN,
 WINGMAN_HOSTS_FILE (default hosts.local.json in the checkout), WINGMAN_DEFAULT_PROJECT_HOST
 (otherwise from the local host file, or mac for a local-only install),

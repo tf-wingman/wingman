@@ -103,6 +103,13 @@ class Codex:
         while await self.proc.stderr.readline():
             pass
 
+    def signal_transport(self, sig):
+        with contextlib.suppress(ProcessLookupError):
+            try:
+                os.killpg(self.proc.pid, sig)
+            except PermissionError:
+                self.proc.send_signal(sig)
+
     async def close(self):
         # Stop dispatch before taking the request-task snapshot. Otherwise a buffered
         # callback could be spawned after cleanup and outlive the replaced connection.
@@ -113,14 +120,12 @@ class Codex:
         for task in requests:
             task.cancel()
         if self.proc and self.proc.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(self.proc.pid, signal.SIGTERM)
+            self.signal_transport(signal.SIGTERM)
             try:
                 await asyncio.wait_for(self.proc.wait(), 8)
             except asyncio.TimeoutError:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(self.proc.pid, signal.SIGKILL)
-                await self.proc.wait()
+                self.signal_transport(signal.SIGKILL)
+                await asyncio.wait_for(self.proc.wait(), 8)
         for task in [self.reader_task, self.stderr_task]:
             if task:
                 task.cancel()

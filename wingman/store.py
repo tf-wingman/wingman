@@ -322,7 +322,7 @@ class Store:
               ''' + (" and j.agent_id='Butler' " if butler_only else '') +
               (' and exists(select 1 from agents a where a.id=j.agent_id ' + host_filter +
                (" and (a.host_id!='mac' or j.agent_id='Butler') " if mac_butler_only else '') + ') ') + '''
-              order by case when j.agent_id='Butler' then 0
+              order by case when j.kind='restart_probe' then -1 when j.agent_id='Butler' then 0
                  when j.kind in ('maintenance_review','maintenance_build','corporate','corporate_nudge') then 1
                  else 2 end,j.created limit 1''', tuple(allowed_hosts or []))
             if not job:

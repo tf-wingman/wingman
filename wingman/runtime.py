@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import re
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -9,7 +10,8 @@ from .codex import Codex
 from .prompts import FLEET_BOUNDARY, instructions
 from .store import dumps
 from .tools import CORPORATE_INTERVENE, CORPORATE_READ, MAINTENANCE_TOOLS, ToolService, TOOLS
-from .maintenance import GitPublisher, MAINTAINERS, Maintenance, PublishConflict, sealed_digest, split_proposal, workspace_io
+from .maintenance import (GitPublisher, MAINTAINERS, STARTUP_PROBE, Maintenance, PublishConflict,
+                          queue_restart, sealed_digest, split_proposal, workspace_io)
 from .settings import LIMITS, PROPOSAL, apply_settings, read_settings
 from .hosts import Host
 from .remote_launcher import verify_workspace
@@ -53,6 +55,7 @@ class Runtime:
         self.online = False
         self.error = None
         self.stopping = False
+        self.restart_draining = False
         self.s.set_meta('default_project_host', config.default_project_host)
         for hid in self.hosts:
             self.s.corporate_agent(hid)
@@ -92,7 +95,8 @@ class Runtime:
 
     async def check_account(self, hid, client):
         if self.hosts[hid].account:
-            response = await client.rpc('account/read', {'refreshToken': False}, timeout=10)
+            timeout = 60 if self.hosts[hid].ssh_target else 10
+            response = await client.rpc('account/read', {'refreshToken': False}, timeout=timeout)
             if not response.get('account'):
                 raise RuntimeError('Codex is signed out on this host; waiting for its authorized user to sign in')
 
@@ -109,6 +113,8 @@ class Runtime:
             self.connecting[hid] = True
             self.host_online[hid] = False
             self.publish_hosts()
+            spec = self.hosts[hid]
+            timeout = 120 if spec.ssh_target else 20
             try:
                 # Close the owned session before recovering interrupted jobs or resuming threads.
                 old = self.clients[hid]
@@ -121,7 +127,6 @@ class Runtime:
                 actors = {a['id'] for a in self.s.rows('select id from agents where host_id=?', (hid,))}
                 self.loaded.difference_update(actors)
                 self.turn_done = {key: value for key, value in self.turn_done.items() if key[0] != hid}
-                spec = self.hosts[hid]
                 if spec.targets:
                     selected = spec.targets[self.endpoint_index[hid] % len(spec.targets)]
                     self.connected_host[hid] = replace(spec, ssh_target=selected, alternates=())
@@ -134,7 +139,7 @@ class Runtime:
                 if hid == 'mac':
                     self.codex = client
                 # Bound a stalled SSH/app-server handshake, not only TCP connection setup.
-                async with asyncio.timeout(20):
+                async with asyncio.timeout(timeout):
                     await client.start()
                     await self.check_account(hid, client)
                     available = (await client.rpc('model/list', {})).get('data', [])
@@ -147,6 +152,10 @@ class Runtime:
                     model = available[0]['model']
                 if not model or (self.config.model and model not in {m['model'] for m in available}):
                     raise RuntimeError('Configured/default Codex model unavailable on ' + hid)
+                if self.config.reasoning_effort:
+                    options = next((m.get('supportedReasoningEfforts', []) for m in available if m['model'] == model), [])
+                    if not any(option['reasoningEffort'] == self.config.reasoning_effort for option in options):
+                        raise RuntimeError(f'Codex model {model} does not support {self.config.reasoning_effort} reasoning on {hid}')
                 self.models[hid] = model
                 self.host_online[hid], self.host_errors[hid] = True, None
                 if hid == 'mac':
@@ -158,7 +167,7 @@ class Runtime:
             except Exception as exc:
                 with contextlib.suppress(Exception):
                     await self.clients[hid].close()
-                error = 'SSH/Codex handshake timed out after 20 seconds' if isinstance(exc, TimeoutError) else str(exc)
+                error = f'Codex host initialization timed out after {timeout} seconds' if isinstance(exc, TimeoutError) else str(exc)
                 self.host_online[hid], self.host_errors[hid] = False, error
                 if hid == 'mac':
                     self.online, self.error = False, error
@@ -169,8 +178,11 @@ class Runtime:
                 self.connecting[hid] = False
                 self.publish_hosts()
 
-    async def start(self):
-        await asyncio.gather(*(self.start_host(hid) for hid in self.hosts))
+    async def start(self, *, wait_for_workers=True):
+        if wait_for_workers:
+            await asyncio.gather(*(self.start_host(hid) for hid in self.hosts))
+        else:
+            await self.start_host('mac')
         if not self.host_online['mac']:
             raise RuntimeError(self.host_errors['mac'])
         self.s.event('runtime.ready', {'model': self.model, 'pid': self.codex.proc.pid})
@@ -185,11 +197,12 @@ class Runtime:
                 elif self.host_online[hid] and time.time() - (self.last_heartbeat[hid] or 0) >= self.config.host_heartbeat_seconds:
                     try:
                         await self.check_account(hid, self.clients[hid])
-                        await self.clients[hid].rpc('model/list', {}, timeout=10)
+                        timeout = 60 if self.hosts[hid].ssh_target else 10
+                        await self.clients[hid].rpc('model/list', {}, timeout=timeout)
                     except Exception:
                         self.s.event('host.heartbeat_failed', {'host_id': hid})
-                        await self.clients[hid].close()
                         if self.host_online[hid]:
+                            # Let start_host close the old transport within its retry boundary.
                             await self.on_event({'method': 'wingman/runtimeExited'}, hid)
                     else:
                         if self.host_online[hid]:
@@ -217,7 +230,8 @@ class Runtime:
                     if collect:
                         current = self.maintenance.active(actor['id'])
                         slot = f"{current['job_id']}-{current['attempts']}"
-                        artifact = await workspace_io(self.connected_host[host_id], slot, 'collect')
+                        action = 'collect-feature' if actor['role'] == 'Seeker' else 'collect'
+                        artifact = await workspace_io(self.connected_host[host_id], slot, action)
                         self.publisher.audit(artifact, self.config)
                         split_proposal(artifact, self.hosts)
                         if actor['role'] == 'Seeker':
@@ -349,27 +363,29 @@ class Runtime:
         spec = self.connected_host[hid]
         slot = f"{job['id']}-{job['attempts']}"
         reviewer = actor['role'] == 'Hunter'
-        payload = {'source': artifact}
+        payload = {'source': artifact, 'feature': not reviewer}
         if reviewer:
             if not rev or sealed_digest(base, artifact) != rev['digest']:
                 raise RuntimeError('Hunter review artifact failed its seal check')
             payload['baseline'] = baseline
+            payload['startup_probe'] = STARTUP_PROBE
         await workspace_io(spec, slot, 'stage', payload)
         work = f'{spec.root}/.wingman-maintenance/{slot}'
-        source = work + '/source'
+        source = work + ('/source' if reviewer else '/main')
         cwd = work + '/scratch' if reviewer else source
         role = (
-            'You are Hunter, the independent Wingman reviewer. Inspect the sealed source against the '
-            'baseline and original request. Run regression and adversarial checks. Write extra probes '
-            'only in scratch; do not edit sealed source. Test the actual code, including failure cases. '
-            'Record the commands, outcomes, and findings. Use wm_maintenance_review with the exact '
-            'provided digest. Approve only if the revision meets the request and is safe to publish. '
-            'The trusted coordinator publishes after approval.'
+            'You are Hunter. Review only risks that could stop Wingman from starting or staying up. '
+            'Glance at startup-sensitive changes, then run the provided startup_check_command once. '
+            'Skip feature correctness, feature tests, full suites, and live-stack tests. '
+            'Use wm_maintenance_review with the exact digest. Approve after a successful startup '
+            'check if you see no concrete service-stopping risk. Reject with the smallest actionable reason.'
             if reviewer else
-            'You are Seeker, the Wingman maintainer. Modify the staged source, settings, directives, '
-            'tests and harnesses as needed for this authorized request. Run appropriate checks. '
-            'Do not work on product code. Submit all proposed changes through wm_maintenance_submit '
-            'with a concise summary and test evidence, which immediately wakes Hunter.')
+            'You are Seeker. Start in the staged main checkout and run '
+            'python3 scripts/workspace/workspace_manager.py create change. Use the a01-change '
+            'worktree on agent/a01/change for all edits; git status and local commits are available. '
+            'Keep any checks tiny and specific to whether Wingman can still run. '
+            'Call wm_maintenance_submit from your turn to seal that worktree and request a merge '
+            'after Hunter signs off. Do not edit main directly or run a full test suite.')
         charter = FLEET_BOUNDARY + '\n' + role + '''
 You share a private maintenance board and room with Butler and the other maintenance role.
 Read it with wm_maintenance_status and post findings with wm_maintenance_note.
@@ -383,9 +399,13 @@ after publishing and take effect on restart. Never put credentials, paths or add
 '''
         profile = 'wingman-maintenance-isolated'
         filesystem = {':minimal': 'read', **{root: 'read' for root in self.config.maintenance_readable_roots},
-                      source: 'read' if reviewer else 'write', work + '/scratch': 'write'}
+                      work + '/scratch': 'write'}
         if reviewer:
+            filesystem[source] = 'read'
             filesystem[work + '/baseline'] = 'read'
+            filesystem[work + '/check-startup.py'] = 'read'
+        else:
+            filesystem[work] = 'write'
         response = await self.clients[hid].rpc('thread/start', {
             'cwd': cwd, 'model': self.models[hid], 'ephemeral': True, 'permissions': profile,
             'approvalPolicy': 'never', 'developerInstructions': charter,
@@ -405,8 +425,11 @@ after publishing and take effect on restart. Never put credentials, paths or add
                    'host_ids': sorted(self.hosts)}
         if reviewer:
             context.update(baseline=work + '/baseline', digest=rev['digest'], summary=rev['summary'],
+                           startup_check_command=[self.config.maintenance_python or '/usr/bin/python3', work + '/check-startup.py'],
                            changed_files=sorted(name for name in baseline.keys() | artifact.keys()
                                                 if baseline.get(name) != artifact.get(name)))
+        else:
+            context['feature_worktree'] = work + '/a01-change'
         if rev and rev['evidence']:
             context['prior_review'] = rev['evidence']
         return tid, {'cwd': cwd, 'approvalPolicy': 'never',
@@ -420,7 +443,7 @@ after publishing and take effect on restart. Never put credentials, paths or add
         prior = self.maintenance.revision(current['id'], current['revision'])
         starting = json.loads(prior['artifact']) if prior else await self.publisher.source(current['base'])
         slot = f"{current['job_id']}-{current['attempts']}"
-        artifact = await workspace_io(self.connected_host[actor['host_id']], slot, 'collect')
+        artifact = await workspace_io(self.connected_host[actor['host_id']], slot, 'collect-feature')
         self.publisher.audit(artifact, self.config)
         split_proposal(artifact, self.hosts)
         if sealed_digest(current['base'], artifact) == sealed_digest(current['base'], starting):
@@ -443,9 +466,16 @@ after publishing and take effect on restart. Never put credentials, paths or add
                 tid = await self.ensure_thread(actor)
                 params = {'input': [{'type': 'text',
                     'text': f'Wingman durable inbox job {job["id"]}; kind={job["kind"]}; attempt={job["attempts"]}.\n' + job['body']}]}
+            if job['kind'] == 'restart_probe':
+                s.execute("update agents set last_message='' where id='Butler'")
+                params['input'] = [{'type': 'text', 'text': 'Internal Wingman liveness check. Are you up? Reply with any text and use no tools.'}]
             if actor['role'] == 'CorporateFixer':
                 s.execute("update agents set last_message='' where id=?", (actor['id'],))
                 params['sandboxPolicy'] = {'type': 'readOnly', 'networkAccess': False}
+            if self.config.model:
+                params['model'] = self.config.model
+            if self.config.reasoning_effort:
+                params['effort'] = self.config.reasoning_effort
             response = await self.clients[hid].rpc('turn/start', {'threadId': tid, **params})
             turn_id = response['turn']['id']
             s.execute('update jobs set turn_id=? where id=?', (turn_id, job['id']))
@@ -470,6 +500,10 @@ after publishing and take effect on restart. Never put credentials, paths or add
             with s.tx():
                 s.execute("update jobs set state='completed',finished=? where id=?", (time.time(), job['id']))
                 s.execute("update agents set state='idle',error=null where id=?", (actor['id'],))
+                if job['kind'] == 'restart_probe':
+                    reply = s.one("select last_message from agents where id='Butler'")['last_message']
+                    if reply.strip():
+                        s.set_meta('restart_probe_reply', job['body'].split('\n', 1)[0])
                 if actor['role'] == 'CorporateFixer':
                     report = s.one('select last_message from agents where id=?', (actor['id'],))['last_message']
                     s.corporate_result(job, report or 'The turn ended without a verified report.')
@@ -497,10 +531,24 @@ after publishing and take effect on restart. Never put credentials, paths or add
                               'Inspect durable state, coordinate a bounded recovery or escalate through Butler.',
                               actor['project_id'], 'failure', 'job-failure:' + job['id'])
 
+    def restart_control(self, name):
+        if self.config.restart_directory:
+            try:
+                signal = json.loads((self.config.restart_directory / name).read_text())
+                if signal['expires'] > time.time() and re.fullmatch(r'[0-9a-f]{32}', signal['nonce']):
+                    return signal['nonce']
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+        return None
+
     async def schedule(self):
         while True:
             self.s.set_meta('heartbeat', time.time())
-            if self.online:
+            self.restart_draining = bool(self.restart_control('drain.json'))
+            if self.online and not self.restart_draining:
+                nonce = self.restart_control('probe.json')
+                if nonce:
+                    self.s.enqueue('Butler', nonce, kind='restart_probe', dedupe='restart-probe:' + nonce)
                 while len(self.active) < self.config.concurrency:
                     counts = {r['host_id']: r['n'] for r in self.s.rows("select a.host_id,count(*) n from jobs j join agents a on a.id=j.agent_id where j.state='running' group by a.host_id")}
                     allowed = [hid for hid, spec in self.hosts.items() if
@@ -530,6 +578,13 @@ after publishing and take effect on restart. Never put credentials, paths or add
             return False
         tid = task['id']
         commit = task['commit_sha']
+        restart_directory = self.config.restart_directory
+        if restart_directory and (pending := restart_directory / 'request.json').exists():
+            try:
+                if json.loads(pending.read_text()).get('task_id') != tid:
+                    return False
+            except (OSError, ValueError):
+                return False
         git_delivered = False
         try:
             rev = self.maintenance.revision(tid, task['revision'])
@@ -558,15 +613,20 @@ after publishing and take effect on restart. Never put credentials, paths or add
                 committed[PROPOSAL] = artifact[PROPOSAL]
             if sealed_digest(task['base'], committed) != rev['digest']:
                 raise ValueError('Git commit does not match Hunter’s approved source')
+            if restart_directory:
+                await self.publisher.git('update-ref', f'refs/heads/maintenance/{tid}', commit)
             await self.publisher.push(task['base'], commit)
             git_delivered = True
             if settings:
                 apply_settings(self.publisher.repo, task['settings_base'], settings, tid, self.hosts)
+            if restart_directory:
+                queue_restart(restart_directory, tid, task['base'], commit)
             with s.tx():
                 s.execute("update maintenance_tasks set state='published',error=null,updated=? where id=?",
                           (time.time(), tid))
+                deployment = ' Deployment queued with the restart helper.' if restart_directory else ''
                 self.maintenance.notify(tid, f'Hunter-approved revision {task["revision"]} was committed and '
-                                        f'pushed to main: {commit}. Wingman was not restarted.', 'published')
+                                        f'pushed to main: {commit}.' + deployment, 'published')
                 s.event('maintenance.published', {'task_id': tid, 'commit': commit})
         except (PublishConflict, ValueError) as exc:
             with s.tx():

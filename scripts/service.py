@@ -60,12 +60,13 @@ def main():
         # with a successful bootstrap of its replacement.
         wait_unloaded()
     if args.action in {'start', 'restart'}:
+        environment = plistlib.loads(plist.read_bytes()).get('EnvironmentVariables', {}) if plist.exists() else {}
+        environment.update(PATH=os.environ['PATH'], CODEX_BIN=shutil.which('codex') or 'codex', PYTHONUNBUFFERED='1')
         conf = {'Label': LABEL, 'WorkingDirectory': str(ROOT),
                 'ProgramArguments': [str(ROOT / '.venv/bin/python'), '-m', 'wingman'],
                 'RunAtLoad': True, 'KeepAlive': True, 'ThrottleInterval': 10,
                 'StandardOutPath': str(runtime / 'service.log'), 'StandardErrorPath': str(runtime / 'service-error.log'),
-                'EnvironmentVariables': {'PATH': os.environ['PATH'], 'CODEX_BIN': shutil.which('codex') or 'codex',
-                                         'PYTHONUNBUFFERED': '1'},
+                'EnvironmentVariables': environment,
                 'SoftResourceLimits': {'NumberOfFiles': 32768}}
         plist.write_bytes(plistlib.dumps(conf))
         if not loaded():

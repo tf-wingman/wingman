@@ -106,6 +106,35 @@ async def test_remote_thread_uses_remote_workspace_and_client(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_configured_model_and_effort_override_existing_thread(tmp_path):
+    s, r = setup(tmp_path)
+    s.execute('delete from jobs')
+    actor = 'remote/ProductMaster/1'
+    s.execute('update agents set thread_id=? where id=?', ('existing-thread', actor))
+    r.loaded.add(actor)
+    r.config.model = 'gpt-6.1-sol'
+    r.config.reasoning_effort = 'medium'
+    s.enqueue(actor, 'continue work', 'remote')
+    job = s.claim_job(allowed_hosts=['linux-worker'])
+    calls = []
+
+    class Client:
+        async def rpc(self, method, params):
+            calls.append((method, params))
+            r.turn_done[('linux-worker', 'test-turn')] = {'status': 'completed'}
+            return {'turn': {'id': 'test-turn'}}
+
+    r.clients['linux-worker'] = Client()
+    try:
+        await r.run_job(job)
+        (method, params), = calls
+        assert (method, params['threadId']) == ('turn/start', 'existing-thread')
+        assert (params['model'], params['effort']) == ('gpt-6.1-sol', 'medium')
+    finally:
+        s.db.close()
+
+
+@pytest.mark.asyncio
 async def test_remote_cannot_impersonate_mac_thread_and_turn_ids_are_scoped(tmp_path):
     s, r = setup(tmp_path)
     try:
@@ -285,6 +314,79 @@ async def test_retry_loop_cancels_during_connection_on_shutdown(tmp_path, monkey
         await r.close()
         assert closed and not r.connecting['linux-worker']
     finally: s.db.close()
+
+
+@pytest.mark.asyncio
+async def test_coordinator_starts_without_waiting_for_workers(tmp_path, monkeypatch):
+    s, r = setup(tmp_path)
+    entered = asyncio.Event()
+
+    async def start_host(host_id):
+        if host_id == 'mac':
+            r.host_online[host_id] = True
+            r.model = 'default'
+            r.codex.proc = SimpleNamespace(pid=123)
+        else:
+            entered.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(r, 'start_host', start_host)
+    try:
+        await asyncio.wait_for(r.start(wait_for_workers=False), 1)
+        assert not entered.is_set()
+        watcher = asyncio.create_task(r.reconnect_hosts())
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            assert not r.host_online['linux-worker']
+        finally:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+    finally:
+        s.db.close()
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_retries_when_transport_cleanup_fails(tmp_path, monkeypatch):
+    s, r = setup(tmp_path)
+    host_id = 'linux-worker'
+    r.host_online[host_id] = True
+    r.config.host_retry_seconds = .02
+
+    class BrokenClient:
+        closing_failed = False
+
+        async def rpc(self, *_, **__):
+            raise ConnectionError('SSH heartbeat failed')
+
+        async def close(self):
+            if not self.closing_failed:
+                self.closing_failed = True
+                raise PermissionError('Cannot signal old transport')
+
+    class ReadyClient:
+        proc = SimpleNamespace(pid=123)
+
+        async def close(self): pass
+        async def start(self): pass
+        async def rpc(self, *_): return {'data': [{'model': 'default', 'isDefault': True}]}
+
+    async def sync(*_): pass
+
+    r.clients[host_id] = BrokenClient()
+    monkeypatch.setattr(r, 'new_client', lambda _: ReadyClient())
+    monkeypatch.setattr(Host, 'sync', sync)
+    task = asyncio.create_task(r.reconnect_hosts())
+    try:
+        async with asyncio.timeout(2):
+            while not s.rows("select 1 from events where kind='host.ready'"):
+                await asyncio.sleep(.005)
+        assert r.host_online[host_id]
+        assert s.rows("select 1 from events where kind='host.start_error'")
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await r.close()
+        s.db.close()
 
 
 @pytest.mark.asyncio

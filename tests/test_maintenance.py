@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+from pathlib import Path
 import subprocess
 
 import pytest
@@ -58,8 +59,11 @@ def review_job(s):
 def record_review_check(s, r, exit_code=0):
     actor = s.one("select * from agents where id='Hunter'")
     s.execute("update jobs set turn_id='review-turn' where agent_id='Hunter' and state='running'")
+    job = s.one("select id,attempts from jobs where agent_id='Hunter' and state='running'")
     r.maintenance.record_check(actor, 'review-turn',
-                               {'type': 'commandExecution', 'id': f'check-{exit_code}', 'exitCode': exit_code})
+                               {'type': 'commandExecution', 'id': f'check-{exit_code}', 'exitCode': exit_code,
+                                'command': f"python /{job['id']}-{job['attempts']}/check-startup.py",
+                                'aggregatedOutput': 'wingman-startup-ok\n'})
 
 
 @pytest.mark.asyncio
@@ -85,7 +89,7 @@ async def test_publish_only_exact_hunter_approved_tree_without_touching_checkout
     with pytest.raises(ValueError, match='must match'):
         r.tools.call('changed-review-tree', 'Hunter', 'wm_maintenance_review', verdict, prepared='bad')
     record_review_check(s, r, exit_code=1)
-    with pytest.raises(ValueError, match='successful check'):
+    with pytest.raises(ValueError, match='startup check'):
         r.tools.call('failed-check', 'Hunter', 'wm_maintenance_review', verdict, prepared=revision['digest'])
     record_review_check(s, r)
     r.tools.call('approve', 'Hunter', 'wm_maintenance_review', verdict, prepared=revision['digest'])
@@ -178,8 +182,13 @@ async def test_finished_seeker_draft_reaches_hunter_even_without_tool_handoff(se
     seeker = s.one("select * from agents where id='Seeker'")
     job = s.one("select id,attempts from jobs where agent_id='Seeker' and state='running'")
     candidate = await r.publisher.source(base)
-    candidate['policy.py'] = [0o644, base64.b64encode(b'RETRY_FLOOR = 7\n').decode()]
-    stage_maintenance(s.root, f"{job['id']}-{job['attempts']}", {'source': candidate})
+    manager = 'scripts/workspace/workspace_manager.py'
+    candidate[manager] = [0o755, base64.b64encode((Path(__file__).resolve().parents[1] / manager).read_bytes()).decode()]
+    slot = f"{job['id']}-{job['attempts']}"
+    stage_maintenance(s.root, slot, {'source': candidate, 'feature': True})
+    source = s.root / '.wingman-maintenance' / slot
+    subprocess.run([str(source / 'main' / manager), 'create', 'change'], check=True)
+    (source / 'a01-change' / 'policy.py').write_text('RETRY_FLOOR = 7\n')
     await r.handoff_finished_source(seeker)
     assert s.one("select state from jobs where agent_id='Hunter'")['state'] == 'queued'
     assert r.maintenance.board(task['id'])['tasks'][0]['state'] == 'review'

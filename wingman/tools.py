@@ -61,10 +61,10 @@ MAINTENANCE_TOOLS = [
     tool('wm_maintenance_status', 'Read your task, all revision verdicts, and its private maintenance room.', {}),
     tool('wm_maintenance_note', 'Post an update to the maintenance room for Butler, Seeker, and Hunter.',
          {'text': S}, ['text']),
-    tool('wm_maintenance_submit', 'Seeker: seal the current source and tests and immediately wake Hunter.',
+    tool('wm_maintenance_submit', 'Seeker: seal the current feature worktree and request Hunter startup review and merge.',
          {'summary': S}, ['summary']),
     tool('wm_maintenance_review', 'Hunter: approve or reject the exact revision you reviewed. '
-         'Include test commands, results, and findings. Approval authorizes the coordinator to push main.',
+         'Record the startup check and any risks that could stop Wingman. Approval authorizes merging and deploying the sealed revision.',
          {'digest': S, 'decision': {'type': 'string', 'enum': ['approve', 'reject']}, 'evidence': S},
          ['digest', 'decision', 'evidence']),
 ]

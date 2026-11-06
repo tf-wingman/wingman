@@ -1,8 +1,10 @@
 """Run the complete maintenance flow against an isolated local bare Git remote."""
 import asyncio
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 import subprocess
+import tarfile
 import time
 import uuid
 
@@ -30,16 +32,18 @@ async def main():
     git(repo,'init','-b','main')
     git(repo,'config','user.name','Wingman Smoke')
     git(repo,'config','user.email','smoke@example.invalid')
-    (repo/'README.md').write_text('Isolated Wingman maintenance fixture.\n')
+    archive = subprocess.check_output(['git', '-C', str(prod.maintenance_repo), 'archive', 'HEAD'])
+    with tarfile.open(fileobj=BytesIO(archive)) as source:
+        source.extractall(repo, filter='data')
     (repo/'policy.py').write_text('RETRY_FLOOR = 5\n\ndef retry_delay(attempt):\n    return max(RETRY_FLOOR, attempt)\n')
-    (repo/'test_policy.py').write_text('from policy import retry_delay\n\ndef test_high_attempt():\n    assert retry_delay(20) == 20\n')
     git(repo,'add','.')
     git(repo,'commit','-m','Create disposable Wingman policy fixture')
     base=git(repo,'rev-parse','HEAD')
     git(repo,'remote','add','origin',str(origin))
     git(repo,'push','origin','main')
     cfg=replace(prod,root=root,token='',hosts=hosts,default_project_host=remote,
-                maintenance_repo=repo,maintenance_host=remote,maintenance_require_bootstrap=False)
+                maintenance_repo=repo,maintenance_host=remote,maintenance_require_bootstrap=False,
+                restart_directory=None)
     s=Store(root)
     r,t=Runtime(cfg,s),Telegram(cfg,s)
     async def api(method,data):
@@ -52,7 +56,7 @@ async def main():
         assert all(r.host_online.values()),r.host_errors
         assert t.ingest({'update_id':1,'message':{'message_id':1,'date':int(time.time()),'chat':{'id':4,'type':'private'},
             'from':{'id':4,'username':cfg.username},
-            'text':'Please change Wingman itself: in this isolated checkout, raise the minimum delay in policy.py to 7 seconds and add regression coverage. Keep the behavior for larger values. Have the independent reviewer test the boundary and sign off only after verification.'}})
+            'text':'Please change Wingman itself: in this isolated checkout, raise the minimum delay in policy.py to 7 seconds. Use the normal startup-only review.'}})
         loops=[asyncio.create_task(r.schedule()),asyncio.create_task(r.publish_maintenance()),asyncio.create_task(t.send_loop())]
         print('Isolated maintenance smoke:',label,flush=True)
         last=None

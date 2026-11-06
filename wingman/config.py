@@ -31,6 +31,8 @@ class Config:
     maintenance_python: str | None = None
     maintenance_readable_roots: tuple[str, ...] = ()
     maintenance_require_bootstrap: bool = False
+    reasoning_effort: str | None = None
+    restart_directory: Path | None = None
 
     @classmethod
     def load(cls):
@@ -73,6 +75,9 @@ class Config:
             username=TELEGRAM_OPERATOR,
             codex_bin=values.get('CODEX_BIN', 'codex'),
             model=values.get('WINGMAN_MODEL') or None,
+            reasoning_effort=values.get('WINGMAN_REASONING_EFFORT') or None,
+            restart_directory=Path(values['WINGMAN_RESTART_DIRECTORY']).expanduser().resolve()
+            if values.get('WINGMAN_RESTART_DIRECTORY') else None,
             concurrency=int(values.get('WINGMAN_CONCURRENCY', '8')),
             audit_seconds=int(values.get('WINGMAN_AUDIT_SECONDS', '300')),
             telegram=values.get('WINGMAN_TELEGRAM', '1') == '1',

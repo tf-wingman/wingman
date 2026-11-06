@@ -9,12 +9,36 @@ import re
 import tempfile
 import time
 
-from .remote_launcher import capture_source, decode_source, maintenance_path, stage_maintenance
+from .remote_launcher import collect_maintenance, decode_source, stage_maintenance
 from .settings import PROPOSAL, validate_settings
 from .store import dumps, uid
 
 MAINTAINERS = {'Seeker', 'Hunter'}
 PRIVATE_KIND = {'maintenance_build', 'maintenance_review', 'maintenance_notice'}
+STARTUP_PROBE = '''\
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+from fastapi.testclient import TestClient
+
+source = Path(__file__).parent / 'source'
+sys.path.insert(0, str(source))
+with TemporaryDirectory(dir=Path(__file__).parent / 'scratch') as temporary:
+    state = Path(temporary)
+    hosts = state / 'hosts.json'
+    hosts.write_text(json.dumps({'hosts': {'mac': {'root': str(state / 'projects'), 'capacity': 1}}}))
+    os.environ.update(WINGMAN_ROOT=temporary, WINGMAN_HOSTS_FILE=str(hosts),
+                      WINGMAN_DEFAULT_PROJECT_HOST='mac', WINGMAN_AGENTS='0', WINGMAN_TELEGRAM='0')
+    from wingman.app import create_app
+    with TestClient(create_app()) as client:
+        response = client.get('/health')
+        response.raise_for_status()
+        assert response.json()['service'] == 'wingman-newman'
+print('wingman-startup-ok')
+'''
 SECRET = re.compile(rb'\d{8,12}:[A-Za-z0-9_-]{30,}|-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|'
                     rb'(?:ghp_|github_pat_|sk-(?:proj-|live-)?)[A-Za-z0-9_-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}')
 SCHEMA = """
@@ -57,6 +81,22 @@ def split_proposal(artifact, host_ids):
         return source, {}
     _, encoded = artifact[PROPOSAL]
     return source, validate_settings(json.loads(base64.b64decode(encoded, validate=True)), host_ids)
+
+
+def queue_restart(directory, task_id, base, commit):
+    request = {'task_id': task_id, 'base': base, 'commit': commit}
+    path = directory / 'request.json'
+    for record in (path, directory / 'result.json'):
+        if record.exists():
+            existing = json.loads(record.read_text())
+            if all(existing.get(key) == value for key, value in request.items()):
+                return
+    if path.exists():
+        raise RuntimeError('Another approved revision is waiting for deployment')
+    with tempfile.NamedTemporaryFile(mode='w', dir=directory, delete=False) as stream:
+        temporary = Path(stream.name)
+        json.dump(request, stream)
+    temporary.replace(path)
 
 
 class PublishConflict(RuntimeError):
@@ -211,7 +251,7 @@ class Maintenance:
         s.execute('insert into maintenance_tasks(id,source_job,request,brief,state,created,updated) values(?,?,?,?,?,?,?)',
                   (task, source, request, brief, 'building', now, now))
         self.note(task, 'Butler', brief)
-        self.queue(task, 'Seeker', 0, 'Implement the authorized maintenance request. Submit your proposed source and tests for Hunter.')
+        self.queue(task, 'Seeker', 0, 'Implement the request in your feature worktree and submit it to Hunter.')
         return {'id': task, 'state': 'building'}
 
     def revision(self, task, number):
@@ -228,7 +268,7 @@ class Maintenance:
                   (current['id'], number, digest, dumps(artifact), summary, time.time()))
         s.execute("update maintenance_tasks set state='review',revision=?,updated=?,error=null where id=?",
                   (number, time.time(), current['id']))
-        self.queue(current['id'], 'Hunter', number, 'Review this exact sealed revision. Run regression and adversarial tests, then record a verdict.')
+        self.queue(current['id'], 'Hunter', number, 'Check whether this exact revision can start Wingman, then record a verdict.')
         return {'task_id': current['id'], 'revision': number, 'digest': digest, 'state': 'review'}
 
     def review(self, current, digest, decision, evidence):
@@ -242,7 +282,7 @@ class Maintenance:
             raise ValueError('Choose approve or reject')
         if decision == 'approve' and not s.one("""select item_id from maintenance_checks
                 where job_id=? and attempt=? and exit_code=0 limit 1""", (current['job_id'], current['attempts'])):
-            raise ValueError('Run at least one successful check in this Hunter review before signing off')
+            raise ValueError('Run the provided Wingman startup check before signing off')
         if not isinstance(evidence, str) or len(evidence.strip()) < 20:
             raise ValueError('Record the checks you ran, results, and any findings')
         self.note(current['id'], 'Hunter', decision + ': ' + evidence)
@@ -267,7 +307,9 @@ class Maintenance:
             return
         job = self.s.one("""select id,attempts from jobs where agent_id=? and turn_id=?
                          and state='running' and kind='maintenance_review'""", (actor['id'], turn_id))
-        if job:
+        if job and f"/{job['id']}-{job['attempts']}/check-startup.py" in (item.get('command') or ''):
+            if item['exitCode'] == 0 and 'wingman-startup-ok' not in (item.get('aggregatedOutput') or '').splitlines():
+                return
             self.s.execute('insert or ignore into maintenance_checks values(?,?,?,?)',
                            (job['id'], job['attempts'], item['id'], item['exitCode']))
 
@@ -290,7 +332,7 @@ async def workspace_io(host, slot, action, payload=None):
         root = Path(host.root).resolve()
         if action == 'stage':
             return await asyncio.to_thread(stage_maintenance, root, slot, payload)
-        return await asyncio.to_thread(capture_source, maintenance_path(root, slot) / 'source')
+        return await asyncio.to_thread(collect_maintenance, root, slot, feature=action == 'collect-feature')
     process = await asyncio.create_subprocess_exec(
         *host.command('maintenance-' + action, slot=slot),
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)

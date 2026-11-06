@@ -2,7 +2,8 @@
 
 Keep the coordinator's checkout on the configured Git repository with write access
 to `origin/main`. Wingman fetches the remote baseline for each request. Publishing
-uses a temporary Git index and never changes the coordinator's working checkout.
+uses a temporary Git index. The restart helper fast-forwards clean local main
+to the approved commit after its environment check and drain.
 Branch protection and host authentication remain in force.
 Publish the initial maintenance implementation to main before accepting source changes;
 the coordinator refuses to base a maintenance task on a pre-maintenance tree.
@@ -23,6 +24,17 @@ roots. Put the toolchain under `~/workspace` and exclude credentials or user dat
 from those roots. Maintenance uses named [Codex permission profiles](https://learn.chatgpt.com/docs/permissions)
 with no network, a writable task area, and no access to the publishing repository.
 Hunter's candidate and baseline are read-only. Only scratch is writable in review.
+Hunter uses the supplied `check-startup.py` with that interpreter. It starts an
+isolated app lifespan, checks `/health`, and exits. Feature testing is outside this review.
+
+Set `WINGMAN_RESTART_DIRECTORY` to the operator-owned `.workspace/restart/`
+directory beside `main/`. A separate launchd job invokes the operator-owned
+`.workspace/restart_wingman.py deploy-pending`. The helper checks the approved
+SHA, clean main, installed dependencies, and live fleet heartbeats before
+draining. New jobs remain queued during the drain. The helper records a healthy
+deployment only after the new process, host heartbeats, Telegram polling, and a
+fresh Butler reply are visible. `verify-live` runs the same checks without a
+restart. If a prerequisite fails, the request stays pending for diagnosis.
 
 Butler can read the board with `wm_status` and post to a task through the private
 maintenance route. Humans can read the Maintenance screen in the local tracker.

@@ -43,7 +43,7 @@ def create_app(config=None):
         try:
             if config.agents:
                 try:
-                    await runtime.start()
+                    await runtime.start(wait_for_workers=False)
                 except Exception as exc:
                     runtime.error = str(exc)
                     s.event('runtime.start_error', {'error': str(exc)})
@@ -70,6 +70,8 @@ def create_app(config=None):
         r, t, s = app.state.runtime, app.state.telegram, app.state.store
         return {'service': 'wingman-newman', 'codex_online': r.online, 'codex_error': r.error,
                 'telegram_online': t.online, 'telegram_error': t.error, 'model': s.meta('model'),
+                'reasoning_effort': config.reasoning_effort,
+                'restart_draining': r.restart_draining, 'restart_probe_reply': s.meta('restart_probe_reply'),
                 'bot': s.meta('bot_username'), 'active_turns': len(r.active),
                 'hosts': s.meta('execution_hosts', {}), 'default_project_host': config.default_project_host,
                 'queued_jobs': s.one("select count(*) n from jobs where state='queued'")['n'],
