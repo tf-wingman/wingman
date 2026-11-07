@@ -5,7 +5,7 @@ import time
 import tempfile
 import shutil
 from pathlib import Path, PurePosixPath
-from .audio import AudioError, LocalTranscriber, attachment, validate, MAX_BYTES, MAX_PENDING
+from .audio import AudioError, create_transcriber, attachment, validate, MAX_BYTES, MAX_PENDING
 import httpx
 from .store import dumps, uid
 
@@ -24,7 +24,7 @@ class Telegram:
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(40, connect=10))
         self.online = False
         self.error = None
-        self.transcriber = LocalTranscriber(config)
+        self.transcriber = create_transcriber(config)
         self.audio_error = None
 
     async def api(self, method, data=None):
@@ -142,9 +142,10 @@ class Telegram:
         explanations = {
             'format': 'unsupported or invalid audio format.', 'size': 'file exceeds the 20 MiB limit.',
             'duration': 'audio exceeds the 5 minute limit.', 'busy': 'audio queue is full; please send again later.',
-            'backend_unavailable': 'local transcription is unavailable; the operator must configure the local speech engine and model. Please send text meanwhile.',
-            'download': 'Telegram audio download failed.', 'transcription': 'local transcription failed.',
-            'transcription_timeout': 'local transcription timed out.', 'empty_transcript': 'no speech transcript was returned.',
+            'backend_unavailable': 'transcription is unavailable; the operator must configure the selected backend. Please send text meanwhile.',
+            'provider_auth': 'transcription provider authorization failed; the operator must check service credentials.',
+            'download': 'Telegram audio download failed.', 'transcription': 'transcription failed.',
+            'transcription_timeout': 'transcription timed out.', 'empty_transcript': 'no speech transcript was returned.',
         }
         self.s.execute("update telegram_audio set state='failed',error=? where update_id=?", (code, update_id))
         self.audio_notice(update_id, body, 'failed', 'Transcription not delivered: ' + explanations[code])
@@ -224,7 +225,7 @@ class Telegram:
                 except TimeoutError:
                     raise AudioError('download', retry=True) from None
                 with s.tx():
-                    self.audio_notice(row['update_id'], body, 'transcribing', 'Audio downloaded; transcribing locally.')
+                    self.audio_notice(row['update_id'], body, 'transcribing', 'Audio downloaded; transcribing.')
                 transcript = await self.transcriber.transcribe(source, directory)
                 if not isinstance(transcript, str) or not transcript.strip() or len(transcript.encode()) > 65536:
                     raise AudioError('empty_transcript')
@@ -233,7 +234,7 @@ class Telegram:
                     s.execute("update telegram_audio set state='cancelled',error='operator_changed' where update_id=?", (row['update_id'],))
                     return True
                 body['text'] = transcript
-                body['audio_transcription'] = {'kind': row['kind'], 'backend': 'local_whisper_cpp',
+                body['audio_transcription'] = {'kind': row['kind'], 'backend': getattr(self.transcriber, 'backend', 'unknown'),
                                              'file_unique_id': media.get('file_unique_id'),
                                              'duration': media.get('duration'), 'provenance': 'machine transcription of authorized human audio; may contain recognition errors'}
                 s.enqueue('Butler', dumps(body), kind='telegram', dedupe=f'telegram:{row["update_id"]}')

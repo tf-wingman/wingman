@@ -167,7 +167,7 @@ class GitPublisher:
         return artifact
 
     def audit(self, artifact, config):
-        private = [config.token.encode()] if config.token else []
+        private = [value.encode() for value in (config.token, getattr(config, 'openai_api_key', '')) if value]
         for host in config.hosts.values():
             private.extend(x.encode() for x in (host.root, host.launcher, host.known_hosts_file) if x)
             for target in host.targets:

@@ -1,5 +1,7 @@
-"""Bounded local transcription. No network backend, shell, or subprocess output logs."""
+"""Bounded transcription adapters; no provider bodies or subprocess output logs."""
 import asyncio
+import json
+import httpx
 from pathlib import Path
 import shutil
 import wave
@@ -60,8 +62,33 @@ async def run_process(*argv, timeout):
             await process.wait()
 
 
+async def decode_audio(source, directory):
+    if source.stat().st_size > MAX_BYTES:
+        raise AudioError('size')
+    wav = directory / 'decoded.wav'
+    # Decode at most one second beyond the limit so false duration metadata cannot bypass it.
+    try:
+        await run_process('ffmpeg', '-nostdin', '-v', 'error', '-threads', '2', '-protocol_whitelist', 'file,pipe',
+                          '-format_whitelist', 'ogg,mp3,mov,wav,flac,aac,matroska,webm', '-i', source, '-t', str(MAX_SECONDS + 1), '-vn', '-ac', '1', '-ar', '16000',
+                          '-c:a', 'pcm_s16le', wav, timeout=30)
+        with wave.open(str(wav)) as audio:
+            duration = audio.getnframes() / audio.getframerate()
+        if duration > MAX_SECONDS:
+            raise AudioError('duration')
+        if duration <= 0:
+            raise AudioError('format')
+    except AudioError as exc:
+        if exc.code == 'transcription':
+            raise AudioError('format') from None
+        raise
+    except (wave.Error, EOFError):
+        raise AudioError('format') from None
+    return wav
+
+
 class LocalTranscriber:
     """whisper.cpp CLI with an operator-provisioned model; never downloads a model."""
+    backend = 'local_whisper_cpp'
     def __init__(self, config):
         self.config = config
 
@@ -70,24 +97,7 @@ class LocalTranscriber:
         engine = self.config.whisper_bin
         if not model or not Path(model).is_file() or not shutil.which(engine) or not shutil.which('ffmpeg'):
             raise AudioError('backend_unavailable')
-        wav = directory / 'decoded.wav'
-        # Decode at most one second beyond the limit so false duration metadata cannot bypass it.
-        try:
-            await run_process('ffmpeg', '-nostdin', '-v', 'error', '-threads', '2', '-protocol_whitelist', 'file,pipe',
-                              '-format_whitelist', 'ogg,mp3,mov,wav,flac,aac,matroska,webm', '-i', source, '-t', str(MAX_SECONDS + 1), '-vn', '-ac', '1', '-ar', '16000',
-                              '-c:a', 'pcm_s16le', wav, timeout=30)
-            with wave.open(str(wav)) as audio:
-                duration = audio.getnframes() / audio.getframerate()
-            if duration > MAX_SECONDS:
-                raise AudioError('duration')
-            if duration <= 0:
-                raise AudioError('format')
-        except AudioError as exc:
-            if exc.code == 'transcription':
-                raise AudioError('format') from None
-            raise
-        except (wave.Error, EOFError):
-            raise AudioError('format') from None
+        wav = await decode_audio(source, directory)
         output = directory / 'transcript'
         await run_process(engine, '-m', model, '-f', wav, '-t', '2', '-l', 'auto', '-nt', '-otxt', '-of', output, timeout=180)
         path = output.with_suffix('.txt')
@@ -97,3 +107,74 @@ class LocalTranscriber:
         if not text:
             raise AudioError('empty_transcript')
         return text
+
+
+class OpenAITranscriber:
+    """Official transcription endpoint; one HTTP attempt per durable queue attempt."""
+    backend = 'openai'
+
+    def __init__(self, config, *, transport=None):
+        self.config = config
+        self.transport = transport
+
+    async def transcribe(self, source, directory):
+        if not self.config.openai_api_key:
+            raise AudioError('backend_unavailable')
+        wav = await decode_audio(source, directory)
+        try:
+            # Hard wall-clock bound includes upload, response streaming and pool waits.
+            async with asyncio.timeout(180):
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(180, connect=10, pool=10),
+                    follow_redirects=False, trust_env=False, transport=self.transport,
+                ) as client:
+                    with wav.open('rb') as audio:
+                        async with client.stream(
+                            'POST', 'https://api.openai.com/v1/audio/transcriptions',
+                            headers={'Authorization': 'Bearer ' + self.config.openai_api_key},
+                            data={'model': self.config.openai_transcription_model, 'response_format': 'json'},
+                            files={'file': ('audio.wav', audio, 'audio/wav')},
+                        ) as response:
+                            status = response.status_code
+                            if status in (401, 403):
+                                raise AudioError('provider_auth')
+                            if status == 429 or status >= 500:
+                                raise AudioError('transcription', retry=True)
+                            if status != 200:
+                                raise AudioError('transcription')
+                            content = bytearray()
+                            async for chunk in response.aiter_bytes(chunk_size=8192):
+                                content.extend(chunk)
+                                if len(content) > 131072:
+                                    raise AudioError('transcription')
+            payload = json.loads(content)
+            text = payload.get('text') if isinstance(payload, dict) else None
+            if not isinstance(text, str) or not text.strip():
+                raise AudioError('empty_transcript')
+            if len(text.encode('utf-8')) > 65536:
+                raise AudioError('transcription')
+            return text.strip()
+        except AudioError:
+            raise
+        except (TimeoutError, httpx.TimeoutException):
+            raise AudioError('transcription_timeout', retry=True) from None
+        except httpx.HTTPError:
+            raise AudioError('transcription', retry=True) from None
+        except (ValueError, UnicodeError):
+            raise AudioError('transcription') from None
+
+
+def create_transcriber(config):
+    if config.audio_backend == 'local':
+        return LocalTranscriber(config)
+    if config.audio_backend == 'openai':
+        return OpenAITranscriber(config)
+    # An invalid setting should not prevent Wingman text/startup from working.
+    return UnavailableTranscriber()
+
+
+class UnavailableTranscriber:
+    backend = 'unavailable'
+
+    async def transcribe(self, source, directory):
+        raise AudioError('backend_unavailable')

@@ -1,5 +1,44 @@
 # Telegram audio maintenance evidence
 
+## OpenAI backend follow-up (M-53036ebb34d2)
+
+The human explicitly authorized use of the existing OpenAI credential and audio API.
+OpenAI is now the default backend; local whisper.cpp is optional. The prior local-model
+activation dependency below is superseded for OpenAI mode. See
+`DIRECTIVES/RUNBOOKS/TELEGRAM-AUDIO.md` for the service-owned credential contract and
+required activation/acceptance steps.
+
+Focused command in the isolated `a01-change` worktree:
+
+```sh
+/home/adjutant/workspace/wingman-fleet/toolchain/.venv/bin/python -m pytest -q --basetemp=../scratch/openai-final-tests tests/test_telegram_audio.py tests/test_coordination.py -k 'audio or telegram or ingress or openai'
+```
+
+Result: **46 passed, 13 deselected in 10.37 seconds**, one existing Starlette/httpx
+warning. The app-lifespan test exercises real audio worker startup/cancellation and
+health without a Telegram poller. No full suite or production execution was run.
+
+Additional checks use real FFmpeg with synthetic WAV input and an HTTP MockTransport:
+voice/audio/document ingress reaches the OpenAI adapter with multipart normalized WAV,
+model and JSON response settings; safe error mapping for 401/403/429/500/400/redirect,
+network failures/timeouts, malformed/empty/oversized responses; three total transient
+attempts and no permanent-error retries; actual backend provenance, dedupe and private
+file cleanup. Cancellation while HTTP is blocked preserves text responsiveness, closes
+the attempt and leaves durable work recoverable. Missing credentials and unknown backend
+selection fail audio safely; local selection remains available. Config repr excludes
+the OpenAI key and publication audit rejects its accidental inclusion. Test credentials
+are explicit inert markers; no real credentials were read or used.
+
+**Not verified here:** real OpenAI authentication, billing, model access, recognition,
+service environment provisioning, deployment/restart, or native Telegram/Butler acceptance.
+Network is disabled and credential provisioning is assigned separately to the
+coordinator CorporateFixer. The maintenance room carries the exact deployment contract
+and request for operator evidence. A successful mock or silence decode is not live
+speech recognition evidence. Normal Hunter review/publication/activation must precede
+service-owned spoken-audio API and Butler inbox acceptance checks.
+
+## Original local-only revision evidence
+
 Task: M-1c3d7a5cf507. Disposable authorized Endeavour maintenance checkout;
 no production changes, Telegram polling, service restarts or speech model downloads.
 

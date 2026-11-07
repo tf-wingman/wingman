@@ -354,3 +354,156 @@ async def test_audio_worker_app_lifespan_and_health(tmp_path, monkeypatch):
                 assert response.status_code == 200
                 assert response.json()['telegram_audio_error'] is None
             assert app.state.telegram.audio_directory().exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['voice', 'audio', 'document'])
+async def test_openai_adapter_through_ingress(env, kind):
+    from wingman.audio import OpenAITranscriber
+    s, tg, _ = env
+    tg.config.openai_api_key = 'TEST-CREDENTIAL-NOT-REAL'
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        assert str(request.url) == 'https://api.openai.com/v1/audio/transcriptions'
+        assert request.method == 'POST'
+        assert request.headers['authorization'] == 'Bearer TEST-CREDENTIAL-NOT-REAL'
+        assert b'name="model"\r\n\r\nwhisper-1' in request.content
+        assert b'name="response_format"\r\n\r\njson' in request.content
+        assert b'filename="audio.wav"' in request.content and b'RIFF' in request.content
+        return httpx.Response(200, json={'text': '  TEST: speech provider double  '})
+
+    tg.transcriber = OpenAITranscriber(tg.config, transport=httpx.MockTransport(handler))
+    assert tg.ingest(update(kind=kind))
+    assert await tg.process_audio_one()
+    body = json.loads(s.one("select body from jobs where dedupe='telegram:1'")['body'])
+    assert body['text'] == 'TEST: speech provider double'
+    assert body['audio_transcription']['backend'] == 'openai'
+    assert body['reply_message_id'] == 55 and body['caption'] == 'context'
+    assert not tg.ingest(update(kind=kind))
+    assert not await tg.process_audio_one()
+    assert len(requests) == 1
+    assert not list(tg.audio_directory().iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('outcome,code,retry', [
+    (401, 'provider_auth', False), (403, 'provider_auth', False),
+    (429, 'transcription', True), (500, 'transcription', True),
+    (400, 'transcription', False), (302, 'transcription', False),
+    ('timeout', 'transcription_timeout', True), ('network', 'transcription', True),
+    ('malformed', 'transcription', False), ('large', 'transcription', False),
+    ('long_text', 'transcription', False), ('empty', 'empty_transcript', False),
+])
+async def test_openai_safe_failures(env, outcome, code, retry):
+    from wingman.audio import OpenAITranscriber
+    s, tg, _ = env
+    marker = 'TEST-CREDENTIAL-NOT-REAL'
+    tg.config.openai_api_key = marker
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if outcome == 'timeout':
+            raise httpx.ReadTimeout(marker, request=request)
+        if outcome == 'network':
+            raise httpx.ConnectError(marker, request=request)
+        if outcome == 'malformed':
+            return httpx.Response(200, content=marker)
+        if outcome == 'large':
+            return httpx.Response(200, content=b'x' * 131073)
+        if outcome == 'long_text':
+            return httpx.Response(200, json={'text': 'x' * 65537})
+        if outcome == 'empty':
+            return httpx.Response(200, json={'text': ' '})
+        return httpx.Response(outcome, content=marker, headers={'location': 'https://example.invalid'})
+
+    tg.transcriber = OpenAITranscriber(tg.config, transport=httpx.MockTransport(handler))
+    assert tg.ingest(update())
+    for _ in range(3 if retry else 1):
+        s.execute('update telegram_audio set retry_at=0')
+        assert await tg.process_audio_one()
+    row = s.one('select state,error,attempts from telegram_audio')
+    assert row == {'state': 'failed', 'error': code, 'attempts': 3 if retry else 1}
+    assert len(calls) == row['attempts']
+    assert not s.one("select id from jobs where dedupe='telegram:1'")
+    assert not list(tg.audio_directory().iterdir())
+    for table in ('telegram_audio', 'outbox', 'events'):
+        assert marker not in str(s.rows('select * from ' + table))
+    assert marker not in repr(tg.config)
+
+
+@pytest.mark.asyncio
+async def test_openai_missing_key_and_bad_selection_startup_safe(tmp_path):
+    from wingman.audio import OpenAITranscriber, create_transcriber
+    config = Config(root=tmp_path)
+    assert isinstance(create_transcriber(config), OpenAITranscriber)
+    with pytest.raises(AudioError, match='backend_unavailable'):
+        await create_transcriber(config).transcribe(tmp_path / 'absent', tmp_path)
+    config.audio_backend = 'unknown'
+    with pytest.raises(AudioError, match='backend_unavailable'):
+        await create_transcriber(config).transcribe(tmp_path / 'absent', tmp_path)
+    config.audio_backend = 'local'
+    assert isinstance(create_transcriber(config), LocalTranscriber)
+
+
+def test_openai_runtime_configuration(tmp_path, monkeypatch):
+    import wingman.config as config_module
+    monkeypatch.setattr(config_module, 'SOURCE', tmp_path)
+    # Configuration loading reads only this isolated test directory.
+    monkeypatch.setenv('WINGMAN_HOSTS_FILE', str(tmp_path / 'absent-hosts.json'))
+    monkeypatch.setenv('OPENAI_API_KEY', 'TEST-CREDENTIAL-NOT-REAL')
+    monkeypatch.setenv('WINGMAN_AUDIO_BACKEND', 'openai')
+    monkeypatch.setenv('WINGMAN_OPENAI_TRANSCRIPTION_MODEL', 'gpt-4o-mini-transcribe')
+    config = Config.load()
+    assert config.openai_api_key == 'TEST-CREDENTIAL-NOT-REAL'
+    assert config.audio_backend == 'openai'
+    assert config.openai_transcription_model == 'gpt-4o-mini-transcribe'
+    assert config.openai_api_key not in repr(config)
+
+
+@pytest.mark.asyncio
+async def test_openai_http_cancellation_keeps_text_responsive(env):
+    from wingman.audio import OpenAITranscriber
+    s, tg, _ = env
+    entered = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def handler(request):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    tg.config.openai_api_key = 'TEST-CREDENTIAL-NOT-REAL'
+    tg.transcriber = OpenAITranscriber(tg.config, transport=httpx.MockTransport(handler))
+    assert tg.ingest(update())
+    task = asyncio.create_task(tg.process_audio_one())
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        text = update(n=2)
+        del text['message']['voice']
+        text['message']['text'] = 'Text while provider is busy'
+        assert tg.ingest(text)
+        assert s.one("select id from jobs where dedupe='telegram:2'")
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert stopped.is_set()
+    assert not list(tg.audio_directory().iterdir())
+    assert s.one('select state from telegram_audio')['state'] == 'processing'
+    tg.recover_audio()
+    assert s.one('select state from telegram_audio')['state'] == 'pending'
+    assert not s.one("select id from jobs where dedupe='telegram:1'")
+
+
+def test_openai_credential_rejected_from_publish(tmp_path):
+    import base64
+    from wingman.maintenance import GitPublisher
+    config = Config(root=tmp_path, openai_api_key='TEST-CREDENTIAL-NOT-REAL')
+    artifact = {'accidental.txt': [0o644, base64.b64encode(config.openai_api_key.encode()).decode()]}
+    with pytest.raises(ValueError, match='Private material'):
+        GitPublisher(tmp_path).audit(artifact, config)

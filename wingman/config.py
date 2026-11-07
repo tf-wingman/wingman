@@ -32,6 +32,9 @@ class Config:
     maintenance_readable_roots: tuple[str, ...] = ()
     maintenance_require_bootstrap: bool = False
     reasoning_effort: str | None = None
+    audio_backend: str = 'openai'
+    openai_api_key: str = field(default='', repr=False)
+    openai_transcription_model: str = 'whisper-1'
     whisper_bin: str = "whisper-cli"
     whisper_model: str | None = None
     restart_directory: Path | None = None
@@ -73,6 +76,9 @@ class Config:
             raise ValueError('Default project host is not configured')
         return cls(
             root=root,
+            audio_backend=values.get('WINGMAN_AUDIO_BACKEND', 'openai'),
+            openai_api_key=values.get('OPENAI_API_KEY', ''),
+            openai_transcription_model=values.get('WINGMAN_OPENAI_TRANSCRIPTION_MODEL', 'whisper-1'),
             whisper_bin=values.get("WINGMAN_WHISPER_BIN", "whisper-cli"),
             whisper_model=values.get("WINGMAN_WHISPER_MODEL") or None,
             token=values.get('TELEGRAM_BOT_TOKEN', ''),
