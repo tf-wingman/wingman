@@ -51,7 +51,8 @@ def create_app(config=None):
                           asyncio.create_task(runtime.reconnect_hosts()), asyncio.create_task(runtime.publish_maintenance()),
                           asyncio.create_task(runtime.apply_interrupts())]
             if config.telegram:
-                tasks += [asyncio.create_task(telegram.poll()), asyncio.create_task(telegram.send_loop())]
+                tasks += [asyncio.create_task(telegram.poll()), asyncio.create_task(telegram.send_loop()),
+                          asyncio.create_task(telegram.audio_loop())]
             yield
         finally:
             for task in tasks:
@@ -70,6 +71,7 @@ def create_app(config=None):
         r, t, s = app.state.runtime, app.state.telegram, app.state.store
         return {'service': 'wingman-newman', 'codex_online': r.online, 'codex_error': r.error,
                 'telegram_online': t.online, 'telegram_error': t.error, 'model': s.meta('model'),
+                'telegram_audio_error': t.audio_error,
                 'reasoning_effort': config.reasoning_effort,
                 'restart_draining': r.restart_draining, 'restart_probe_reply': s.meta('restart_probe_reply'),
                 'bot': s.meta('bot_username'), 'active_turns': len(r.active),

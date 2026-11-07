@@ -2,6 +2,10 @@
 import asyncio
 import json
 import time
+import tempfile
+import shutil
+from pathlib import Path, PurePosixPath
+from .audio import AudioError, LocalTranscriber, attachment, validate, MAX_BYTES, MAX_PENDING
 import httpx
 from .store import dumps, uid
 
@@ -20,6 +24,8 @@ class Telegram:
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(40, connect=10))
         self.online = False
         self.error = None
+        self.transcriber = LocalTranscriber(config)
+        self.audio_error = None
 
     async def api(self, method, data=None):
         try:
@@ -82,7 +88,8 @@ class Telegram:
                        sender.get('username', '').lower() == self.config.username.lower() and
                        (bound is None or bound == sender.get('id')))
             text = msg.get('text', '')
-            accepted = bool(allowed and text)
+            kind, media = attachment(msg)
+            accepted = bool(allowed and (text or kind))
             # Do not retain the content of messages from unauthorized accounts.
             s.execute('insert into telegram_updates values(?,?,?,?)',
                       (update['update_id'], dumps(update if accepted else {'update_id': update['update_id'], 'ignored': True}),
@@ -99,17 +106,172 @@ class Telegram:
             stamp = msg.get('date')
             s.set_meta('telegram_latest_inbound', {'id': update['update_id'], 'chat_id': chat['id'],
                        'at': min(now, stamp) if isinstance(stamp, (int, float)) and stamp > 0 else now,
-                       'text': text[:500]})
+                       'text': text[:500] if text else '[audio upload]'})
             reply = msg.get('reply_to_message', {})
             original = s.one('select question_id,text from outbox where chat_id=? and message_id=?',
                              (chat['id'], reply.get('message_id', -1)))
             body = {'source': 'authorized_human_telegram', 'chat_id': chat['id'],
                     'message_id': msg['message_id'], 'text': text,
                     'reply_to': original or {'text': reply.get('text', '')},
+                    'update_id': update['update_id'], 'sender': sender, 'date': msg.get('date'),
+                    'reply_message_id': reply.get('message_id'),
                     'open_questions': s.rows("select * from questions where status='open' order by created")}
-            s.enqueue('Butler', dumps(body), kind='telegram', dedupe=f'telegram:{update["update_id"]}')
+            if kind:
+                body['caption'] = msg.get('caption', '')
+                s.execute('insert into telegram_audio(update_id,body,kind,media,created) values(?,?,?,?,?)',
+                          (update['update_id'], dumps(body), kind, dumps(media), time.time()))
+                try:
+                    validate(kind, media)
+                    if s.one("select count(*) n from telegram_audio where state in ('pending','processing')")['n'] > MAX_PENDING:
+                        raise AudioError('busy')
+                except AudioError as exc:
+                    self.audio_failure(update['update_id'], body, exc.code)
+                else:
+                    self.audio_notice(update['update_id'], body, 'received', 'Audio received; queued for transcription.')
+            else:
+                s.enqueue('Butler', dumps(body), kind='telegram', dedupe=f'telegram:{update["update_id"]}')
             s.event('telegram.received', {'message_id': msg['message_id'], 'chat_id': chat['id']}, 'Butler')
         return True
+
+    def audio_notice(self, update_id, body, stage, text):
+        self.s.execute('insert or ignore into outbox(id,chat_id,text,created) values(?,?,?,?)',
+                       (f'audio:{update_id}:{stage}', body['chat_id'],
+                        f'Audio message {body["message_id"]}: {text}', time.time()))
+
+    def audio_failure(self, update_id, body, code):
+        explanations = {
+            'format': 'unsupported or invalid audio format.', 'size': 'file exceeds the 20 MiB limit.',
+            'duration': 'audio exceeds the 5 minute limit.', 'busy': 'audio queue is full; please send again later.',
+            'backend_unavailable': 'local transcription is unavailable; the operator must configure the local speech engine and model. Please send text meanwhile.',
+            'download': 'Telegram audio download failed.', 'transcription': 'local transcription failed.',
+            'transcription_timeout': 'local transcription timed out.', 'empty_transcript': 'no speech transcript was returned.',
+        }
+        self.s.execute("update telegram_audio set state='failed',error=? where update_id=?", (code, update_id))
+        self.audio_notice(update_id, body, 'failed', 'Transcription not delivered: ' + explanations[code])
+        self.s.event('telegram.audio_failed', {'update_id': update_id, 'code': code}, 'Butler')
+
+    def audio_authorized(self, body):
+        sender = body['sender']
+        return (body['chat_id'] == self.s.meta('chat_id') and sender['id'] == self.s.meta('telegram_user_id')
+                and sender.get('username', '').casefold() == self.config.username.casefold())
+
+    async def download_audio(self, media, target):
+        try:
+            info = await self.api('getFile', {'file_id': media['file_id']})
+            if info.get('file_size', 0) > MAX_BYTES:
+                raise AudioError('size')
+            path = info.get('file_path', '')
+            if (not path or PurePosixPath(path).is_absolute() or '..' in PurePosixPath(path).parts
+                    or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-' for c in path)):
+                raise AudioError('download', retry=True)
+            # Token and remote file path stay inside this adapter; never log transport exceptions.
+            async with self.http.stream('GET', f'https://api.telegram.org/file/bot{self.config.token}/{path}') as response:
+                response.raise_for_status()
+                size = 0
+                with target.open('xb') as output:
+                    target.chmod(0o600)
+                    async for chunk in response.aiter_bytes():
+                        size += len(chunk)
+                        if size > MAX_BYTES:
+                            raise AudioError('size')
+                        output.write(chunk)
+            if not size:
+                raise AudioError('format')
+        except AudioError:
+            raise
+        except Exception:
+            raise AudioError('download', retry=True) from None
+
+    def audio_directory(self):
+        directory = self.s.root / 'ProjectTracker' / 'telegram-audio'
+        if directory.is_symlink():
+            raise RuntimeError('Audio temporary directory must not be a symlink')
+        directory.mkdir(mode=0o700, exist_ok=True)
+        directory.chmod(0o700)
+        return directory
+
+    def recover_audio(self):
+        # Service lock guarantees a single worker; files left by a hard crash are private and disposable.
+        directory = self.audio_directory()
+        for path in directory.iterdir():
+            if path.name.startswith('attempt-') and not path.is_symlink() and path.is_dir():
+                shutil.rmtree(path)
+        self.s.execute("update telegram_audio set state='pending' where state='processing'")
+
+    async def process_audio_one(self):
+        s = self.s
+        row = s.one("select * from telegram_audio where state='pending' and retry_at<=? order by created limit 1",
+                    (time.time(),))
+        if not row:
+            return False
+        body, media = json.loads(row['body']), json.loads(row['media'])
+        if not self.audio_authorized(body):
+            s.execute("update telegram_audio set state='cancelled',error='operator_changed' where update_id=?", (row['update_id'],))
+            return True
+        if row['attempts'] >= 3:
+            with s.tx():
+                self.audio_failure(row['update_id'], body, row['error'] or 'transcription')
+            return True
+        s.execute("update telegram_audio set state='processing',attempts=attempts+1 where update_id=?", (row['update_id'],))
+        try:
+            validate(row['kind'], media)
+            with tempfile.TemporaryDirectory(prefix='attempt-', dir=self.audio_directory()) as temp:
+                directory = Path(temp)
+                source = directory / 'upload'
+                try:
+                    async with asyncio.timeout(60):
+                        await self.download_audio(media, source)
+                except TimeoutError:
+                    raise AudioError('download', retry=True) from None
+                with s.tx():
+                    self.audio_notice(row['update_id'], body, 'transcribing', 'Audio downloaded; transcribing locally.')
+                transcript = await self.transcriber.transcribe(source, directory)
+                if not isinstance(transcript, str) or not transcript.strip() or len(transcript.encode()) > 65536:
+                    raise AudioError('empty_transcript')
+            with s.tx():
+                if not self.audio_authorized(body):
+                    s.execute("update telegram_audio set state='cancelled',error='operator_changed' where update_id=?", (row['update_id'],))
+                    return True
+                body['text'] = transcript
+                body['audio_transcription'] = {'kind': row['kind'], 'backend': 'local_whisper_cpp',
+                                             'file_unique_id': media.get('file_unique_id'),
+                                             'duration': media.get('duration'), 'provenance': 'machine transcription of authorized human audio; may contain recognition errors'}
+                s.enqueue('Butler', dumps(body), kind='telegram', dedupe=f'telegram:{row["update_id"]}')
+                s.execute("update telegram_audio set state='done',error=null where update_id=?", (row['update_id'],))
+                self.audio_notice(row['update_id'], body, 'transcribed', 'Audio transcribed and queued for Butler.')
+                s.event('telegram.audio_transcribed', {'update_id': row['update_id']}, 'Butler')
+        except asyncio.CancelledError:
+            # On restart recover_audio requeues the durable row; no inbox job was committed partially.
+            raise
+        except Exception as exc:
+            error = exc if isinstance(exc, AudioError) else AudioError('transcription', retry=True)
+            with s.tx():
+                if error.retry and row['attempts'] + 1 < 3:
+                    s.execute("update telegram_audio set state='pending',error=?,retry_at=? where update_id=?",
+                              (error.code, time.time() + 10 * (row['attempts'] + 1), row['update_id']))
+                    self.audio_notice(row['update_id'], body, 'retry', 'Audio processing failed temporarily; retrying automatically (up to 3 attempts).')
+                else:
+                    self.audio_failure(row['update_id'], body, error.code)
+        return True
+
+    async def audio_loop(self):
+        recover = True
+        while True:
+            try:
+                if recover:
+                    self.recover_audio()
+                    recover = False
+                processed = await self.process_audio_one()
+                self.audio_error = None
+                if not processed:
+                    await asyncio.sleep(.5)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                # Storage/filesystem failures must not silently terminate the worker.
+                self.audio_error = type(exc).__name__
+                recover = True
+                await asyncio.sleep(5)
 
     def fallback_due(self, inbound, now):
         return bool(inbound and inbound['chat_id'] == self.s.meta('chat_id')

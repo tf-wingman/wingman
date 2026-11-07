@@ -74,6 +74,11 @@ class Store:
           answered real);
         create table if not exists telegram_updates(
           id integer primary key,payload text not null,accepted integer not null,created real not null);
+        create table if not exists telegram_audio(
+          update_id integer primary key references telegram_updates(id),
+          body text not null,kind text not null,media text not null,
+          state text not null default 'pending',attempts integer not null default 0,
+          retry_at real not null default 0,error text,created real not null);
         create table if not exists outbox(
           id text primary key,chat_id integer not null,text text not null,question_id text,
           state text not null default 'pending',message_id integer,created real not null,error text);

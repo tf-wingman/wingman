@@ -32,6 +32,8 @@ class Config:
     maintenance_readable_roots: tuple[str, ...] = ()
     maintenance_require_bootstrap: bool = False
     reasoning_effort: str | None = None
+    whisper_bin: str = "whisper-cli"
+    whisper_model: str | None = None
     restart_directory: Path | None = None
 
     @classmethod
@@ -71,6 +73,8 @@ class Config:
             raise ValueError('Default project host is not configured')
         return cls(
             root=root,
+            whisper_bin=values.get("WINGMAN_WHISPER_BIN", "whisper-cli"),
+            whisper_model=values.get("WINGMAN_WHISPER_MODEL") or None,
             token=values.get('TELEGRAM_BOT_TOKEN', ''),
             username=TELEGRAM_OPERATOR,
             codex_bin=values.get('CODEX_BIN', 'codex'),
