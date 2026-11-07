@@ -57,3 +57,37 @@ It may send a targeted instruction, requeue a failed job, cancel queued work, or
 request interruption of a specific active turn. It cannot target Butler, Seeker,
 Hunter, or another CorporateFixer. The runtime checks the exact host and turn ID
 before interrupting; acknowledgement and failures are reported privately to Butler.
+
+Audio activation M-71a89842edac is bootstrapped by the source-reviewed
+`wingman/audio-activation.json` reference. This avoids the old running publisher's
+rejection of new proposal keys before it can publish the settings allowlist update.
+It is part of the sealed source, normal publication and normal restart; no environment
+injection or operator credential copying is required. Future reviewed settings may
+select `openai_credential_reference: designcat_ai_openai` and
+`audio_acceptance: M-71a89842edac`. These are symbolic references, never paths or keys.
+The reference resolves only under the service account's own real workspace to
+`engineering/adjutant/designcat/main/backend/conf/ai.conf`, selecting `api_key` in
+`[ai.openai]` (INI/TOML assignment syntax, quoted or unquoted, no interpolation).
+The service opens every workspace component without following symlinks and requires
+a bounded regular file owned by its account. Missing/invalid files affect audio only.
+The existing explicit `OPENAI_API_KEY` takes precedence. No maintenance agent reads
+the credential; the coordinator service loads it only when transcription is requested.
+
+After deployment, the service automatically performs **one attempt per authorization**
+using local macOS `say` speech, ffmpeg decoding and the real OpenAI endpoint. It does
+not use OpenAI speech synthesis or retry provider calls. Its synthetic Telegram input
+is confined to a temporary acceptance store under the service root: no production
+updates, poller, Telegram sends or agent turns. It reopens that database and checks
+the actual transcript's Butler inbox job, provenance and deduplication. The normal
+runtime consumes this same inbox kind as USER text. This checks durable ingress,
+not an actual Butler response or native Telegram GUI delivery.
+
+`/health` field `audio_acceptance` and event `audio.acceptance` report status,
+elapsed seconds, recognized synthetic text, and inbox/provenance/dedupe results.
+Failures expose fixed error codes only. A failed or interrupted attempt remains
+recorded and does not spend credit again on restart; further attempts require a
+new reviewed authorization. Normal text startup and polling do not wait for this check.
+The network-disabled maintenance sandbox cannot execute this live check; a live
+result exists only after the reviewed revision has been published and restarted by
+the service deployment workflow. Missing `say`, ffmpeg, credential or connectivity
+will be reported there as a failed check, never as a successful live verification.

@@ -118,7 +118,11 @@ class OpenAITranscriber:
         self.transport = transport
 
     async def transcribe(self, source, directory):
-        if not self.config.openai_api_key:
+        key = self.config.openai_api_key
+        if not key and self.config.openai_credential_reference:
+            from .audio_reference import load_key
+            key = load_key(self.config.openai_credential_reference)
+        if not key:
             raise AudioError('backend_unavailable')
         wav = await decode_audio(source, directory)
         try:
@@ -131,7 +135,7 @@ class OpenAITranscriber:
                     with wav.open('rb') as audio:
                         async with client.stream(
                             'POST', 'https://api.openai.com/v1/audio/transcriptions',
-                            headers={'Authorization': 'Bearer ' + self.config.openai_api_key},
+                            headers={'Authorization': 'Bearer ' + key},
                             data={'model': self.config.openai_transcription_model, 'response_format': 'json'},
                             files={'file': ('audio.wav', audio, 'audio/wav')},
                         ) as response:

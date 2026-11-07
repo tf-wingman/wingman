@@ -13,8 +13,12 @@ LIMITS = {'concurrency': (1, 128), 'audit_seconds': (10, 86400),
 
 
 def validate_settings(data, host_ids):
-    if not isinstance(data, dict) or set(data) - (LIMITS.keys() | {'host_capacities', 'default_project_host'}):
+    if not isinstance(data, dict) or set(data) - (LIMITS.keys() | {'host_capacities', 'default_project_host', 'openai_credential_reference', 'audio_acceptance'}):
         raise ValueError('Unsupported or private installation setting')
+    if 'openai_credential_reference' in data and data['openai_credential_reference'] != 'designcat_ai_openai':
+        raise ValueError('Unsupported audio credential reference')
+    if 'audio_acceptance' in data and data['audio_acceptance'] != 'M-71a89842edac':
+        raise ValueError('Unsupported audio acceptance authorization')
     for key, (low, high) in LIMITS.items():
         if key in data and (type(data[key]) is not int or not low <= data[key] <= high):
             raise ValueError(f'{key} must be an integer in {low}..{high}')

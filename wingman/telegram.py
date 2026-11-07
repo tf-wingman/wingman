@@ -143,6 +143,7 @@ class Telegram:
             'format': 'unsupported or invalid audio format.', 'size': 'file exceeds the 20 MiB limit.',
             'duration': 'audio exceeds the 5 minute limit.', 'busy': 'audio queue is full; please send again later.',
             'backend_unavailable': 'transcription is unavailable; the operator must configure the selected backend. Please send text meanwhile.',
+            'credential_reference_unavailable': 'the configured service audio credential reference is unavailable or invalid. Please send text meanwhile.',
             'provider_auth': 'transcription provider authorization failed; the operator must check service credentials.',
             'download': 'Telegram audio download failed.', 'transcription': 'transcription failed.',
             'transcription_timeout': 'transcription timed out.', 'empty_transcript': 'no speech transcript was returned.',
