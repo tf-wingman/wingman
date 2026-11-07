@@ -73,8 +73,11 @@ a bounded regular file owned by its account. Missing/invalid files affect audio 
 The existing explicit `OPENAI_API_KEY` takes precedence. No maintenance agent reads
 the credential; the coordinator service loads it only when transcription is requested.
 
-After deployment, the service automatically performs **one attempt per authorization**
-using local macOS `say` speech, ffmpeg decoding and the real OpenAI endpoint. It does
+After deployment, the service automatically performs **one attempt per reviewed
+acceptance revision and authorization** using local macOS `say` speech, ffmpeg
+decoding and the real OpenAI endpoint. The standing authorization also covers the
+reviewed repair revision `M-88fcea073468-aiff-wav-v1`. The attempt marker is durable
+before speech generation begins; unrelated restarts do not repeat it. It does
 not use OpenAI speech synthesis or retry provider calls. Its synthetic Telegram input
 is confined to a temporary acceptance store under the service root: no production
 updates, poller, Telegram sends or agent turns. It reopens that database and checks
@@ -82,11 +85,24 @@ the actual transcript's Butler inbox job, provenance and deduplication. The norm
 runtime consumes this same inbox kind as USER text. This checks durable ingress,
 not an actual Butler response or native Telegram GUI delivery.
 
+The fixture is normalized from `say`'s AIFF output to bounded mono PCM WAV before
+entering Telegram ingestion. Production audio decoding keeps its existing container
+allowlist, which excludes AIFF. The previous harness copied AIFF directly into the
+upload and therefore deterministically failed decoding with `format` before upload.
+That reproduction identifies a harness defect; the old opaque result alone cannot
+prove which stages ran on the deployed service or whether its credential was valid.
+
 `/health` field `audio_acceptance` and event `audio.acceptance` report status,
-elapsed seconds, recognized synthetic text, and inbox/provenance/dedupe results.
-Failures expose fixed error codes only. A failed or interrupted attempt remains
-recorded and does not spend credit again on restart; further attempts require a
-new reviewed authorization. Normal text startup and polling do not wait for this check.
+revision, stage, elapsed seconds, recognized synthetic text, and
+inbox/provenance/dedupe results. Stages distinguish speech creation, fixture
+conversion, isolated ingress, credential loading, audio decoding, provider upload,
+provider response/parsing, and durable inbox verification. `provider_attempted`
+means an HTTP attempt was initiated, not proof that the provider received it;
+`provider_http_status`, when present, proves a response was received. Failures
+expose fixed error codes, never exception text, credential contents or provider
+bodies. A failed or interrupted attempt remains recorded and does not spend credit
+again on restart; further attempts require a reviewed acceptance revision under
+human authorization. Normal text startup and polling do not wait for this check.
 The network-disabled maintenance sandbox cannot execute this live check; a live
 result exists only after the reviewed revision has been published and restarted by
 the service deployment workflow. Missing `say`, ffmpeg, credential or connectivity

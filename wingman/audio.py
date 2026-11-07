@@ -113,17 +113,20 @@ class OpenAITranscriber:
     """Official transcription endpoint; one HTTP attempt per durable queue attempt."""
     backend = 'openai'
 
-    def __init__(self, config, *, transport=None):
+    def __init__(self, config, *, transport=None, progress=None):
         self.config = config
         self.transport = transport
+        self.progress = progress or (lambda stage, **facts: None)
 
     async def transcribe(self, source, directory):
+        self.progress('credential_load')
         key = self.config.openai_api_key
         if not key and self.config.openai_credential_reference:
             from .audio_reference import load_key
             key = load_key(self.config.openai_credential_reference)
         if not key:
             raise AudioError('backend_unavailable')
+        self.progress('audio_decode')
         wav = await decode_audio(source, directory)
         try:
             # Hard wall-clock bound includes upload, response streaming and pool waits.
@@ -133,6 +136,7 @@ class OpenAITranscriber:
                     follow_redirects=False, trust_env=False, transport=self.transport,
                 ) as client:
                     with wav.open('rb') as audio:
+                        self.progress('provider_upload', provider_attempted=True)
                         async with client.stream(
                             'POST', 'https://api.openai.com/v1/audio/transcriptions',
                             headers={'Authorization': 'Bearer ' + key},
@@ -140,6 +144,7 @@ class OpenAITranscriber:
                             files={'file': ('audio.wav', audio, 'audio/wav')},
                         ) as response:
                             status = response.status_code
+                            self.progress('provider_response', provider_http_status=status)
                             if status in (401, 403):
                                 raise AudioError('provider_auth')
                             if status == 429 or status >= 500:
@@ -151,12 +156,14 @@ class OpenAITranscriber:
                                 content.extend(chunk)
                                 if len(content) > 131072:
                                     raise AudioError('transcription')
+            self.progress('provider_parse')
             payload = json.loads(content)
             text = payload.get('text') if isinstance(payload, dict) else None
             if not isinstance(text, str) or not text.strip():
                 raise AudioError('empty_transcript')
             if len(text.encode('utf-8')) > 65536:
                 raise AudioError('transcription')
+            self.progress('isolated_ingress')
             return text.strip()
         except AudioError:
             raise

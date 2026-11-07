@@ -13,12 +13,29 @@ from .store import Store
 from .telegram import Telegram
 
 PHRASE = 'Wingman audio check. The blue lantern is ready.'
+# A reviewed harness revision gets one attempt under the standing live-credit authorization.
+REVISION = 'M-88fcea073468-aiff-wav-v1'
 
 
-async def verify(config, directory):
+async def spoken_fixture(directory, progress):
+    progress('fixture_speech')
+    aiff = directory / 'spoken.aiff'
+    await run_process('say', '-o', aiff, PHRASE, timeout=20)
+    # say's default AIFF is intentionally outside the Telegram decoder's allowlist.
+    # Normalize the trusted local speech fixture, without widening accepted uploads.
+    progress('fixture_convert')
+    source = directory / 'spoken.wav'
+    await run_process('ffmpeg', '-nostdin', '-v', 'error', '-threads', '2',
+                      '-protocol_whitelist', 'file,pipe', '-format_whitelist', 'aiff',
+                      '-i', aiff, '-t', '15', '-vn', '-ac', '1', '-ar', '16000',
+                      '-c:a', 'pcm_s16le', source, timeout=30)
+    return source
+
+
+async def verify(config, directory, progress):
     """Real speech + real provider; Telegram ingestion runs only in a disposable store."""
-    source = directory / 'spoken.aiff'
-    await run_process('say', '-o', source, PHRASE, timeout=20)
+    source = await spoken_fixture(directory, progress)
+    progress('isolated_ingress')
     isolated = replace(config, root=directory / 'acceptance', token='', username='audio_acceptance',
                        agents=False, telegram=False, audio_backend='openai', audio_acceptance='')
     store = Store(isolated.root)
@@ -28,7 +45,7 @@ async def verify(config, directory):
         shutil.copyfile(source, target)
         target.chmod(0o600)
     telegram.download_audio = download
-    telegram.transcriber = OpenAITranscriber(config)
+    telegram.transcriber = OpenAITranscriber(config, progress=progress)
     update = {'update_id': 1, 'message': {'message_id': 1, 'date': 1,
               'chat': {'id': 1, 'type': 'private'},
               'from': {'id': 1, 'username': isolated.username},
@@ -43,6 +60,7 @@ async def verify(config, directory):
             raise AudioError(row['error'] or 'acceptance_ingress')
         if await telegram.process_audio_one():
             raise AudioError('acceptance_dedupe')
+        progress('durable_inbox')
         # Reopen the store to prove the inbox and provenance survive a connection restart.
         store.db.close()
         store = Store(isolated.root)
@@ -57,6 +75,7 @@ async def verify(config, directory):
         text = body['text']
         words = re.findall(r'[a-z]+', text.lower())
         matched = 'the blue lantern is ready' in ' '.join(words)
+        progress('complete')
         return {'status': 'passed' if matched else 'phrase_mismatch', 'recognized_text': text[:512],
                 'phrase_matched': matched, 'durable_butler_user_inbox': True,
                 'provenance': True, 'dedupe': True, 'context': 'isolated_synthetic_acceptance',
@@ -67,12 +86,19 @@ async def verify(config, directory):
 
 
 async def run_once(config, service_store):
-    """Deployment starts this task automatically after reviewed activation; at most one attempt."""
+    """At most one attempt for this reviewed revision and standing authorization."""
     authorization = config.audio_acceptance
-    if not authorization or service_store.meta('audio_acceptance_authorization') == authorization:
+    attempt = f'audio_acceptance_attempt:{authorization}:{REVISION}'
+    if not authorization or service_store.meta(attempt):
         return
+    service_store.set_meta(attempt, True)
     service_store.set_meta('audio_acceptance_authorization', authorization)
-    service_store.set_meta('audio_acceptance_result', {'status': 'running', 'authorization': authorization})
+    evidence = {'stage': 'setup', 'provider_attempted': False}
+    def progress(stage, **facts):
+        evidence.update(stage=stage, **facts)
+        service_store.set_meta('audio_acceptance_result', {
+            'status': 'running', 'authorization': authorization, 'revision': REVISION, **evidence})
+    progress('setup')
     started = time.monotonic()
     result = {'status': 'interrupted'}
     try:
@@ -81,7 +107,7 @@ async def run_once(config, service_store):
         parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=parent) as temp:
             async with asyncio.timeout(240):
-                result = await verify(config, Path(temp))
+                result = await verify(config, Path(temp), progress)
     except AudioError as exc:
         result = {'status': 'failed', 'error': exc.code}
     except TimeoutError:
@@ -91,6 +117,7 @@ async def run_once(config, service_store):
     except Exception:
         result = {'status': 'failed', 'error': 'acceptance_internal'}
     finally:
-        result.update(authorization=authorization, seconds=round(time.monotonic() - started, 3))
+        result.update(evidence, authorization=authorization, revision=REVISION,
+                      seconds=round(time.monotonic() - started, 3))
         service_store.set_meta('audio_acceptance_result', result)
         service_store.event('audio.acceptance', result)
