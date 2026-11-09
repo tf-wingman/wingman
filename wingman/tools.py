@@ -42,8 +42,12 @@ TOOLS = [
          {'ticket_id': S, 'agent_id': S}, ['ticket_id']),
     tool('wm_ticket_update', 'Update owned ticket in_progress/review/blocked with comment/evidence. TechMaster accepts done or returns todo for revisions.',
          {'ticket_id': S, 'status': S, 'comment': S, 'evidence': S}, ['ticket_id', 'status', 'comment']),
-    tool('wm_spawn', 'Masters: create another named independent specialist instance. It stays idle until messaged or assigned a ticket.',
-         {'project_id': S, 'role': S, 'instance': S}, ['project_id', 'role', 'instance']),
+    tool('wm_engine_models', 'Masters: inspect connected OpenCode provider/model IDs and variants on the project host. No model turn or auth data.',
+         {'project_id': S}, ['project_id']),
+    tool('wm_spawn', 'Masters: create a named specialist with optional engine (default codex). OpenCode requires exact provider/model and effort variant; selection is immutable after use. It stays idle until messaged or assigned a ticket.',
+         {'project_id': S, 'role': S, 'instance': S,
+          'engine': {'type': 'string', 'enum': ['codex', 'opencode']}, 'model': S, 'effort': S},
+         ['project_id', 'role', 'instance']),
 ]
 
 
@@ -264,6 +268,8 @@ class ToolService:
                 state['jobs'] = [entry for entry in state['jobs'] if entry['kind'] not in PRIVATE_KIND]
             else:
                 state['maintenance'] = maintenance.board()
+            state['agent_runtime_presets'] = {aid: value for aid, value in s.meta('agent_runtime_presets', {}).items()
+                                               if not actor['project_id'] or aid.startswith(actor['project_id'] + '/')}
             return {k: v for k, v in state.items() if k not in {'outbox', 'events'}}
         if name == 'wm_project_create':
             self.require(actor, {'ProjectMaster'})
@@ -396,12 +402,32 @@ class ToolService:
                           (oid, chat, text, qid, time.time()))
                 ids.append(oid)
             return {'outbox_ids': ids, 'state': 'pending'}
+        if name == 'wm_engine_models':
+            self.require(actor, {'TechMaster', 'ProjectMaster'})
+            self.scope(actor, pid)
+            if prepared is None:
+                raise ValueError('OpenCode catalog requires the owned runtime transport')
+            return prepared
         if name == 'wm_spawn':
             self.require(actor, {'TechMaster', 'ProjectMaster'})
             self.scope(actor, pid)
             if a['role'] not in WORKERS:
                 raise ValueError('Only specialist workers can have multiple instances')
-            return s.agent(a['role'], pid, a['instance'])
+            target = s.agent(a['role'], pid, a['instance'])
+            preset = s.meta('agent_runtime_presets', {}).get(target['id'], {})
+            a = {**preset, **a}
+            engine = a.get('engine', 'codex')
+            if engine not in {'codex', 'opencode'}:
+                raise ValueError('Unknown agent engine')
+            if engine == 'opencode' and (not a.get('model') or '/' not in a['model'] or not a.get('effort')):
+                raise ValueError('OpenCode requires exact provider/model and reasoning variant')
+            selection = (engine, a.get('model'), a.get('effort'))
+            current = (target['engine'], target['model'], target['effort'])
+            if selection != current:
+                if target['thread_id'] or s.one('select id from jobs where agent_id=?', (target['id'],)):
+                    raise ValueError('Existing agent engine/model is immutable; create a new named instance')
+                s.execute('update agents set engine=?,model=?,effort=? where id=?', (*selection, target['id']))
+            return s.one('select * from agents where id=?', (target['id'],))
         if name == 'wm_ticket_create':
             self.require(actor, {'TechMaster'})
             self.scope(actor, pid)

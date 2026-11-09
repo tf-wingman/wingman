@@ -16,6 +16,8 @@ class Config:
     token: str = ""
     username: str = ""
     codex_bin: str = "codex"
+    opencode_bin: str = "opencode"
+    agent_runtimes: dict = field(default_factory=dict)
     model: str | None = None
     concurrency: int = 6
     audit_seconds: int = 300
@@ -92,6 +94,8 @@ class Config:
             token=values.get('TELEGRAM_BOT_TOKEN', ''),
             username=TELEGRAM_OPERATOR,
             codex_bin=values.get('CODEX_BIN', 'codex'),
+            opencode_bin=values.get('OPENCODE_BIN', 'opencode'),
+            agent_runtimes=validate_agent_runtimes(settings.get('agent_runtimes', {})),
             model=values.get('WINGMAN_MODEL') or None,
             reasoning_effort=values.get('WINGMAN_REASONING_EFFORT') or None,
             restart_directory=Path(values['WINGMAN_RESTART_DIRECTORY']).expanduser().resolve()
@@ -110,3 +114,22 @@ class Config:
             maintenance_readable_roots=tuple(json.loads(values.get('WINGMAN_MAINTENANCE_READ_ROOTS', '[]'))),
             maintenance_require_bootstrap=True,
         )
+
+
+def validate_agent_runtimes(presets):
+    """Nonsecret, explicit selections for named specialists, including future spawns."""
+    import re
+    from .store import WORKERS
+    if not isinstance(presets, dict):
+        raise ValueError('agent_runtimes must be a mapping')
+    for aid, selection in presets.items():
+        parts = aid.split('/')
+        if (len(parts) != 3 or parts[1] not in WORKERS
+                or not re.fullmatch(r'[a-z][a-z0-9-]{1,47}', parts[0])
+                or not re.fullmatch(r'[a-zA-Z0-9-]{1,24}', parts[2])
+                or not isinstance(selection, dict) or set(selection) != {'engine', 'model', 'effort'}
+                or selection['engine'] != 'opencode' or not isinstance(selection['model'], str)
+                or not re.fullmatch(r'[^/\s]+/[^/\s]+', selection['model'])
+                or not isinstance(selection['effort'], str) or not selection['effort']):
+            raise ValueError('Invalid named OpenCode specialist preset')
+    return presets

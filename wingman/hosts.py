@@ -17,6 +17,7 @@ class Host:
     python: str = 'python3'
     launcher: str = ''
     codex_bin: str = 'codex'
+    opencode_bin: str = 'opencode'
     account: str | None = None
     alternates: tuple[str, ...] = ()
     known_hosts_file: str | None = None
@@ -46,6 +47,8 @@ class Host:
 
     def command(self, mode='serve', target=None, *, slot=None):
         remote = [self.python, self.launcher, mode, '--root', self.root, '--codex', self.codex_bin]
+        if mode == 'opencode':
+            remote += ['--opencode', self.opencode_bin]
         if self.account:
             remote += ['--account', self.account]
         if slot:

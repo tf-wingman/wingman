@@ -92,6 +92,10 @@ class Store:
         for table in ['projects', 'agents']:
             if 'host_id' not in {r['name'] for r in self.rows(f'pragma table_info({table})')}:
                 self.execute(f"alter table {table} add column host_id text not null default 'mac'")
+        agent_columns = {r['name'] for r in self.rows('pragma table_info(agents)')}
+        for name, declaration in [('engine', "text not null default 'codex'"), ('model', 'text'), ('effort', 'text')]:
+            if name not in agent_columns:
+                self.execute(f'alter table agents add column {name} {declaration}')
         columns = {r['name'] for r in self.rows('pragma table_info(outbox)')}
         if 'sent_at' not in columns:
             self.execute('alter table outbox add column sent_at real')
@@ -339,12 +343,17 @@ class Store:
     def recover(self):
         from .maintenance import Maintenance
         with self.tx():
-            interrupted = self.rows("select * from jobs where state='running'")
+            interrupted = self.rows("select j.*,a.engine from jobs j join agents a on a.id=j.agent_id where j.state='running'")
             for job in interrupted:
-                state = 'queued' if job['attempts'] < 3 and job['kind'] != 'corporate' else 'failed'
+                state = 'queued' if job['attempts'] < 3 and job['kind'] != 'corporate' and job['engine'] != 'opencode' else 'failed'
                 warning = '\n[Runtime recovery: previous attempt interrupted. Inspect durable state and files before repeating side effects.]'
                 self.execute('update jobs set state=?,body=body||?,error=? where id=?',
                              (state, warning, 'Service restarted during execution', job['id']))
+                if job['engine'] == 'opencode':
+                    self.event('opencode.outcome_unknown', {'job_id': job['id'], 'thread_id': self.one(
+                        'select thread_id from agents where id=?', (job['agent_id'],))['thread_id']}, job['agent_id'], job['project_id'])
+                    self.enqueue('ProjectMaster', f"OpenCode job {job['id']} interrupted; outcome unknown. Inspect durable session and files before an authorized retry. No automatic replay.",
+                                 job['project_id'], 'failure', 'job-failure:' + job['id'])
                 if job['kind'] == 'corporate':
                     self.corporate_result(job, 'Interrupted by coordinator restart. Verify prior effects before reissuing.')
                 if state == 'failed' and job['kind'] in {'maintenance_build', 'maintenance_review'}:
@@ -357,10 +366,10 @@ class Store:
         """After closing the old transport, recover only that host's interrupted claims."""
         from .maintenance import Maintenance
         with self.tx():
-            jobs = self.rows("""select j.* from jobs j join agents a on a.id=j.agent_id
+            jobs = self.rows("""select j.*,a.engine from jobs j join agents a on a.id=j.agent_id
                                 where j.state='running' and a.host_id=?""", (host_id,))
             for job in jobs:
-                state = 'queued' if job['attempts'] < 3 and job['kind'] != 'corporate' else 'failed'
+                state = 'queued' if job['attempts'] < 3 and job['kind'] != 'corporate' and job['engine'] != 'opencode' else 'failed'
                 warning = '\n[Runtime recovery: previous attempt interrupted by host disconnection. Inspect durable state and files before repeating side effects.]'
                 self.execute('update jobs set state=?,body=body||?,turn_id=null,error=?,finished=? where id=?',
                              (state, warning, 'Execution host disconnected', time.time() if state == 'failed' else None, job['id']))
@@ -371,6 +380,9 @@ class Store:
                         self.corporate_result(job, 'Execution host disconnected. Verify prior effects before reissuing.')
                     elif job['kind'] in {'maintenance_build', 'maintenance_review'}:
                         Maintenance(self).stalled(job, 'Maintenance execution host disconnected repeatedly.')
+                    elif job['engine'] == 'opencode':
+                        self.enqueue('ProjectMaster', f"OpenCode job {job['id']} interrupted; outcome unknown. Inspect durable session and files before an authorized retry. No automatic replay.",
+                                     job['project_id'], 'failure', 'job-failure:' + job['id'])
                     else:
                         self.enqueue('ProjectMaster', f'Agent {job["agent_id"]} job {job["id"]} reached the host interruption retry limit. '
                                  'Inspect durable state and escalate through Butler if recovery needs human input.',

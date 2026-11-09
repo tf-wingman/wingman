@@ -239,10 +239,11 @@ async def serve(root, codex):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('mode', choices=['serve', 'sync', 'probe', 'maintenance-stage', 'maintenance-collect',
+    p.add_argument('mode', choices=['serve', 'opencode', 'sync', 'probe', 'maintenance-stage', 'maintenance-collect',
                                     'maintenance-collect-feature'])
     p.add_argument('--root', required=True)
     p.add_argument('--codex', default='codex')
+    p.add_argument('--opencode', default='opencode')
     p.add_argument('--account')
     p.add_argument('--slot')
     a = p.parse_args()
@@ -258,7 +259,13 @@ def main():
         print(json.dumps(collect_maintenance(root, a.slot, feature=a.mode.endswith('-feature'))))
         return
     root.mkdir(parents=True, exist_ok=True)
-    if a.mode == 'sync':
+    if a.mode == 'opencode':
+        if __package__:
+            from .opencode_worker import serve as serve_opencode
+        else:
+            from opencode_worker import serve as serve_opencode
+        asyncio.run(serve_opencode(root, a.opencode))
+    elif a.mode == 'sync':
         state = root / 'ProjectTracker'
         state.mkdir(parents=True, exist_ok=True)
         with (state / 'mirror.lock').open('a+') as lock:
