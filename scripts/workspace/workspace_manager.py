@@ -4,6 +4,7 @@
 import argparse
 from contextlib import contextmanager
 import fcntl
+import json
 import os
 from pathlib import Path
 import re
@@ -84,11 +85,28 @@ def create(slug):
     raise ValueError('No free feature slots (a01–a99)')
 
 
-def list_workspaces():
+def workspace_details():
     for path, ref in sorted(worktrees()):
         if path == MAIN or (path.parent == ROOT and FEATURE_NAME.fullmatch(path.name)):
             branch = ref.removeprefix('refs/heads/') if ref else '(detached)'
-            print(f'{path.name}\t{branch}\t{path}')
+            yield {'name': path.name, 'branch': branch, 'path': str(path)}
+
+
+def list_workspaces(as_json=False):
+    entries = list(workspace_details())
+    if as_json:
+        print(json.dumps(entries))
+    else:
+        for entry in entries:
+            print(f"{entry['name']}\t{entry['branch']}\t{entry['path']}")
+
+
+def describe(name):
+    for entry in workspace_details():
+        if entry['name'] == name:
+            print(f"{entry['name']}\t{entry['branch']}\t{entry['path']}")
+            return
+    raise ValueError(f'Unknown workspace: {name}')
 
 
 def sync(name):
@@ -151,7 +169,9 @@ def runtime(action, name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('list', help='List main and sibling feature worktrees')
+    commands.add_parser('list', help='List main and sibling feature worktrees').add_argument(
+        '--json', action='store_true', help='Output workspace names, branches, and paths as JSON')
+    commands.add_parser('describe', help='Show a workspace branch and path').add_argument('workspace')
     commands.add_parser('create', help='Create a feature from committed local main').add_argument('slug')
     commands.add_parser('sync', help='Merge committed local main into a feature').add_argument('workspace')
     commands.add_parser('merge', help='Fast-forward stopped local main to a feature').add_argument('workspace')
@@ -164,7 +184,9 @@ def main():
             raise ValueError('Run the canonical manager under the permanent main/ checkout on branch main')
         with lifecycle_lock():
             if args.command == 'list':
-                list_workspaces()
+                list_workspaces(args.json)
+            elif args.command == 'describe':
+                describe(args.workspace)
             elif args.command == 'create':
                 create(args.slug)
             elif args.command == 'sync':
