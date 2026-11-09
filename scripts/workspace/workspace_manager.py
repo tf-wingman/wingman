@@ -4,10 +4,13 @@
 import argparse
 from contextlib import contextmanager
 import fcntl
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+
+from workspace_stack import DevelopmentStack
 
 
 MAIN = Path(__file__).resolve().parents[2]
@@ -15,6 +18,11 @@ ROOT = MAIN.parent
 MAIN_REF = 'refs/heads/main'
 SLUG = r'[a-z0-9]+(?:-[a-z0-9]+)*'
 FEATURE_NAME = re.compile(rf'a([0-9]{{2}})-({SLUG})')
+MAIN_LAUNCHER = ROOT / 'wingman.sh'
+
+
+def installed_main():
+    return MAIN_LAUNCHER.is_file() and (MAIN / 'runtime/io.wingman.newman.plist').is_file()
 
 
 def git(*args, cwd=MAIN, capture=False, check=True):
@@ -87,7 +95,28 @@ def sync(name):
     path, _ = feature_checkout(name)
     if git('status', '--porcelain', capture=True, cwd=path).stdout:
         raise ValueError('Commit or stash feature changes before syncing')
+    stack = DevelopmentStack(ROOT, path)
+    if stack.pid():
+        stack.stop()
     git('merge', '--no-edit', MAIN_REF, cwd=path)
+
+
+def merge(name):
+    path, _ = feature_checkout(name)
+    for checkout in (MAIN, path):
+        if git('status', '--porcelain', capture=True, cwd=checkout).stdout:
+            raise ValueError(f'{checkout.name} must be clean before merging')
+    if installed_main():
+        if (ROOT / '.workspace/restart/request.json').exists():
+            raise ValueError('A reviewed deployment is pending. Let it finish before merging manually')
+        running = subprocess.run(['/bin/launchctl', 'print', f'gui/{os.getuid()}/io.wingman.newman'],
+                                 capture_output=True).returncode == 0
+    else:
+        running = DevelopmentStack(ROOT, MAIN).pid() is not None
+    if running:
+        raise ValueError('Stop main before merging into its checkout')
+    commit = git('rev-parse', 'HEAD', cwd=path, capture=True).stdout.strip()
+    git('merge', '--ff-only', commit)
 
 
 def close(name):
@@ -96,8 +125,27 @@ def close(name):
     if merged.returncode == 1:
         raise ValueError(f'{branch} still has commits outside local main')
     merged.check_returncode()
+    if git('status', '--porcelain', capture=True, cwd=path).stdout:
+        raise ValueError('Commit or stash feature changes before closing')
+    stack = DevelopmentStack(ROOT, path)
+    if stack.pid():
+        stack.stop()
     git('worktree', 'remove', str(path))
     git('branch', '-d', branch)
+    stack.archive()
+
+
+def runtime(action, name):
+    if name == 'main' and installed_main():
+        subprocess.run([str(MAIN_LAUNCHER), action], check=True)
+        return
+    checkout = MAIN if name == 'main' else feature_checkout(name)[0]
+    stack = DevelopmentStack(ROOT, checkout)
+    if action == 'restart':
+        stack.stop()
+        stack.start()
+    else:
+        getattr(stack, action)()
 
 
 def main():
@@ -106,7 +154,10 @@ def main():
     commands.add_parser('list', help='List main and sibling feature worktrees')
     commands.add_parser('create', help='Create a feature from committed local main').add_argument('slug')
     commands.add_parser('sync', help='Merge committed local main into a feature').add_argument('workspace')
+    commands.add_parser('merge', help='Fast-forward stopped local main to a feature').add_argument('workspace')
     commands.add_parser('close', help='Remove a clean feature already merged into main').add_argument('workspace')
+    for action in ('start', 'stop', 'restart', 'status'):
+        commands.add_parser(action, help=f'{action.capitalize()} a workspace stack').add_argument('workspace', nargs='?', default='main')
     args = parser.parse_args()
     try:
         if MAIN.name != 'main' or git('symbolic-ref', '-q', 'HEAD', capture=True, check=False).stdout.strip() != MAIN_REF:
@@ -118,8 +169,12 @@ def main():
                 create(args.slug)
             elif args.command == 'sync':
                 sync(args.workspace)
-            else:
+            elif args.command == 'merge':
+                merge(args.workspace)
+            elif args.command == 'close':
                 close(args.workspace)
+            else:
+                runtime(args.command, args.workspace)
     except (OSError, ValueError) as exc:
         print(f'workspace: {exc}', file=sys.stderr)
         return 1

@@ -43,10 +43,33 @@ assigns a sibling directory such as `a01-tracker-search/` and a branch such as
 `agent/a01/tracker-search`, starting from committed local `main`. It leaves
 uncommitted changes and ignored files in `main/`.
 
-Work and test in the feature directory. Use the canonical manager under `main/`
-to `sync <workspace>` when you want to merge local `main` into the feature, or
-`close <workspace>` after the feature is clean and merged into local `main`.
-Run `--help` for commands. Use Git for review and integration.
+Work and commit in the feature directory. Run these commands through the
+canonical manager under `main/`:
+
+```sh
+scripts/workspace/workspace_manager.py start a01-tracker-search
+scripts/workspace/workspace_manager.py status a01-tracker-search
+scripts/workspace/workspace_manager.py restart a01-tracker-search
+scripts/workspace/workspace_manager.py stop a01-tracker-search
+scripts/workspace/workspace_manager.py sync a01-tracker-search
+scripts/workspace/workspace_manager.py merge a01-tracker-search
+scripts/workspace/workspace_manager.py close a01-tracker-search
+```
+
+Each development stack gets its own locked dependencies, SQLite state, project
+directory and log under `.workspace/stacks/` beside `main/`. It serves the tracker
+on loopback port `4600 + slot`, so `a01` uses `4601`. Development stacks run with
+Telegram, agents, and maintenance publication disabled. `sync` stops that feature
+stack and merges local `main` into the feature. Its state is available on the
+next `start`. `merge` fast-forwards a clean, stopped local `main` to a clean
+feature commit. If `main` has advanced, sync the feature first. `close` archives
+its state after removing the merged checkout and branch.
+
+The same lifecycle commands accept `main` (the default). On the installed Mac
+they control the coordinator and restart helper through `wingman.sh`. In a
+development-only workspace, `main` starts an isolated tracker on port `4600`.
+Seeker and Hunter continue to use the separate maintenance review and deployment
+workflow for Wingman's own approved changes.
 
 ## Organization
 
