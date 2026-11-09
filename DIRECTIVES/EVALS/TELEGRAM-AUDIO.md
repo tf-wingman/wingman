@@ -11,7 +11,7 @@ required activation/acceptance steps.
 Focused command in the isolated `a01-change` worktree:
 
 ```sh
-/home/adjutant/workspace/wingman-fleet/toolchain/.venv/bin/python -m pytest -q --basetemp=../scratch/openai-final-tests tests/test_telegram_audio.py tests/test_coordination.py -k 'audio or telegram or ingress or openai'
+"$WINGMAN_MAINTENANCE_PYTHON" -m pytest -q --basetemp=../scratch/openai-final-tests tests/test_telegram_audio.py tests/test_coordination.py -k 'audio or telegram or ingress or openai'
 ```
 
 Result: **46 passed, 13 deselected in 10.37 seconds**, one existing Starlette/httpx
@@ -39,13 +39,13 @@ service-owned spoken-audio API and Butler inbox acceptance checks.
 
 ## Original local-only revision evidence
 
-Task: M-1c3d7a5cf507. Disposable authorized Endeavour maintenance checkout;
+Run from a disposable maintenance checkout on a Linux worker;
 no production changes, Telegram polling, service restarts or speech model downloads.
 
 Focused reproduction from the feature checkout with the supplied trusted interpreter:
 
 ```sh
-/home/adjutant/workspace/wingman-fleet/toolchain/.venv/bin/python -m pytest -q --basetemp=../scratch/audio-tests tests/test_telegram_audio.py tests/test_coordination.py -k 'audio or telegram or ingress'
+"$WINGMAN_MAINTENANCE_PYTHON" -m pytest -q --basetemp=../scratch/audio-tests tests/test_telegram_audio.py tests/test_coordination.py -k 'audio or telegram or ingress'
 ```
 
 Result: 27 passed, 13 deselected in 5.88 seconds. One existing FastAPI/Starlette

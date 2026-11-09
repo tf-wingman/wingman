@@ -45,8 +45,10 @@ with TemporaryDirectory(dir=Path(__file__).parent / 'scratch') as temporary:
 signal.alarm(0)
 print('wingman-startup-ok')
 '''
-SECRET = re.compile(rb'\d{8,12}:[A-Za-z0-9_-]{30,}|-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|'
-                    rb'(?:ghp_|github_pat_|sk-(?:proj-|live-)?)[A-Za-z0-9_-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}')
+SECRET = re.compile(rb'\d{8,12}:[A-Za-z0-9_-]{30,}|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|'
+                    rb'(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}|'
+                    rb'\bxox[baprs]-[A-Za-z0-9-]{16,}|\b(?:rk|pk)_live_[A-Za-z0-9]{16,}|'
+                    rb'(?:https?|postgres(?:ql)?|mysql|redis)://[^/\s:@]+:[^/\s@]+@')
 SCHEMA = """
 create table if not exists maintenance_tasks(
  id text primary key, source_job text unique not null references jobs(id),
@@ -167,7 +169,8 @@ class GitPublisher:
         return artifact
 
     def audit(self, artifact, config):
-        private = [value.encode() for value in (config.token, getattr(config, 'openai_api_key', '')) if value]
+        private = [value.encode() for value in (config.token, getattr(config, 'openai_api_key', ''),
+                   getattr(config, 'username', ''), getattr(config, 'openai_credential_file', '')) if value]
         for host in config.hosts.values():
             private.extend(x.encode() for x in (host.root, host.launcher, host.known_hosts_file) if x)
             for target in host.targets:

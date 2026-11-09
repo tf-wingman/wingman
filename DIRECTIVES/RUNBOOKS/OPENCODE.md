@@ -106,9 +106,8 @@ are sandbox observations, not proof that host installations or logins are broken
 | Host | Located executable | Preflight blocker | Version/model/variant/session proof |
 | --- | --- | --- | --- |
 | mac | `~/.local/bin/opencode` | EPERM opening application profile log | Unverified |
-| endeavour | `/usr/bin/opencode` | EROFS opening application profile log | Unverified |
-| endurance | `/usr/bin/opencode` | EROFS opening application profile log | Unverified |
-| atlantis | `/usr/bin/opencode` | EROFS creating application profile state | Unverified |
+| Two Linux workers | `/usr/bin/opencode` | EROFS opening application profile log | Unverified |
+| Another Linux worker | `/usr/bin/opencode` | EROFS creating application profile state | Unverified |
 
 Do not repeat blocked probes, bypass permissions, redirect profiles to evade those
 restrictions, copy auth data, or interpret an isolated empty profile as signed out.

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from wingman.config import Config, TELEGRAM_OPERATOR
+from wingman.config import Config
 from wingman.hosts import Host
 from wingman.prompts import instructions
 from wingman.remote_launcher import verify_workspace
@@ -13,6 +13,8 @@ from wingman.runtime import Runtime
 from wingman.store import Store
 from wingman.telegram import Telegram
 from wingman.tools import ToolService
+
+TELEGRAM_OPERATOR = 'operator_fixture'
 
 
 def incoming(uid, name=TELEGRAM_OPERATOR, user=1, stamp=1000, text='Please investigate Codex readiness directly.'):
@@ -28,9 +30,9 @@ def store(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_fixed_operator_replaces_legacy_binding_and_cancels_old_delivery(store, monkeypatch):
+async def test_configured_operator_replaces_legacy_binding_and_cancels_old_delivery(store, monkeypatch):
     monkeypatch.setattr('wingman.config.SOURCE', store.root)
-    monkeypatch.setenv('TELEGRAM_ALLOWED_USERNAME', 'previous_operator')
+    monkeypatch.setenv('TELEGRAM_ALLOWED_USERNAME', '@' + TELEGRAM_OPERATOR)
     config = Config.load()
     assert config.username == TELEGRAM_OPERATOR
     old = Telegram(Config(root=store.root, username='previous_operator'), store)

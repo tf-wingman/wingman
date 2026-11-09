@@ -138,7 +138,7 @@ async def test_redacted_stage_and_single_provider_attempt(tmp_path, monkeypatch,
         if failure == 'decode':
             raise audio.AudioError('format')
         return source
-    def credential(reference):
+    def credential(reference, filename):
         raise audio.AudioError('credential_reference_unavailable')
     def provider(request):
         calls.append(True)

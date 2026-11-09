@@ -123,7 +123,7 @@ class OpenAITranscriber:
         key = self.config.openai_api_key
         if not key and self.config.openai_credential_reference:
             from .audio_reference import load_key
-            key = load_key(self.config.openai_credential_reference)
+            key = load_key(self.config.openai_credential_reference, self.config.openai_credential_file)
         if not key:
             raise AudioError('backend_unavailable')
         self.progress('audio_decode')

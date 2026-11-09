@@ -25,11 +25,15 @@ def source_path(name):
     path = PurePosixPath(name)
     if (path.is_absolute() or not path.parts or str(path) != name or '..' in path.parts
             or any(c in name for c in '\0\n\r\t\\')
-            or any(p in GENERATED or p.lower() in {'.git', '.ssh', '.codex', '.aws', '.local', 'runtime', '.runtime', 'secrets'}
+            or name == 'wingman/audio-activation.json'
+            or any(p in GENERATED or p.lower() in {'.git', '.ssh', '.codex', '.aws', '.local', '.workspace',
+                   '.git-credentials', '.npmrc', '.pypirc', '.netrc', 'auth.json', 'runtime', '.runtime', 'secrets',
+                   'projecttracker', 'communication'}
                    or p.lower().startswith('.secret')
                    or (p.startswith('.env') and p not in {'.env.example', '.envrc.example'})
                    or (p.startswith('hosts.') and p.endswith('.json') and p != 'hosts.example.json')
-                   or p.lower().endswith(('.pem', '.key', '.p12', '.sqlite', '.sqlite3', '.log'))
+                   or p.lower().endswith(('.pem', '.key', '.p12', '.pfx', '.sqlite', '.sqlite3', '.db',
+                                          '.db-wal', '.db-shm', '.db-journal', '.log'))
                    for p in path.parts)):
         raise ValueError('Unsafe or private source path in maintenance artifact')
     return path

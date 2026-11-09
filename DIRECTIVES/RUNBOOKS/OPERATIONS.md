@@ -51,8 +51,8 @@ is attempted on an acknowledgment timeout in a running service.
 
 ## Configuration
 
-Ignored `.secret` holds TELEGRAM_BOT_TOKEN. Keep mode 0600. The sole Telegram operator is
-fixed by `TELEGRAM_OPERATOR` in `wingman/config.py`; environment overrides cannot change it.
+Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERNAME` in ignored `.secret` or
+the service environment. Keep `.secret` mode 0600. Configure one Telegram operator.
 The token is used only by the Telegram adapter, excluded from child-process environment and
 never included in agent prompts. Initial private-message username validation binds numeric user ID.
 Other-account update contents are discarded. On an approved operator change, the previous binding

@@ -58,15 +58,11 @@ request interruption of a specific active turn. It cannot target Butler, Seeker,
 Hunter, or another CorporateFixer. The runtime checks the exact host and turn ID
 before interrupting; acknowledgement and failures are reported privately to Butler.
 
-Audio activation M-71a89842edac is bootstrapped by the source-reviewed
-`wingman/audio-activation.json` reference. This avoids the old running publisher's
-rejection of new proposal keys before it can publish the settings allowlist update.
-It is part of the sealed source, normal publication and normal restart; no environment
-injection or operator credential copying is required. Future reviewed settings may
-select `openai_credential_reference: designcat_ai_openai` and
-`audio_acceptance: M-71a89842edac`. These are symbolic references, never paths or keys.
-The reference resolves only under the service account's own real workspace to
-`engineering/adjutant/designcat/main/backend/conf/ai.conf`, selecting `api_key` in
+Keep installation audio activation under `.local/audio-activation.json`.
+It can select an approved `openai_credential_reference` and `audio_acceptance`.
+For credential reference mode, set `WINGMAN_OPENAI_CREDENTIAL_FILE` in ignored
+`.secret` or the service environment to a path relative to the service account's
+workspace. The reader selects `api_key` in
 `[ai.openai]` (INI/TOML assignment syntax, quoted or unquoted, no interpolation).
 The service opens every workspace component without following symlinks and requires
 a bounded regular file owned by its account. Missing/invalid files affect audio only.

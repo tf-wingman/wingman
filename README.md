@@ -21,10 +21,11 @@ Requires uv-managed Python 3.15.2+, signed-in Codex CLI, and an ignored `.secret
 
 ```ini
 TELEGRAM_BOT_TOKEN=<bot credential>
+TELEGRAM_ALLOWED_USERNAME=<operator username>
 ```
 
 `.secret` must remain mode 0600. No credential is returned to agents or exposed through HTTP.
-Telegram accepts private messages from the sole operator fixed in `wingman/config.py`.
+Telegram accepts private messages from the single configured operator.
 The first accepted message binds its numeric ID; later messages must match both that ID and
 the username. Butler sends one concise fallback update when an incoming message goes ten
 minutes without a successfully delivered response.
