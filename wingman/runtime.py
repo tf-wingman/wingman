@@ -507,13 +507,17 @@ after publishing and take effect on restart. Never put credentials, paths or add
             filesystem[work + '/check-startup.py'] = 'read'
         else:
             filesystem[work] = 'write'
+        tool_path = '/usr/bin:/bin'
+        if not spec.ssh_target and self.config.maintenance_python:
+            tool_path = f'{Path(self.config.maintenance_python).parent}:{tool_path}'
         response = await self.clients[hid].rpc('thread/start', {
             'cwd': cwd, 'model': self.models[hid], 'ephemeral': True, 'permissions': profile,
             'approvalPolicy': 'never', 'developerInstructions': charter,
             'config': {'default_permissions': profile,
                        'permissions': {profile: {'filesystem': filesystem, 'network': {'enabled': False}}},
                        'shell_environment_policy': {'inherit': 'none', 'set': {
-                           'PATH': '/usr/bin:/bin', 'HOME': work + '/scratch', 'TMPDIR': work + '/scratch'}},
+                           'PATH': tool_path, 'HOME': work + '/scratch', 'TMPDIR': work + '/scratch',
+                           'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1'}},
                        'web_search': 'disabled'},
             'dynamicTools': MAINTENANCE_TOOLS[:2] + [MAINTENANCE_TOOLS[3 if reviewer else 2]],
         })
