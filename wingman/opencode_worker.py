@@ -359,8 +359,8 @@ class Worker:
             self.lock.close()
 
 
-async def serve(root, binary):
-    worker = Worker(root, binary)
+async def serve(root, binary, *, worker_factory=Worker):
+    worker = worker_factory(root, binary)
     loop = asyncio.get_running_loop()
     reader = asyncio.StreamReader(limit=32 * 1024 * 1024)
     transport, _ = await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer)

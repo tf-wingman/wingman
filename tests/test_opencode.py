@@ -288,7 +288,8 @@ def test_existing_codex_tool_schema_can_spawn_explicit_configured_runtime(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_runtime_owned_job_keeps_engine_model_and_closes_before_release(tmp_path, monkeypatch):
+@pytest.mark.parametrize('engine', ['opencode', 'claude'])
+async def test_runtime_owned_job_keeps_engine_model_and_closes_before_release(tmp_path, monkeypatch, engine):
     s = Store(tmp_path)
     calls = []
     class Adapter:
@@ -302,18 +303,19 @@ async def test_runtime_owned_job_keeps_engine_model_and_closes_before_release(tm
             calls.append(('close', None))
         async def rpc(self, method, p):
             calls.append((method, p))
-            if method == 'thread/start': return {'thread': {'id': 'opencode:ses_Synthetic'}}
+            if method == 'thread/start': return {'thread': {'id': engine + ':ses_Synthetic'}}
             if method == 'turn/start':
                 await self.event({'method': 'turn/completed', 'params': {'threadId': p['threadId'],
                     'turn': {'id': 'oc-turn-synthetic', 'status': 'completed'}}})
                 return {'turn': {'id': 'oc-turn-synthetic'}}
             raise AssertionError(method)
-    monkeypatch.setattr('wingman.runtime.OpenCode', Adapter)
+    monkeypatch.setattr('wingman.runtime.' + ('Claude' if engine == 'claude' else 'OpenCode'), Adapter)
     try:
         s.set_meta('test_mode', True)
         s.create_project('sample', 'Sample', 'synthetic', 1)
         actor = s.agent('BackendCoder', 'sample', 'oc')
-        s.execute("update agents set engine='opencode',model=?,effort='medium' where id=?", (MODEL, actor['id']))
+        s.execute("update agents set engine=?,model=?,effort=? where id=?",
+                  (engine, MODEL, 'medium' if engine == 'opencode' else None, actor['id']))
         job = s.enqueue(actor['id'], 'Synthetic task', 'sample')
         s.execute("update jobs set state='running',attempts=1 where id=?", (job['id'],))
         runtime = Runtime(Config(root=tmp_path, model='codex-default', reasoning_effort='high'), s)
@@ -322,7 +324,7 @@ async def test_runtime_owned_job_keeps_engine_model_and_closes_before_release(tm
         assert s.one('select state from jobs where id=?', (job['id'],))['state'] == 'completed'
         thread = next(p for method, p in calls if method == 'thread/start')
         turn = next(p for method, p in calls if method == 'turn/start')
-        assert thread['model'] == MODEL and thread['effort'] == 'medium'
+        assert thread['model'] == MODEL and thread['effort'] == ('medium' if engine == 'opencode' else None)
         assert 'model' not in turn and 'effort' not in turn
         assert not runtime.openclients and calls[-1][0] == 'close'
     finally:

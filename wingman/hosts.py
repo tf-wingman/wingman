@@ -18,6 +18,8 @@ class Host:
     launcher: str = ''
     codex_bin: str = 'codex'
     opencode_bin: str = 'opencode'
+    claude_enabled: bool = False
+    claude_bin: str = 'claude'
     account: str | None = None
     alternates: tuple[str, ...] = ()
     known_hosts_file: str | None = None
@@ -47,6 +49,10 @@ class Host:
 
     def command(self, mode='serve', target=None, *, slot=None):
         remote = [self.python, self.launcher, mode, '--root', self.root, '--codex', self.codex_bin]
+        if mode == 'claude':
+            if self.claude_enabled is not True:
+                raise ValueError('Claude Code is disabled on this host')
+            remote += ['--claude', self.claude_bin]
         if mode == 'opencode':
             remote += ['--opencode', self.opencode_bin]
         if self.account:

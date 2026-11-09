@@ -127,9 +127,19 @@ def validate_agent_runtimes(presets):
         if (len(parts) != 3 or parts[1] not in WORKERS
                 or not re.fullmatch(r'[a-z][a-z0-9-]{1,47}', parts[0])
                 or not re.fullmatch(r'[a-zA-Z0-9-]{1,24}', parts[2])
-                or not isinstance(selection, dict) or set(selection) != {'engine', 'model', 'effort'}
-                or selection['engine'] != 'opencode' or not isinstance(selection['model'], str)
-                or not re.fullmatch(r'[^/\s]+/[^/\s]+', selection['model'])
-                or not isinstance(selection['effort'], str) or not selection['effort']):
-            raise ValueError('Invalid named OpenCode specialist preset')
+                or not isinstance(selection, dict)):
+            raise ValueError('Invalid named specialist preset')
+        if selection.get('engine') == 'opencode':
+            if (set(selection) != {'engine', 'model', 'effort'}
+                    or not isinstance(selection['model'], str)
+                    or not re.fullmatch(r'[^/\s]+/[^/\s]+', selection['model'])
+                    or not isinstance(selection['effort'], str) or not selection['effort']):
+                raise ValueError('Invalid named OpenCode specialist preset')
+        elif selection.get('engine') == 'claude':
+            if (set(selection) - {'engine', 'model', 'effort'}
+                    or ('model' in selection and (not isinstance(selection['model'], str) or not selection['model'].strip()))
+                    or selection.get('effort') is not None):
+                raise ValueError('Claude presets accept an optional model; effort is unsupported')
+        else:
+            raise ValueError('Unknown named specialist engine')
     return presets

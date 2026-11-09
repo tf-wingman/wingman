@@ -8,6 +8,7 @@ This is the new implementation. The prototype and research are read-only referen
 - SPECS/BUTLER-ROUTING.md: intent-based routing between the team and CorporateFixer.
 - PLANS/IMPLEMENTATION.md: ordered implementation and validation.
 - PLANS/TWO-HOSTS.md: Remote-first execution, preserving the Mac coordinator and existing projects.
+- RUNBOOKS/CLAUDE-CODE.md: opt-in documentation-based Claude Code adapter, activation and limitations.
 - RUNBOOKS/OPERATIONS.md: installation, operation, recovery and tests (created during implementation).
 - EVALS/: measured validation and experiment record; never treat plans as results.
 - EVALS/FLEET.md: fleet availability, failover, Telegram, and private routing verification.

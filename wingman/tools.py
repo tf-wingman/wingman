@@ -44,9 +44,9 @@ TOOLS = [
          {'ticket_id': S, 'status': S, 'comment': S, 'evidence': S}, ['ticket_id', 'status', 'comment']),
     tool('wm_engine_models', 'Masters: inspect connected OpenCode provider/model IDs and variants on the project host. No model turn or auth data.',
          {'project_id': S}, ['project_id']),
-    tool('wm_spawn', 'Masters: create a named specialist with optional engine (default codex). OpenCode requires exact provider/model and effort variant; selection is immutable after use. It stays idle until messaged or assigned a ticket.',
+    tool('wm_spawn', 'Masters: create a named specialist with optional engine (default codex). OpenCode requires exact provider/model and effort variant; selection is immutable after use. Claude is opt-in per host, accepts an optional model, and does not support effort selection. It stays idle until messaged or assigned a ticket.',
          {'project_id': S, 'role': S, 'instance': S,
-          'engine': {'type': 'string', 'enum': ['codex', 'opencode']}, 'model': S, 'effort': S},
+          'engine': {'type': 'string', 'enum': ['codex', 'opencode', 'claude']}, 'model': S, 'effort': S},
          ['project_id', 'role', 'instance']),
 ]
 
@@ -417,10 +417,14 @@ class ToolService:
             preset = s.meta('agent_runtime_presets', {}).get(target['id'], {})
             a = {**preset, **a}
             engine = a.get('engine', 'codex')
-            if engine not in {'codex', 'opencode'}:
+            if engine not in {'codex', 'opencode', 'claude'}:
                 raise ValueError('Unknown agent engine')
             if engine == 'opencode' and (not a.get('model') or '/' not in a['model'] or not a.get('effort')):
                 raise ValueError('OpenCode requires exact provider/model and reasoning variant')
+            if engine == 'claude' and a.get('effort') is not None:
+                raise ValueError('Claude effort selection is unsupported by this adapter')
+            if engine == 'claude' and 'model' in a and (not isinstance(a['model'], str) or not a['model'].strip()):
+                raise ValueError('Claude model must be a nonempty model name or omitted')
             selection = (engine, a.get('model'), a.get('effort'))
             current = (target['engine'], target['model'], target['effort'])
             if selection != current:

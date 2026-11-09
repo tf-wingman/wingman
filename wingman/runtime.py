@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from .codex import Codex
 from .opencode import OpenCode
+from .claude import Claude
 from .prompts import FLEET_BOUNDARY, instructions
 from .store import dumps
 from .tools import CORPORATE_INTERVENE, CORPORATE_READ, MAINTENANCE_TOOLS, ToolService, TOOLS
@@ -88,7 +89,7 @@ class Runtime:
                 await self.close_opencode_agent(aid)
 
     def agent_client(self, actor):
-        if actor['engine'] == 'opencode':
+        if actor['engine'] in {'opencode', 'claude'}:
             return self.openclients[actor['id']][1]
         return self.clients[actor['host_id']]
 
@@ -103,7 +104,12 @@ class Runtime:
             if self.openclients.get(aid, (None, None))[1] is not client:
                 return
             if msg.get('method') == 'wingman/runtimeExited':
-                self.s.event('opencode.offline', {'host_id': hid}, aid, actor['project_id'])
+                self.s.event(actor['engine'] + '.offline', {'host_id': hid}, aid, actor['project_id'])
+            elif msg.get('method') in {'wingman/claudeReady', 'wingman/claudeProgress', 'wingman/claudeSelection'}:
+                kind = {'wingman/claudeReady': 'ready', 'wingman/claudeProgress': 'progress',
+                        'wingman/claudeSelection': 'selection'}[msg['method']]
+                self.s.event('claude.' + kind, msg['params'], aid, actor['project_id'])
+                await self.on_event(msg, hid)
             elif msg.get('method') == 'wingman/opencodeSelection':
                 self.s.event('opencode.selection', msg['params'], aid, actor['project_id'])
             elif msg.get('method') == 'wingman/opencodeReady':
@@ -117,10 +123,11 @@ class Runtime:
             if (self.openclients.get(aid, (None, None))[1] is not client or not self.host_online[hid]
                     or msg.get('params', {}).get('threadId') != self.s.one(
                         'select thread_id from agents where id=?', (aid,))['thread_id']):
-                raise RuntimeError('Stale or foreign OpenCode agent tool request')
+                raise RuntimeError('Stale or foreign owned agent tool request')
             return await self.on_request(msg, hid)
         spec = self.connected_host[hid]
-        client = OpenCode(self.config, event, request, host=spec)
+        client_type = Claude if actor['engine'] == 'claude' else OpenCode
+        client = client_type(self.config, event, request, host=spec)
         self.openclients[aid] = (hid, client)
         try:
             await self.mirror(actor['project_id'])
@@ -129,13 +136,13 @@ class Runtime:
                       'effort': actor['effort'], 'name': 'Wingman · ' + aid,
                       'developerInstructions': instructions(actor, spec.root), 'dynamicTools': TOOLS}
             if actor['thread_id']:
-                if not actor['thread_id'].startswith('opencode:'):
-                    raise RuntimeError('OpenCode cannot resume a Codex thread')
+                if not actor['thread_id'].startswith(actor['engine'] + ':'):
+                    raise RuntimeError('Engine cannot resume a foreign thread')
                 params['threadId'] = actor['thread_id']
             response = await client.rpc('thread/resume' if actor['thread_id'] else 'thread/start', params)
             tid = response['thread']['id']
             self.s.execute('update agents set thread_id=? where id=?', (tid, aid))
-            self.s.event('agent.runtime', {'engine': 'opencode', 'model': actor['model'],
+            self.s.event('agent.runtime', {'engine': actor['engine'], 'model': actor['model'],
                 'effort': actor['effort'], 'thread_id': tid, 'host_id': hid}, aid, actor['project_id'])
             self.loaded.add(aid)
             return tid
@@ -402,7 +409,7 @@ class Runtime:
                 self.s.event('host.offline', {'host_id': host_id, 'error': self.host_errors[host_id]})
 
     async def ensure_thread(self, actor):
-        if actor['engine'] == 'opencode':
+        if actor['engine'] in {'opencode', 'claude'}:
             return await self.ensure_opencode_thread(actor)
         hid = actor['host_id']
         spec, client = self.hosts[hid], self.clients[hid]
@@ -577,13 +584,13 @@ after publishing and take effect on restart. Never put credentials, paths or add
             # No arbitrary turn deadline: real development can take time. Health audits watch progress.
             key = (hid, turn_id)
             while key not in self.turn_done:
-                if actor['engine'] == 'opencode' and client.proc.returncode is not None:
-                    raise RuntimeError('Owned OpenCode transport exited; outcome unknown; inspect before retry')
+                if actor['engine'] in {'opencode', 'claude'} and client.proc.returncode is not None:
+                    raise RuntimeError('Owned agent transport exited; outcome unknown; inspect before retry')
                 if not (self.online if hid == 'mac' else self.host_online[hid]):
                     raise RuntimeError(self.host_errors[hid])
                 await asyncio.sleep(.2)
             result = self.turn_done.pop(key)
-            if actor['engine'] == 'opencode':
+            if actor['engine'] in {'opencode', 'claude'}:
                 await self.close_opencode_agent(actor['id'])
             if result['status'] == 'interrupted' and s.one("""select id from job_interrupts
                     where job_id=? and turn_id=? and state in ('pending','applied')""", (job['id'], turn_id)):
@@ -612,7 +619,7 @@ after publishing and take effect on restart. Never put credentials, paths or add
             # Keep running state for startup recovery; do not assume a cancelled coroutine undid effects.
             raise
         except Exception as exc:
-            if actor['engine'] == 'opencode':
+            if actor['engine'] in {'opencode', 'claude'}:
                 await self.close_opencode_agent(actor['id'])
             if not self.host_online[hid]:
                 # Recovery waits for old-session cleanup. Keep the claim until then, so
@@ -633,7 +640,7 @@ after publishing and take effect on restart. Never put credentials, paths or add
                               actor['project_id'], 'failure', 'job-failure:' + job['id'])
 
         finally:
-            if actor['engine'] == 'opencode':
+            if actor['engine'] in {'opencode', 'claude'}:
                 await self.close_opencode_agent(actor['id'])
 
     def restart_control(self, name):
