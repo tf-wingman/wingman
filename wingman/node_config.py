@@ -22,6 +22,7 @@ class NodeConfig(BaseModel):
     task_url: str = 'http://127.0.0.1:57262'
     root: Path = Field(default_factory=lambda: Path.home() / 'workspace/wingman-data/node')
     workspace: Path = Field(default_factory=lambda: Path.home() / 'workspace/wingman-projects')
+    excluded_paths: list[str] = Field(default_factory=list)
     codex_bin: str = 'codex'
     model: str | None = None
     capacity: int = Field(default=2, ge=1, le=64)

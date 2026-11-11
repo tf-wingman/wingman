@@ -33,6 +33,9 @@ Use `WINGMAN_CONFIG` to select another JSON configuration file. The default is
 `~/workspace/wingman-data/node`, and `workspace` to `~/workspace/wingman-projects`.
 Use a distinct local data root for every process. Codex threads run only in the
 configured workspace; source and task-service data are separate.
+Machine-specific paths that agents must never probe belong in the local
+`excluded_paths` list, which is included in their runtime instructions without
+reading or resolving those paths.
 
 ## Background services
 

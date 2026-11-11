@@ -27,7 +27,7 @@ TOOLS = [
 ]
 
 
-def charter(identity, role, cwd, task_url):
+def charter(identity, role, cwd, task_url, excluded_paths=()):
     common = f'''You are {identity}, the {role} Wingman agent. Your local workspace is {cwd}.
 Canonical project/task state belongs to the task service at {task_url}; use wm_* tools.
 Never directly edit task JSON, Wingman source, authentication files or credentials.
@@ -36,7 +36,9 @@ ignored local configuration. Committed product files must use generic examples;
 actual delivery URLs and machine details belong in canonical task evidence or
 ignored local runbooks. Never commit credentials.
 All tool writes bind your identity. Every task step and tool action is attributed.
-Work only in the configured project workspace, never another account's files or /mn/courier.
+Work only in the configured project workspace, never another account's files.
+Local excluded paths (never probe, read, write, traverse or follow links into them):
+{json.dumps(list(excluded_paths))}
 Use the user's uv, nvm and rustup toolchains and each project's version requirements.
 Do not spawn nested coding agents or hidden workers. Dispatch through wm_dispatch.
 Use stable project/task IDs, actual dependencies and explicit done_criteria/test_cases.
@@ -136,7 +138,8 @@ class AgentSession:
         try:
             await self.transport.start()
             params = {'cwd': str(self.cwd), 'approvalPolicy': 'never', 'sandbox': 'danger-full-access',
-                      'developerInstructions': charter(self.identity, self.role, self.cwd, self.config.task_url)}
+                      'developerInstructions': charter(self.identity, self.role, self.cwd, self.config.task_url,
+                                                       self.config.excluded_paths)}
             if self.config.model:
                 params['model'] = self.config.model
             prior = self.journal.get('thread:' + self.session_key)

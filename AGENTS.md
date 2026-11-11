@@ -13,5 +13,6 @@ loopback addresses and generic identifiers. Never commit local task data.
 Read DIRECTIVES/SPECS/DISTRIBUTED.md before changing cluster behavior.
 Preserve unrelated work and existing product processes during deployment.
 Agent products belong in the configured workspace, outside this source checkout.
-Never traverse /mn/courier or another account's files, including via symlinks.
+Honor local excluded-path policy. Never enter another account's files or bypass
+the configured workspace boundary through links or mounts.
 Use the user's uv, nvm and rustup toolchains for their respective languages.
