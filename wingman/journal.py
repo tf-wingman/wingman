@@ -30,6 +30,10 @@ class Journal:
             raise ValueError('Conflicting conversation event ID')
         self.db.execute('insert or ignore into conversations values (?,?)', (event['id'], encoded))
 
+    def event(self, identifier):
+        row = self.db.execute('select value from conversations where id=?', (identifier,)).fetchone()
+        return json.loads(row[0]) if row else None
+
     def events(self, conversation_id=None):
         values = [json.loads(row[0]) for row in self.db.execute('select value from conversations')]
         return sorted([value for value in values if conversation_id is None or value['conversation_id'] == conversation_id],

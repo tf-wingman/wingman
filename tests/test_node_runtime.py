@@ -1,0 +1,134 @@
+import asyncio
+from copy import deepcopy
+import time
+
+import httpx
+import pytest
+
+from wingman.node_runtime import NodeRuntime, Unavailable
+from wingman.task_client import TaskServiceError
+from test_cluster import Network
+
+
+class Tasks:
+    def __init__(self):
+        self.value = {'id': 'task-1', 'project_id': 'demo', 'status': 'todo', 'role': 'Worker',
+                      'assignee': 'Worker@node-0', 'version': 1, 'lease_generation': 0}
+        self.calls = []
+        self.fail_renew = False
+    async def task(self, identifier):
+        await asyncio.sleep(0)
+        return deepcopy(self.value)
+    async def request(self, method, path, data=None, params=None):
+        self.calls.append((method, path, data))
+        if path.endswith('/claim'):
+            self.value.update(status='in_progress', lease={'token': 'fence'}, lease_generation=1)
+            return deepcopy(self.value)
+        if path.endswith('/renew') and self.fail_renew:
+            raise TaskServiceError(409, 'Lease is expired or fenced')
+        return {'id': 'demo', 'objective': 'Build a page'}
+    async def update(self, identifier, actor, data, token=None):
+        self.calls.append(('UPDATE', identifier, {'actor': actor, 'token': token, **data}))
+        self.value.update(data)
+        return deepcopy(self.value)
+    async def close(self):
+        pass
+
+
+class Session:
+    instances = []
+    def __init__(self, config, journal, identity, role, session_key, cwd, callback, on_step=None):
+        self.identity, self.callback, self.role = identity, callback, role
+        self.canceled = False
+        self.instances.append(self)
+    async def run(self, prompt):
+        if self.role == 'Butler':
+            return 'Response from the leader'
+        try:
+            await asyncio.Event().wait()
+        finally:
+            self.canceled = True
+
+
+@pytest.mark.asyncio
+async def test_chat_routes_to_leader_and_retries_do_not_repeat_a_turn(tmp_path):
+    network = Network(tmp_path, count=2)
+    tasks = Tasks()
+    runtimes = {}
+    try:
+        await network.settle()
+        for name, node in network.nodes.items():
+            runtimes[name] = NodeRuntime(node.config, node.journal, node, tasks=tasks, session_factory=Session)
+        async def handle(request):
+            import json
+            target = runtimes[request.url.host]
+            payload = json.loads(request.content)
+            for event in payload['history']:
+                target.journal.append(event)
+            return httpx.Response(200, json=await target.answer(payload['event']))
+        follower = runtimes['node-1']
+        await follower.http.aclose()
+        follower.http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+        event = {'id': 'human-message-1', 'request_id': 'request-1', 'conversation_id': 'conversation-1',
+                 'role': 'user', 'actor': 'Human@node-1', 'at': time.time(), 'text': 'Hello'}
+        before = len(Session.instances)
+        first = await follower.chat(event)
+        second = await follower.chat(event)
+        assert first['reply'] == second['reply']
+        assert first['reply']['actor'] == 'Butler@node-0'
+        assert len(Session.instances) == before + 1
+        assert len(follower.journal.events('conversation-1')) == 2
+        network.now += 20
+        with pytest.raises(Unavailable):
+            await follower.chat({**event, 'id': 'another', 'request_id': 'another'})
+    finally:
+        for runtime in runtimes.values():
+            await runtime.close()
+        await network.close()
+
+
+@pytest.mark.asyncio
+async def test_execution_is_local_deduplicated_and_stops_on_lease_failure(tmp_path):
+    network = Network(tmp_path, count=1)
+    await network.settle()
+    node = network.nodes['node-0']
+    tasks = Tasks()
+    tasks.fail_renew = True
+    runtime = NodeRuntime(node.config, node.journal, node, tasks=tasks, session_factory=Session, renew_seconds=.001)
+    try:
+        request = {'leader_id': node.config.node_id, 'term': node.term, 'view': node.view,
+                   'task_id': 'task-1', 'agent_name': 'Worker', 'mode': 'run'}
+        before = len(Session.instances)
+        responses = await asyncio.gather(runtime.execute(request), runtime.execute(request))
+        assert {response['status'] for response in responses} == {'accepted', 'running'}
+        future = runtime.active['task-1']['task']
+        await asyncio.wait_for(future, 2)
+        assert len(Session.instances) == before + 1
+        assert Session.instances[-1].canceled
+        assert not runtime.active
+        assert tasks.value['status'] == 'blocked'
+        assert all(call[2]['actor'] == 'Worker@node-0' for call in tasks.calls if call[0] == 'UPDATE')
+        assert node.journal.get('execution:task-1')['status'] == 'failed'
+        with pytest.raises(Unavailable):
+            await runtime.execute({**request, 'term': node.term - 1})
+    finally:
+        await runtime.close()
+        await network.close()
+
+
+@pytest.mark.asyncio
+async def test_tool_binds_actor_and_fence_token(tmp_path):
+    network = Network(tmp_path, count=1)
+    await network.settle()
+    node = network.nodes['node-0']
+    tasks = Tasks()
+    runtime = NodeRuntime(node.config, node.journal, node, tasks=tasks)
+    try:
+        await runtime.tool('Worker@node-0', 'wm_tasks', {'operation': 'update', 'task_id': 'task-1',
+            'data': {'progress': 'Implemented'}}, 'task-1', 'fence')
+        assert tasks.calls[-1][2] == {'actor': 'Worker@node-0', 'token': 'fence', 'progress': 'Implemented'}
+        with pytest.raises(ValueError, match='bound by Wingman'):
+            await runtime.tool('Worker@node-0', 'wm_tasks', {'operation': 'create', 'data': {'actor': 'Fake@node-0'}})
+    finally:
+        await runtime.close()
+        await network.close()
