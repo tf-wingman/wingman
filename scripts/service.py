@@ -34,6 +34,18 @@ def launchd_configuration(source, python, module, label, env):
             'StandardErrorPath': str(source / f'.local/{label}-error.log')}
 
 
+def install_launchd(source, python, module, label, env, directory=None):
+    content = plistlib.dumps(launchd_configuration(source, python, module, label, env))
+    local = source / '.local'
+    local.mkdir(parents=True, exist_ok=True)
+    directory = directory or Path.home() / 'Library/LaunchAgents'
+    directory.mkdir(parents=True, exist_ok=True)
+    for path in [local / f'{label}.plist', directory / f'{label}.plist']:
+        path.write_bytes(content)
+        path.chmod(0o600)
+    return directory / f'{label}.plist'
+
+
 def systemd_configuration(source, python, module, env):
     return '\n'.join([
         '[Unit]', 'Description=Wingman service', 'After=network-online.target',
@@ -92,6 +104,8 @@ def main():
         if args.action == 'status':
             print(f'{label}: ' + ('running' if loaded else 'stopped'))
             return 0 if loaded else 1
+        if args.action in {'start', 'restart'}:
+            path = install_launchd(source, python, args.module, label, env)
         if args.action in {'stop', 'restart'} and loaded:
             match = re.search(r'^\s*pid = (\d+)\s*$', current.stdout, re.MULTILINE)
             pid = int(match[1]) if match else None
@@ -99,8 +113,6 @@ def main():
             wait_unloaded(target, pid)
             loaded = False
         if args.action in {'start', 'restart'} and not loaded:
-            path = local / f'{label}.plist'
-            path.write_bytes(plistlib.dumps(launchd_configuration(source, python, args.module, label, env)))
             subprocess.run(['launchctl', 'bootstrap', domain, str(path)], check=True)
     elif platform.system() == 'Linux':
         unit = label + '.service'

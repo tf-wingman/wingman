@@ -34,6 +34,27 @@ Use `WINGMAN_CONFIG` to select another JSON configuration file. The default is
 Use a distinct local data root for every process. Codex threads run only in the
 configured workspace; source and task-service data are separate.
 
+## Background services
+
+```sh
+uv run python scripts/service.py start
+uv run python scripts/service.py status
+uv run python scripts/service.py restart
+uv run python scripts/service.py stop
+```
+
+The manager installs a user LaunchAgent on macOS or enables a user systemd unit
+on Linux. Both restart the process after failure. On macOS the installed plist
+also starts the service at login. On Linux, unattended startup before login
+depends on the account's existing user-manager/linger configuration.
+
+To manage a sibling task-service checkout, add `--source ../tasks --module
+wingman_tasks`. That checkout needs its own `uv sync` first. Optional environment
+overrides such as `WINGMAN_TASKS_BIND` and `WINGMAN_TASKS_ROOT` belong in that
+checkout's ignored `.local/service.json` object. The service manager never
+embeds credentials in tracked files. Check the configured `/health` endpoint
+after a start or restart; registration alone does not prove readiness.
+
 ## Connect nodes
 
 Give each node a unique `node_id`, set `host_name` to its actual hostname, and

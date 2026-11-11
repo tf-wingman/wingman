@@ -35,3 +35,12 @@ def test_launchd_replacement_waits_for_old_process_and_registration(monkeypatch)
     monkeypatch.setattr(service.time, 'sleep', lambda duration: calls.append('wait'))
     service.wait_unloaded('gui/1/io.wingman.node', 123)
     assert calls == ['check', 'wait', 'check']
+
+
+def test_launchd_installs_a_login_persistent_definition(tmp_path):
+    source, installed = tmp_path / 'source', tmp_path / 'LaunchAgents'
+    result = service.install_launchd(source, source / '.venv/bin/python', 'wingman',
+        'io.wingman.node', {'WINGMAN_CONFIG': str(source / '.local/node.json')}, directory=installed)
+    assert result == installed / 'io.wingman.node.plist'
+    assert result.read_bytes() == (source / '.local/io.wingman.node.plist').read_bytes()
+    assert result.stat().st_mode & 0o777 == 0o600
