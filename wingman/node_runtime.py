@@ -82,7 +82,7 @@ class NodeRuntime:
         self.journal.append(event)
         leader = self.leader()
         if not self.cluster.is_leader:
-            result = await self.remote(leader, '/cluster/chat', {'event': event,
+            result = await self.remote(leader, '/cluster/chat', {'network_id': self.config.network_id, 'event': event,
                 'history': self.journal.events(event['conversation_id'])}, timeout=3600)
             for item in result['events']:
                 self.journal.append(item)
