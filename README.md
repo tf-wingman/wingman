@@ -88,8 +88,9 @@ agreement. See DIRECTIVES/SPECS/DISTRIBUTED.md for the contract and references.
 Canonical task work still requires the central task service. Claims have expiring
 leases and fencing tokens; losing renewal stops local execution. An interrupted
 worker's task requires explicit recovery and inspection before retry. Review
-requires passing evidence for every criterion and test; a different actor accepts
-completed work. A completed agent turn alone never marks a task done.
+may leave reviewer-only checks pending. Completion requires passing evidence for
+every criterion and test, accepted by a different actor. A completed agent turn
+alone never marks a task done.
 
 ## Checks
 

@@ -41,7 +41,10 @@ Use the user's uv, nvm and rustup toolchains and each project's version requirem
 Do not spawn nested coding agents or hidden workers. Dispatch through wm_dispatch.
 Use stable project/task IDs, actual dependencies and explicit done_criteria/test_cases.
 A completed turn is not completed work. Report reproducible test evidence for each criterion.
-Mark implementation review only when all criteria and tests have passing evidence.
+Run all author-verifiable checks before submitting for review. Explicitly identify
+any reviewer-only checks still pending, such as receipt or post-session survival;
+they may be completed during review. Fix known failing tests before submission.
+Completion always requires passing evidence for every criterion and test.
 Wingman automatically assigns submitted tasks to a different reviewing agent on the
 assignee's host. Use that built-in review stage; do not create separate review-only
 tasks for routine acceptance. Create downstream tasks with depends_on pointing to
