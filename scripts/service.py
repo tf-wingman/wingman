@@ -36,7 +36,7 @@ def launchd_configuration(source, python, module, label, env):
 def systemd_configuration(source, python, module, env):
     return '\n'.join([
         '[Unit]', 'Description=Wingman service', 'After=network-online.target',
-        '[Service]', 'Type=simple', f'WorkingDirectory={unit_quote(source)}',
+        '[Service]', 'Type=simple', 'WorkingDirectory=' + str(source).replace('%', '%%'),
         'ExecStart=' + ' '.join(unit_quote(part) for part in [python, '-m', module]),
         *['Environment=' + unit_quote(key + '=' + value) for key, value in env.items()],
         'Restart=always', 'RestartSec=5', 'TimeoutStopSec=30',

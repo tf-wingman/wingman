@@ -15,6 +15,7 @@ def test_service_definitions_keep_runtime_and_instance_configuration_separate(tm
     assert launchd['EnvironmentVariables']['WINGMAN_CONFIG'] == env['WINGMAN_CONFIG']
     assert launchd['KeepAlive']
     systemd = service.systemd_configuration(tmp_path, python, 'wingman', env)
+    assert f'WorkingDirectory={tmp_path}\n' in systemd
     assert 'Restart=always' in systemd
     assert 'WINGMAN_CONFIG=' in systemd
     assert '%x' not in service.unit_quote('a"b%x').replace('%%x', '')
