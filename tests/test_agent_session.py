@@ -1,0 +1,64 @@
+import json
+
+import httpx
+import pytest
+
+from wingman.agent_session import AgentSession
+from wingman.journal import Journal
+from wingman.node_config import NodeConfig
+from wingman.task_client import TaskClient
+
+
+class Transport:
+    calls = []
+    def __init__(self, config, event, request):
+        self.event, self.request = event, request
+    async def start(self):
+        pass
+    async def rpc(self, method, params):
+        self.calls.append((method, params))
+        if method in {'thread/start', 'thread/resume'}:
+            return {'thread': {'id': 'durable-thread'}}
+        await self.event({'method': 'item/completed', 'params': {'item': {'type': 'agentMessage', 'text': 'Hello', 'phase': 'final_answer'}}})
+        await self.event({'method': 'turn/completed', 'params': {'turn': {'id': 'turn-1', 'status': 'completed'}}})
+        return {'turn': {'id': 'turn-1'}}
+    async def close(self):
+        pass
+
+
+@pytest.mark.asyncio
+async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_path):
+    config = NodeConfig(root=tmp_path, workspace=tmp_path / 'work', host_name='node-a')
+    journal = Journal(config.root)
+    async def callback(name, arguments):
+        return {'actor': 'Butler@node-a'}
+    try:
+        for _ in range(2):
+            session = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'conversation-1',
+                                   config.workspace, callback, transport=Transport)
+            assert await session.run('Hello') == 'Hello'
+        assert Transport.calls[-2][0] == 'thread/resume'
+        assert journal.get('thread:conversation-1') == 'durable-thread'
+        response = await session.request({'method': 'item/tool/call', 'params': {'tool': 'wm_cluster', 'arguments': '{}'}})
+        assert json.loads(response['contentItems'][0]['text'])['actor'] == 'Butler@node-a'
+    finally:
+        journal.close()
+
+
+@pytest.mark.asyncio
+async def test_task_client_retries_only_version_conflicts():
+    patches = []
+    async def handle(request):
+        if request.method == 'GET':
+            return httpx.Response(200, json={'version': len(patches) + 1})
+        patches.append(json.loads(request.content))
+        if len(patches) == 1:
+            return httpx.Response(409, json={'detail': 'Stale version; current version is 2'})
+        return httpx.Response(200, json={'status': 'in_progress'})
+    client = TaskClient('http://service', httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+    try:
+        await client.update('task-1', 'Worker@node-a', {'progress': 'Tested'}, 'lease-token')
+        assert [payload['expected_version'] for payload in patches] == [1, 2]
+        assert all(payload['actor'] == 'Worker@node-a' and payload['token'] == 'lease-token' for payload in patches)
+    finally:
+        await client.close()

@@ -1,0 +1,139 @@
+"""One owned, local Codex session, with durable thread identity and tools."""
+import asyncio
+import json
+import time
+
+from .codex import Codex
+
+
+def tool(name, description, properties, required=()):
+    return {'type': 'function', 'name': name, 'description': description,
+            'inputSchema': {'type': 'object', 'properties': properties, 'required': list(required),
+                            'additionalProperties': False}}
+
+
+TOOLS = [
+    tool('wm_cluster', 'Read current leader, reachable node IDs, hardware and agent capacity.', {}),
+    tool('wm_projects', 'List/get/create canonical projects in the task service. Create data needs id, name, objective; repository_url is optional. Actor is bound automatically.',
+         {'operation': {'type': 'string', 'enum': ['list', 'get', 'create']},
+          'project_id': {'type': 'string'}, 'data': {'type': 'object'}}, ['operation']),
+    tool('wm_tasks', 'Manage canonical tasks. Call schema before create. Actor is bound automatically. Update data may contain status, progress, done_criteria, test_cases, assignee. List filters: project_id, status, role, assignee. Get a fresh task before editing evidence.',
+         {'operation': {'type': 'string', 'enum': ['schema', 'list', 'get', 'create', 'update', 'recover']},
+          'task_id': {'type': 'string'}, 'data': {'type': 'object'}}, ['operation']),
+    tool('wm_dispatch', 'Ask the leader to execute a task on a reachable node. Choose agent_name ProductMaster, TechMaster or Worker. No SSH or direct coding-agent subprocesses.',
+         {'task_id': {'type': 'string'}, 'node_id': {'type': 'string'},
+          'agent_name': {'type': 'string', 'enum': ['ProductMaster', 'TechMaster', 'Worker']}},
+         ['task_id', 'node_id', 'agent_name']),
+]
+
+
+def charter(identity, role, cwd, task_url):
+    common = f'''You are {identity}, the {role} Wingman agent. Your local workspace is {cwd}.
+Canonical project/task state belongs to the task service at {task_url}; use wm_* tools.
+Never directly edit task JSON, Wingman source, authentication files or credentials.
+All tool writes bind your identity. Every task step and tool action is attributed.
+Work only in the configured project workspace, never another account's files or /mn/courier.
+Use the user's uv, nvm and rustup toolchains and each project's version requirements.
+Do not spawn nested coding agents or hidden workers. Dispatch through wm_dispatch.
+Use stable project/task IDs, actual dependencies and explicit done_criteria/test_cases.
+A completed turn is not completed work. Report reproducible test evidence for each criterion.
+Mark implementation review only when all criteria and tests have passing evidence.
+After a handoff, end the turn; do not poll or sleep waiting for another agent.
+If blocked, update the task to blocked with the exact reason. Never invent task state.
+'''
+    if role == 'Butler':
+        return common + '''You converse directly with the human in web chat. Be concise and useful.
+For a build request, create a project and a ProductMaster planning task with the full request,
+then dispatch it. Answer project status questions from the task service. You may ask the human
+clarifying questions in your final response. Don't implement products in your own workspace.
+Use wm_cluster to choose reachable nodes. Check role and assignee before dispatching.
+Never claim a product is delivered without independently reviewed test evidence and its URL.
+'''
+    if role == 'ProductMaster':
+        return common + '''Clarify the requested product using the task's full context. Write a small,
+concrete scope and create TechMaster tasks with acceptance criteria. Keep planning artifacts
+in the project workspace and task records in the service. Dispatch the next stage. For this
+early prototype, make reasonable decisions for simple reversible mockup requests.
+'''
+    if role == 'TechMaster':
+        return common + '''Break implementation into executable Worker tasks, define tests and
+dependencies, and dispatch them. Review finished work by running checks independently before
+marking another agent's task done. Include source location, run commands and actual URL.
+Use ordinary Git branches and explicit artifact handoffs when work spans machines.
+'''
+    return common + '''Implement the assigned task in this project directory. Run its tests and
+update progress, criteria and test evidence through wm_tasks. When all checks pass, submit
+review and stop. Keep any delivered web service running and include its URL and run commands.
+'''
+
+
+class AgentSession:
+    def __init__(self, config, journal, identity, role, session_key, cwd, callback, on_step=None, transport=Codex):
+        self.config, self.journal, self.identity = config, journal, identity
+        self.role, self.session_key, self.cwd = role, session_key, cwd
+        self.callback, self.on_step = callback, on_step
+        self.transport = transport(config, self.event, self.request)
+        self.done = None
+        self.messages = []
+        self.turn_id = None
+
+    async def event(self, message):
+        method, params = message.get('method'), message.get('params', {})
+        if method == 'item/completed':
+            item = params['item']
+            self.journal.set('activity:' + self.identity,
+                             {'kind': item.get('type'), 'at': time.time(), 'actor': self.identity})
+            if item.get('type') == 'agentMessage':
+                self.messages.append(item)
+            if self.on_step:
+                await self.on_step(item)
+        elif method == 'turn/completed' and self.done and not self.done.done():
+            self.done.set_result(params['turn'])
+        elif method == 'wingman/runtimeExited' and self.done and not self.done.done():
+            self.done.set_exception(RuntimeError('Local agent transport exited; inspect work before retry'))
+
+    async def request(self, message):
+        params = message.get('params', {})
+        if message['method'] == 'item/tool/call':
+            try:
+                arguments = params['arguments']
+                if isinstance(arguments, str):
+                    arguments = json.loads(arguments)
+                value = await self.callback(params['tool'], arguments)
+                return {'success': True, 'contentItems': [{'type': 'inputText', 'text': json.dumps(value)}]}
+            except Exception as exc:
+                return {'success': False, 'contentItems': [{'type': 'inputText', 'text': str(exc)}]}
+        if 'requestApproval' in message['method']:
+            return {'decision': 'decline'}
+        if message['method'] == 'item/tool/requestUserInput':
+            return {'answers': {item['id']: {'answers': ['Ask the human in web chat; mark blocked and yield.']}
+                                for item in params.get('questions', [])}}
+        raise RuntimeError('Unsupported agent request: ' + message['method'])
+
+    async def run(self, prompt):
+        self.cwd.mkdir(parents=True, exist_ok=True)
+        self.done = asyncio.get_running_loop().create_future()
+        try:
+            await self.transport.start()
+            params = {'cwd': str(self.cwd), 'approvalPolicy': 'never', 'sandbox': 'danger-full-access',
+                      'developerInstructions': charter(self.identity, self.role, self.cwd, self.config.task_url)}
+            if self.config.model:
+                params['model'] = self.config.model
+            prior = self.journal.get('thread:' + self.session_key)
+            if prior:
+                response = await self.transport.rpc('thread/resume', {**params, 'threadId': prior, 'excludeTurns': True})
+            else:
+                response = await self.transport.rpc('thread/start', {**params, 'dynamicTools': TOOLS})
+            thread_id = response['thread']['id']
+            self.journal.set('thread:' + self.session_key, thread_id)
+            response = await self.transport.rpc('turn/start', {'threadId': thread_id,
+                'input': [{'type': 'text', 'text': prompt}]})
+            self.turn_id = response['turn']['id']
+            turn = await asyncio.wait_for(self.done, timeout=3600)
+            if turn['status'] != 'completed':
+                raise RuntimeError('Agent turn did not complete: ' + str(turn.get('error') or turn['status']))
+            finals = [message['text'] for message in self.messages if message.get('phase') == 'final_answer']
+            texts = finals or [message['text'] for message in self.messages]
+            return '\n\n'.join(texts).strip() or 'The agent completed its turn without a text response.'
+        finally:
+            await self.transport.close()
