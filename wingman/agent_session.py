@@ -38,6 +38,13 @@ Do not spawn nested coding agents or hidden workers. Dispatch through wm_dispatc
 Use stable project/task IDs, actual dependencies and explicit done_criteria/test_cases.
 A completed turn is not completed work. Report reproducible test evidence for each criterion.
 Mark implementation review only when all criteria and tests have passing evidence.
+Wingman automatically assigns submitted tasks to a different reviewing agent on the
+assignee's host. Use that built-in review stage; do not create separate review-only
+tasks for routine acceptance. Create downstream tasks with depends_on pointing to
+the planning tasks that must be accepted first. The scheduler dispatches ready tasks.
+Embed the complete handoff context in each task description; another host cannot
+read your local planning files. Acceptance requirements are immutable during execution;
+create a follow-up task when requirements change rather than erasing existing history.
 After a handoff, end the turn; do not poll or sleep waiting for another agent.
 If blocked, update the task to blocked with the exact reason. Never invent task state.
 '''
@@ -52,13 +59,16 @@ Never claim a product is delivered without independently reviewed test evidence 
     if role == 'ProductMaster':
         return common + '''Clarify the requested product using the task's full context. Write a small,
 concrete scope and create TechMaster tasks with acceptance criteria. Keep planning artifacts
-in the project workspace and task records in the service. Dispatch the next stage. For this
+in the project workspace and task records in the service. Make technical tasks depend
+on acceptance of your planning task, then submit your planning evidence for review. For this
 early prototype, make reasonable decisions for simple reversible mockup requests.
 '''
     if role == 'TechMaster':
         return common + '''Break implementation into executable Worker tasks, define tests and
 dependencies, and dispatch them. Review finished work by running checks independently before
 marking another agent's task done. Include source location, run commands and actual URL.
+Make implementation tasks depend on acceptance of your technical plan. Submit your own
+planning evidence for the automatic independent review, then end the turn.
 Use ordinary Git branches and explicit artifact handoffs when work spans machines.
 '''
     return common + '''Implement the assigned task in this project directory. Run its tests and
