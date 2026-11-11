@@ -10,7 +10,7 @@ import uuid
 
 
 class Codex:
-    def __init__(self, config, on_event, on_request, host=None):
+    def __init__(self, config, on_event, on_request):
         self.config, self.on_event, self.on_request = config, on_event, on_request
         self.proc = None
         self.pending = {}
@@ -18,7 +18,6 @@ class Codex:
         self.tasks = set()
         self.reader_task = None
         self.stderr_task = None
-        self.host = host
 
     async def start(self):
         # Runtime-only overrides keep this organization independent of desktop MCP sessions.
@@ -33,15 +32,13 @@ class Codex:
                 args += ['-c', f'plugins.{name}.enabled=false']
         args += ['-c', 'web_search="live"']
         env = dict(os.environ)
-        env.pop('TELEGRAM_BOT_TOKEN', None)
-        command = self.host.command() if self.host and self.host.ssh_target else args
-        cwd = self.host.root if self.host and not self.host.ssh_target else self.config.root
-        self.proc = await asyncio.create_subprocess_exec(*command, cwd=cwd, env=env,
+        cwd = self.config.root
+        self.proc = await asyncio.create_subprocess_exec(*args, cwd=cwd, env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             limit=32 * 1024 * 1024, start_new_session=True)
         self.reader_task = asyncio.create_task(self.read())
         self.stderr_task = asyncio.create_task(self.drain_stderr())
-        await self.rpc('initialize', {'clientInfo': {'name': 'wingman_newman', 'title': 'Wingman Newman', 'version': '0.1.0'},
+        await self.rpc('initialize', {'clientInfo': {'name': 'wingman', 'title': 'Wingman', 'version': '0.2.0'},
                                       'capabilities': {'experimentalApi': True}})
         await self.write({'method': 'initialized', 'params': {}})
 

@@ -1,6 +1,6 @@
 [project]
-name = "wingman-newman"
-version = "0.1.0"
+name = "wingman"
+version = "0.2.0"
 requires-python = ">=3.15.2"
 dependencies = [
     "fastapi>=0.162.0",

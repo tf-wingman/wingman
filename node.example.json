@@ -1,0 +1,11 @@
+{
+  "node_id": "node-a",
+  "host_name": "node-a",
+  "network_id": "development",
+  "bind": "127.0.0.1",
+  "port": 57261,
+  "advertise_url": "http://127.0.0.1:57261",
+  "peers": [],
+  "task_url": "http://127.0.0.1:57262",
+  "capacity": 2
+}
