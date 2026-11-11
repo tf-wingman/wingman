@@ -1,90 +1,100 @@
-"""Manage only Newman's launchd service, preserving all prototype services."""
+"""Install a user-owned node or task service with launchd or systemd."""
 import argparse
 import json
 import os
 from pathlib import Path
+import platform
 import plistlib
-import shutil
+import re
 import subprocess
 import sys
-import time
-import urllib.request
 
-ROOT = Path(__file__).resolve().parents[1]
-LABEL = 'io.wingman.newman'
-DOMAIN = f'gui/{os.getuid()}'
+SOURCE = Path(__file__).resolve().parents[1]
 
 
-def loaded():
-    return subprocess.run(['launchctl', 'print', f'{DOMAIN}/{LABEL}'], capture_output=True).returncode == 0
+def unit_quote(value):
+    return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%') + '"'
 
 
-def wait_unloaded():
-    deadline = time.monotonic() + 20
-    while loaded():
-        if time.monotonic() >= deadline:
-            sys.exit('Launchd has not finished unloading Newman; no replacement was started. Retry after checking launchctl.')
-        time.sleep(.1)
+def environment(source):
+    path = source / '.local/service.json'
+    values = json.loads(path.read_text()) if path.exists() else {}
+    if not isinstance(values, dict) or any(not key.startswith('WINGMAN_') or not isinstance(value, str)
+                                          for key, value in values.items()):
+        raise ValueError('Local service settings must be string WINGMAN_* environment variables')
+    return {'PATH': os.environ['PATH'], 'PYTHONUNBUFFERED': '1', **values}
 
 
-def wait_ready():
-    deadline = time.monotonic() + 25
-    while time.monotonic() < deadline:
-        try:
-            with urllib.request.urlopen('http://127.0.0.1:4520/health', timeout=1) as reply:
-                state = json.load(reply)
-            if state.get('service') == 'wingman-newman' and state.get('codex_online') and state.get('telegram_online'):
-                offline = [name for name, host in state.get('hosts', {}).items() if not host['online']]
-                if offline:
-                    print('Coordinator online; waiting for optional fleet hosts: ' + ', '.join(offline) +
-                          '. Assigned work stays queued and reconnection is automatic.')
-                return
-            if state.get('codex_error'):
-                sys.exit('Service loaded, but Codex is not ready: ' + state['codex_error'])
-        except (OSError, ValueError):
-            pass
-        time.sleep(.25)
-    sys.exit('Newman is registered with launchd but not ready yet; inspect scripts/service.py status and runtime logs.')
+def launchd_configuration(source, python, module, label, env):
+    return {'Label': label, 'WorkingDirectory': str(source),
+            'ProgramArguments': [str(python), '-m', module], 'EnvironmentVariables': env,
+            'RunAtLoad': True, 'KeepAlive': True, 'ThrottleInterval': 5,
+            'StandardOutPath': str(source / f'.local/{label}.log'),
+            'StandardErrorPath': str(source / f'.local/{label}-error.log')}
+
+
+def systemd_configuration(source, python, module, env):
+    return '\n'.join([
+        '[Unit]', 'Description=Wingman service', 'After=network-online.target',
+        '[Service]', 'Type=simple', f'WorkingDirectory={unit_quote(source)}',
+        'ExecStart=' + ' '.join(unit_quote(part) for part in [python, '-m', module]),
+        *['Environment=' + unit_quote(key + '=' + value) for key, value in env.items()],
+        'Restart=always', 'RestartSec=5', 'TimeoutStopSec=30',
+        '[Install]', 'WantedBy=default.target', '',
+    ])
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['start', 'stop', 'restart', 'status'])
+    parser.add_argument('--source', type=Path, default=SOURCE)
+    parser.add_argument('--module', choices=['wingman', 'wingman_tasks'], default='wingman')
+    parser.add_argument('--label')
+    parser.add_argument('--python', type=Path)
     args = parser.parse_args()
-    runtime = ROOT / 'runtime'
-    runtime.mkdir(exist_ok=True)
-    plist = runtime / (LABEL + '.plist')
-    if args.action in {'stop', 'restart'}:
-        subprocess.run(['launchctl', 'bootout', f'{DOMAIN}/{LABEL}'], check=False, capture_output=True)
-        # bootout may return before the old service disappears. Do not confuse that old job
-        # with a successful bootstrap of its replacement.
-        wait_unloaded()
-    if args.action in {'start', 'restart'}:
-        environment = plistlib.loads(plist.read_bytes()).get('EnvironmentVariables', {}) if plist.exists() else {}
-        environment.update(PATH=os.environ['PATH'], CODEX_BIN=shutil.which('codex') or 'codex', PYTHONUNBUFFERED='1')
-        conf = {'Label': LABEL, 'WorkingDirectory': str(ROOT),
-                'ProgramArguments': [str(ROOT / '.venv/bin/python'), '-m', 'wingman'],
-                'RunAtLoad': True, 'KeepAlive': True, 'ThrottleInterval': 10,
-                'StandardOutPath': str(runtime / 'service.log'), 'StandardErrorPath': str(runtime / 'service-error.log'),
-                'EnvironmentVariables': environment,
-                'SoftResourceLimits': {'NumberOfFiles': 32768}}
-        plist.write_bytes(plistlib.dumps(conf))
-        if not loaded():
-            result = subprocess.run(['launchctl', 'bootstrap', DOMAIN, str(plist)], capture_output=True, text=True)
-            if result.returncode:
-                sys.exit(result.stderr)
-        wait_ready()
-        print('Wingman Newman service ready. Tracker: http://127.0.0.1:4520')
-    if args.action == 'status':
-        try:
-            with urllib.request.urlopen('http://127.0.0.1:4520/health', timeout=5) as reply:
-                print(json.dumps(json.load(reply), indent=2))
-        except Exception as exc:
-            print('Service is not responding:', type(exc).__name__)
-            sys.exit(1)
-    if args.action == 'stop':
-        print('Wingman Newman service stopped; product processes and durable state retained.')
+    source = args.source.expanduser().resolve()
+    label = args.label or ('io.wingman.node' if args.module == 'wingman' else 'io.wingman.tasks')
+    if not re.fullmatch(r'[a-zA-Z0-9.-]+', label):
+        parser.error('Invalid service label')
+    python = args.python or source / '.venv/bin/python'
+    python = python.expanduser().absolute()
+    if args.action in {'start', 'restart'} and not python.is_file():
+        parser.error('Run uv sync first or provide --python with a managed environment interpreter')
+    local = source / '.local'
+    local.mkdir(parents=True, exist_ok=True)
+    env = environment(source)
+    if args.module == 'wingman':
+        env.setdefault('WINGMAN_CONFIG', str(local / 'node.json'))
+    if platform.system() == 'Darwin':
+        domain = f'gui/{os.getuid()}'
+        target = f'{domain}/{label}'
+        loaded = subprocess.run(['launchctl', 'print', target], capture_output=True).returncode == 0
+        if args.action == 'status':
+            print(f'{label}: ' + ('running' if loaded else 'stopped'))
+            return 0 if loaded else 1
+        if args.action in {'stop', 'restart'} and loaded:
+            subprocess.run(['launchctl', 'bootout', target], check=True)
+            loaded = False
+        if args.action in {'start', 'restart'} and not loaded:
+            path = local / f'{label}.plist'
+            path.write_bytes(plistlib.dumps(launchd_configuration(source, python, args.module, label, env)))
+            subprocess.run(['launchctl', 'bootstrap', domain, str(path)], check=True)
+    elif platform.system() == 'Linux':
+        unit = label + '.service'
+        if args.action in {'start', 'restart'}:
+            units = Path.home() / '.config/systemd/user'
+            units.mkdir(parents=True, exist_ok=True)
+            (units / unit).write_text(systemd_configuration(source, python, args.module, env))
+            subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
+            subprocess.run(['systemctl', '--user', 'enable', unit], check=True)
+        if args.action == 'status':
+            return subprocess.run(['systemctl', '--user', 'status', unit, '--no-pager']).returncode
+        subprocess.run(['systemctl', '--user', args.action, unit], check=True)
+    else:
+        parser.error('Service installation supports macOS and Linux')
+    print(f'{label}: {args.action} requested; verify the HTTP health endpoint')
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

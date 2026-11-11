@@ -1,0 +1,20 @@
+import importlib.util
+from pathlib import Path
+
+
+spec = importlib.util.spec_from_file_location('service', Path(__file__).parents[1] / 'scripts/service.py')
+service = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(service)
+
+
+def test_service_definitions_keep_runtime_and_instance_configuration_separate(tmp_path):
+    env = {'PATH': '/usr/bin', 'WINGMAN_CONFIG': str(tmp_path / 'node.local.json')}
+    python = tmp_path / '.venv/bin/python'
+    launchd = service.launchd_configuration(tmp_path, python, 'wingman', 'io.wingman.node', env)
+    assert launchd['ProgramArguments'] == [str(python), '-m', 'wingman']
+    assert launchd['EnvironmentVariables']['WINGMAN_CONFIG'] == env['WINGMAN_CONFIG']
+    assert launchd['KeepAlive']
+    systemd = service.systemd_configuration(tmp_path, python, 'wingman', env)
+    assert 'Restart=always' in systemd
+    assert 'WINGMAN_CONFIG=' in systemd
+    assert '%x' not in service.unit_quote('a"b%x').replace('%%x', '')
