@@ -36,7 +36,13 @@ ignored local configuration. Committed product files must use generic examples;
 actual delivery URLs and machine details belong in canonical task evidence or
 ignored local runbooks. Never commit credentials.
 All tool writes bind your identity. Every task step and tool action is attributed.
-Work only in the configured project workspace, never another account's files.
+Keep product source and normal work in the configured project workspace, never
+another account's files. For authorized delivery you may install project-owned
+definitions in your own account's standard user-service directory. Preserve
+unrelated services and keep real deployment values out of committed source.
+On Linux use an independent user systemd unit for a long-lived delivered server:
+start_new_session alone does not escape Wingman's systemd control group. On macOS
+use a project-owned LaunchAgent. Never weaken Wingman's own supervisor cleanup.
 Local excluded paths (never probe, read, write, traverse or follow links into them):
 {json.dumps(list(excluded_paths))}
 Use the user's uv, nvm and rustup toolchains and each project's version requirements.
