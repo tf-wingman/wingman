@@ -19,3 +19,19 @@ def test_service_definitions_keep_runtime_and_instance_configuration_separate(tm
     assert 'Restart=always' in systemd
     assert 'WINGMAN_CONFIG=' in systemd
     assert '%x' not in service.unit_quote('a"b%x').replace('%%x', '')
+
+
+def test_launchd_replacement_waits_for_old_process_and_registration(monkeypatch):
+    from types import SimpleNamespace
+    calls = []
+    def registered(*args, **kwargs):
+        calls.append('check')
+        return SimpleNamespace(returncode=0 if calls.count('check') == 1 else 1)
+    def liveness(pid, signal):
+        if calls.count('check') > 1:
+            raise ProcessLookupError
+    monkeypatch.setattr(service.subprocess, 'run', registered)
+    monkeypatch.setattr(service.os, 'kill', liveness)
+    monkeypatch.setattr(service.time, 'sleep', lambda duration: calls.append('wait'))
+    service.wait_unloaded('gui/1/io.wingman.node', 123)
+    assert calls == ['check', 'wait', 'check']

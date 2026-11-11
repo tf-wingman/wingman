@@ -8,6 +8,7 @@ import plistlib
 import re
 import subprocess
 import sys
+import time
 
 SOURCE = Path(__file__).resolve().parents[1]
 
@@ -44,6 +45,24 @@ def systemd_configuration(source, python, module, env):
     ])
 
 
+def wait_unloaded(target, pid, timeout=30):
+    deadline = time.monotonic() + timeout
+    while True:
+        registered = subprocess.run(['launchctl', 'print', target], capture_output=True).returncode == 0
+        alive = False
+        if pid:
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except ProcessLookupError:
+                pass
+        if not registered and not alive:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Previous service is still stopping; no replacement was started')
+        time.sleep(.1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['start', 'stop', 'restart', 'status'])
@@ -68,12 +87,16 @@ def main():
     if platform.system() == 'Darwin':
         domain = f'gui/{os.getuid()}'
         target = f'{domain}/{label}'
-        loaded = subprocess.run(['launchctl', 'print', target], capture_output=True).returncode == 0
+        current = subprocess.run(['launchctl', 'print', target], capture_output=True, text=True)
+        loaded = current.returncode == 0
         if args.action == 'status':
             print(f'{label}: ' + ('running' if loaded else 'stopped'))
             return 0 if loaded else 1
         if args.action in {'stop', 'restart'} and loaded:
+            match = re.search(r'^\s*pid = (\d+)\s*$', current.stdout, re.MULTILINE)
+            pid = int(match[1]) if match else None
             subprocess.run(['launchctl', 'bootout', target], check=True)
+            wait_unloaded(target, pid)
             loaded = False
         if args.action in {'start', 'restart'} and not loaded:
             path = local / f'{label}.plist'
