@@ -132,3 +132,27 @@ async def test_tool_binds_actor_and_fence_token(tmp_path):
     finally:
         await runtime.close()
         await network.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_routes_review_to_designated_remote_identity(tmp_path):
+    from unittest.mock import AsyncMock
+    network = Network(tmp_path, count=2)
+    await network.settle()
+    node = network.nodes['node-0']
+    tasks = Tasks()
+    tasks.value.update(status='review', assignee='Worker@node-1', submitted_by='Worker@node-1',
+                       reviewer='TechMaster@node-0')
+    tasks.tasks = AsyncMock(return_value=[deepcopy(tasks.value)])
+    runtime = NodeRuntime(node.config, node.journal, node, tasks=tasks)
+    runtime.dispatch = AsyncMock()
+    try:
+        await runtime.schedule_once()
+        runtime.dispatch.assert_awaited_once_with('task-1', 'node-0', 'TechMaster', 'Butler@node-0', mode='review')
+        request = {'leader_id': node.config.node_id, 'term': node.term, 'view': node.view,
+                   'task_id': 'task-1', 'agent_name': 'ProductMaster', 'mode': 'review'}
+        with pytest.raises(ValueError, match='different agent'):
+            await runtime.execute(request)
+    finally:
+        await runtime.close()
+        await network.close()

@@ -45,8 +45,11 @@ Run all author-verifiable checks before submitting for review. Explicitly identi
 any reviewer-only checks still pending, such as receipt or post-session survival;
 they may be completed during review. Fix known failing tests before submission.
 Completion always requires passing evidence for every criterion and test.
-Wingman automatically assigns submitted tasks to a different reviewing agent on the
-assignee's host. Use that built-in review stage; do not create separate review-only
+Wingman automatically assigns submitted tasks to their designated reviewer when
+the task has a reviewer identity, otherwise to a different role on the assignee's
+host. Set reviewer to a reachable agent on another host when independent remote
+artifact checks are required. Publish exact artifact URLs and checksums in task
+evidence for that reviewer. Use this stage; do not create separate review-only
 tasks for routine acceptance. Create downstream tasks with depends_on pointing to
 the planning tasks that must be accepted first. The scheduler dispatches ready tasks.
 Embed the complete handoff context in each task description; another host cannot

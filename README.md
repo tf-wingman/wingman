@@ -92,6 +92,12 @@ may leave reviewer-only checks pending. Completion requires passing evidence for
 every criterion and test, accepted by a different actor. A completed agent turn
 alone never marks a task done.
 
+Tasks can designate a `reviewer` as an agent identity on another host. Wingman
+routes review to that node, and only that identity can accept the task. Publish
+artifact URLs and checksums in canonical evidence so the reviewer can inspect
+source and rerun checks from its own workspace. If no reviewer is designated,
+the runtime uses a different role on the assignee's host.
+
 ## Checks
 
 ```sh

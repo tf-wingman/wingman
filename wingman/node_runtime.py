@@ -149,6 +149,8 @@ class NodeRuntime:
         elif mode == 'review':
             if value['status'] != 'review' or identity == value['submitted_by']:
                 raise ValueError('Review requires a different agent and a submitted task')
+            if value.get('reviewer') and identity != value['reviewer']:
+                raise ValueError('Review is assigned to a different agent')
         else:
             raise ValueError('Unknown execution mode')
         request = {'task_id': task_id, 'agent_name': agent_name, 'mode': mode,
@@ -174,6 +176,8 @@ class NodeRuntime:
             raise ValueError('Task is not assigned and ready for this agent')
         if request['mode'] == 'review' and (value['status'] != 'review' or value['submitted_by'] == identity):
             raise ValueError('Task cannot be reviewed by this agent')
+        if request['mode'] == 'review' and value.get('reviewer') and identity != value['reviewer']:
+            raise ValueError('Review is assigned to a different agent')
         # Recheck after the network await: duplicate requests must not launch twice.
         if task_id in self.active:
             return {'task_id': task_id, 'status': 'running'}
@@ -207,7 +211,15 @@ class NodeRuntime:
             if request['mode'] == 'review':
                 prompt += ('\nReview this task independently. Inspect its artifacts and rerun its tests. '
                            'Update the original task to done if verified, or todo with concrete feedback if it needs rework. '
-                           'Do not create another review task. The worker workspace is this local project directory.')
+                           'Do not create another review task. ')
+                if value['assignee'].split('@', 1)[1] == self.config.host_name:
+                    prompt += 'The worker workspace is this local project directory.'
+                else:
+                    prompt += ('The worker is on another host. Use the exact artifact URLs and checksums in '
+                               'the task evidence to fetch source/test artifacts into your own workspace; '
+                               'do not assume the worker\'s local files exist here. Verify the served app '
+                               'from this separate host after the implementation session has ended. '
+                               'If remote artifacts or verification evidence are missing, request concrete rework.')
             async def renew():
                 while True:
                     await asyncio.sleep(self.renew_seconds)
@@ -277,10 +289,12 @@ class NodeRuntime:
                 except (Unavailable, TaskServiceError, httpx.HTTPError):
                     continue
             elif value['status'] == 'review':
+                review_identity = value.get('reviewer') or value['assignee']
                 target = next((node_id for node_id, node in nodes.items()
-                               if value['assignee'] and value['assignee'].endswith('@' + node['host_name'])), None)
+                               if review_identity and review_identity.endswith('@' + node['host_name'])), None)
                 if target is not None and counts[target] < nodes[target]['capacity']:
-                    reviewer = 'ProductMaster' if value['submitted_by'] == f'TechMaster@{nodes[target]["host_name"]}' else 'TechMaster'
+                    reviewer = (value['reviewer'].split('@', 1)[0] if value.get('reviewer') else
+                                'ProductMaster' if value['submitted_by'] == f'TechMaster@{nodes[target]["host_name"]}' else 'TechMaster')
                     try:
                         await self.dispatch(value['id'], target, reviewer, self.config.identity('Butler'), mode='review')
                         counts[target] += 1
