@@ -212,7 +212,8 @@ class NodeRuntime:
                 prompt += ('\nReview this task independently. Inspect its artifacts and rerun its tests. '
                            'Update the original task to done if verified, or todo with concrete feedback if it needs rework. '
                            'Do not create another review task. ')
-                if value['assignee'].split('@', 1)[1] == self.config.host_name:
+                assignee_host = (value.get('assignee') or '').partition('@')[2]
+                if assignee_host == self.config.host_name:
                     prompt += 'The worker workspace is this local project directory.'
                 else:
                     prompt += ('The worker is on another host. Use the exact artifact URLs and checksums in '

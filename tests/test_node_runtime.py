@@ -156,3 +156,27 @@ async def test_scheduler_routes_review_to_designated_remote_identity(tmp_path):
     finally:
         await runtime.close()
         await network.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('assignee', ['human', None])
+async def test_review_accepts_human_or_unassigned_task_without_host_identity(tmp_path, assignee):
+    class Reviewer(Session):
+        async def run(self, prompt):
+            assert 'Review this task independently' in prompt
+            return 'Reviewed the supplied artifacts'
+    network = Network(tmp_path, count=1)
+    await network.settle()
+    node = network.nodes['node-0']
+    tasks = Tasks()
+    tasks.value.update(status='review', assignee=assignee, submitted_by='human', reviewer='TechMaster@node-0')
+    runtime = NodeRuntime(node.config, node.journal, node, tasks=tasks, session_factory=Reviewer)
+    try:
+        request = {'leader_id': node.config.node_id, 'term': node.term, 'view': node.view,
+                   'task_id': 'task-1', 'agent_name': 'TechMaster', 'mode': 'review'}
+        await runtime.execute(request)
+        await runtime.active['task-1']['task']
+        assert node.journal.get('execution:task-1')['status'] == 'finished'
+    finally:
+        await runtime.close()
+        await network.close()
