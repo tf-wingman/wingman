@@ -4,7 +4,7 @@ Every node runs the same service, a local agent runtime, local conversation and
 execution journals, and its own configuration. HTTP replaces SSH launchers in
 the running system. SSH is only an installation and operations tool.
 
-The default Wingman TCP port is 57261. The separate wingman-task service uses
+The default Wingman TCP port is 57261. The separate wingman-tasks service uses
 57262. Both are in the IANA Dynamic/Private range (49152–65535), which has no
 assigned services. These choices avoid registered service defaults, but cannot
 guarantee an unused local port: check listeners before deployment. Both ports
@@ -37,7 +37,7 @@ The leader dispatches tasks over HTTP; each receiving node executes locally.
 
 ## Task boundary
 
-wingman-task owns projects, one JSON file per task, dependencies, assignment,
+wingman-tasks owns projects, one JSON file per task, dependencies, assignment,
 claims, status, progress, acceptance criteria, test cases and attributed history.
 Wingman contains an HTTP client and agent tools, not a second task database.
 All agent identities are `agent-name@host-name`, derived from local settings.

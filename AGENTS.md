@@ -3,7 +3,7 @@
 Each checkout runs an independent node. Use standard distributed systems terms:
 node, cluster, candidate, leader, follower, term, vote, membership, partition.
 The human interface is an unauthenticated web chat with Butler.
-Project and task state belongs to the separate wingman-task service.
+Project and task state belongs to the separate wingman-tasks service.
 
 Commit focused changes and push directly to main after appropriate checks.
 Keep all account names, host addresses, private paths, credentials, deployment
