@@ -131,8 +131,9 @@ class Cluster:
         async def probe(url):
             try:
                 value = await self.send(url, 'GET', '/cluster/hello')
-                if (value['network_id'] != config.network_id or value['node_id'] == config.node_id
-                        or NodeConfig.url(value['url']) != url):
+                expected = next(node for node in config._network.nodes if node.url == url)
+                if (value['network_id'] != config.network_id or value['node_id'] != expected.node_id
+                        or value['host_name'] != expected.host_name or NodeConfig.url(value['url']) != url):
                     return None
                 return value
             except (httpx.HTTPError, ValueError, KeyError, TypeError):

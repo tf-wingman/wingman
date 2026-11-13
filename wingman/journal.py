@@ -5,9 +5,9 @@ import sqlite3
 
 
 class Journal:
-    def __init__(self, root: Path):
-        root.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(root / 'node.sqlite', isolation_level=None, check_same_thread=False)
+    def __init__(self, database: Path):
+        database.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(database, isolation_level=None, check_same_thread=False)
         self.db.execute('pragma journal_mode=WAL')
         self.db.execute('pragma synchronous=FULL')
         self.db.executescript('''

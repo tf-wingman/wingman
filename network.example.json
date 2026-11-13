@@ -1,0 +1,11 @@
+{
+  "network_id": "development",
+  "task_url": "http://127.0.0.1:57262",
+  "nodes": [
+    {
+      "node_id": "node-a",
+      "host_name": "node-a",
+      "url": "http://127.0.0.1:57261"
+    }
+  ]
+}

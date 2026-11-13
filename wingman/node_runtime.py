@@ -110,7 +110,7 @@ class NodeRuntime:
             history = self.journal.events(event['conversation_id'])[-40:]
             prompt = 'Conversation history, including the latest human request:\n' + json.dumps(history)
             session = self.session_factory(self.config, self.journal, identity, 'Butler',
-                'Butler:' + event['conversation_id'], self.config.workspace / '.wingman/Butler', callback)
+                'Butler:' + event['conversation_id'], self.config.butler_workspace, callback)
             try:
                 text = await session.run(prompt)
                 error = False

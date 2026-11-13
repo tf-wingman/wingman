@@ -14,8 +14,9 @@ deployment.
 ## Membership and election
 
 Nodes announce their node ID, advertised URL, operating system, architecture,
-CPU count, memory, disk space and agent capacity. Network ID and peer URLs are
-local settings. An empty peer list gives a useful standalone node.
+CPU count, memory, disk space and agent capacity. Network ID, task endpoint, node identities and peer URLs come from the required
+shared network configuration file on every node. All local paths are explicitly
+configured; missing configuration prevents startup. An empty peer list gives a useful standalone node.
 
 Each mutually reachable group elects a leader. Nodes vote only for the same
 membership view, with a deterministic candidate order, and persist election
@@ -37,7 +38,7 @@ The leader dispatches tasks over HTTP; each receiving node executes locally.
 
 ## Task boundary
 
-wingman-tasks owns projects, one JSON file per task, dependencies, assignment,
+wingman-tasks owns projects, SQLite records and managed file storage, dependencies, assignment,
 claims, status, progress, acceptance criteria, test cases and attributed history.
 Wingman contains an HTTP client and agent tools, not a second task database.
 All agent identities are `agent-name@host-name`, derived from local settings.
@@ -60,10 +61,10 @@ uncertain external effects still require inspection.
 
 ## Verification required before completion
 
-Deploy the task service on the configured service host and independent nodes on
-all three configured hosts. Verify hardware announcements, common leader, chat
-through each node, remote task execution and actor attribution. Exercise a
-partition with a leader in both groups and verify convergence after rejoin.
+For this rework, deploy and verify only on the current host; do not modify or
+restart remote hosts. Verify Python-only startup, required configuration, shared
+network configuration, local agent execution and actor attribution. Partition and
+rejoin semantics are exercised by the simulated-network tests.
 Build and test a small mock web application through the actual task workflow.
 Keep measured live evidence outside tracked files; do not substitute this plan
 or unit tests for the deployment acceptance checks.

@@ -1,11 +1,16 @@
 {
   "node_id": "node-a",
-  "host_name": "node-a",
-  "network_id": "development",
   "bind": "127.0.0.1",
   "port": 57261,
-  "advertise_url": "http://127.0.0.1:57261",
-  "peers": [],
-  "task_url": "http://127.0.0.1:57262",
+  "network_file": "network.example.json",
+  "database": "storage/db/node.sqlite",
+  "lock_file": "storage/files/service.lock",
+  "files": "storage/files",
+  "tmp": "storage/tmp",
+  "logs": "storage/logs",
+  "workspace": "../projects",
+  "butler_workspace": "storage/files/butler",
+  "codex_home": "storage/files/codex",
+  "codex_bin": "codex",
   "capacity": 2
 }

@@ -8,74 +8,63 @@ nodes over HTTP. Workers execute on their own host.
 Project and task management belongs to the separate **Wingman Tasks** service.
 Wingman holds only conversation history, election metadata and local execution
 journals. Tasks, assignments, leases, progress and acceptance evidence are
-canonical JSON records in the task service. Agent identities are
+canonical SQLite records in the task service. Agent identities are
 `agent-name@host-name`, and every task mutation records its actor.
 
-## Run a standalone node
+## Deployment and startup
 
-Install Python 3.15.2 or newer through uv and install/sign in to Codex on this
-machine. No credentials need to be copied into Wingman.
+The user checks out this codebase at any chosen location. uv prepares its Python
+3.15.2+ environment; Python runs the server directly.
 
 ```sh
 uv sync
-mkdir -p .local
-cp node.example.json .local/node.json
-uv run python -m wingman
+cp node.example.json node.local.json
+cp network.example.json network.local.json
+# Edit node.local.json, including network_file, and network.local.json.
+source .venv/bin/activate
+python -m wingman --config node.local.json
 ```
 
-Open http://127.0.0.1:57261 to chat. There is no authentication. Start Wingman
-Tasks separately at http://127.0.0.1:57262 or configure its actual URL. Chat can
-operate while the task service is unavailable; project/task operations require
-that service.
+`WINGMAN_CONFIG` can explicitly select the node configuration instead of the CLI
+argument. No configuration, a missing network file, or an incomplete/invalid
+configuration prevents startup before runtime directories are created.
 
-Use `WINGMAN_CONFIG` to select another JSON configuration file. The default is
-`.local/node.json`. Files under `.local/` are ignored. `root` defaults to
-`~/workspace/wingman-data/node`, and `workspace` to `~/workspace/wingman-projects`.
-Use a distinct local data root for every process. Codex threads run only in the
-configured workspace; source and task-service data are separate.
-Machine-specific paths that agents must never probe belong in the local
-`excluded_paths` list, which is included in their runtime instructions without
-reading or resolving those paths.
+Paths resolve relative to the configuration file, independently of the shell's
+working directory. The node requires explicit `database`, `lock_file`, `files`,
+`tmp`, `logs`, `workspace`, `butler_workspace`, `codex_home`, `codex_bin`, and
+`network_file` settings. The example uses ignored checkout-local storage for
+server state; these are configurable choices, not runtime defaults.
 
-## Background services
+The configured project workspace contains only one directory per project.
+Project source, specifications, notes, dependencies, development environments,
+builds and runtime files belong inside that project's repository. Tasks sharing
+a project on a node share its working directory. There is no implicit repository
+clone or cross-host file synchronization. Butler's working directory must be
+outside the project workspace, normally in configured service-owned file storage.
 
-```sh
-uv run python scripts/service.py start
-uv run python scripts/service.py status
-uv run python scripts/service.py restart
-uv run python scripts/service.py stop
-```
+`codex_home` selects the host's Codex configuration/session storage explicitly;
+it must be provisioned for the selected runtime. Credentials are not copied by
+Wingman. The app-server inherits that configured home and temporary directory.
+Machine-specific forbidden locations belong in `excluded_paths`; these values
+are passed to agent instructions without reading or resolving the excluded paths.
 
-The manager installs a user LaunchAgent on macOS or enables a user systemd unit
-on Linux. Both restart the process after failure. On macOS the installed plist
-also starts the service at login. On Linux, unattended startup before login
-depends on the account's existing user-manager/linger configuration.
+## Federation
 
-To manage a sibling task-service checkout, add `--source ../tasks --module
-wingman_tasks`. That checkout needs its own `uv sync` first. Optional environment
-overrides such as `WINGMAN_TASKS_BIND` and `WINGMAN_TASKS_ROOT` belong in that
-checkout's ignored `.local/service.json` object. The service manager never
-embeds credentials in tracked files. Check the configured `/health` endpoint
-after a start or restart; registration alone does not prove readiness.
+Every node has a copy of the shared network JSON file. It defines `network_id`,
+the central `task_url`, and the complete `nodes` list, each containing a unique
+`node_id`, `host_name`, and `url`. Local configuration selects this node's ID,
+listen interface and port. That ID must exist in the network file and its listen
+port must match its advertised URL. A one-node list is an explicit standalone
+network. Authentication remains deferred.
 
-## Connect nodes
+Membership, identities and endpoints are loaded from the network file at startup.
+Change the file on participating nodes and restart them to apply network changes.
+The web interface displays network settings and can adjust local agent capacity.
+It cannot silently rewrite federation membership in one node's local settings.
 
-Give each node a unique `node_id`, set `host_name` to its actual hostname, and
-choose the same `network_id`. Set `bind` to its private network interface and
-`advertise_url` to an HTTP origin other nodes can reach. Configure every other
-node's advertised URL in `peers`, and set `task_url` to the central task service.
-Keep all real addresses, account names and paths in local configuration.
-
-The web page's Network settings section can change membership, the advertised
-URL, task URL and agent capacity. Bind address, port and identity changes require
-editing the local configuration and restarting. Nodes announce their OS,
-architecture, CPU count, memory, free disk and task capacity. `/health` shows
-membership, votes, leader, active agents and task-service connectivity.
-
-The default ports are **57261** (Wingman) and **57262** (Wingman Tasks), both in
-IANA's unassigned Dynamic/Private range. They avoid registered service defaults;
-check local listeners before deployment and override ports if necessary.
-https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml
+The example uses http://127.0.0.1:57261 for chat and
+http://127.0.0.1:57262 for Tasks. Both listen ports are explicitly configured.
+`/health` reports membership, leader, capacity and task-service connectivity.
 
 ## Partitions and recovery
 
@@ -104,7 +93,7 @@ the runtime uses a different role on the assignee's host.
 ## Checks
 
 ```sh
-uv run pytest -q
+python -m pytest -q
 ```
 
 Tests cover partition/rejoin elections, durable votes, leader chat routing,

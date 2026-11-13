@@ -6,6 +6,7 @@ import pytest
 from wingman.cluster import Certificate, Cluster, Election
 from wingman.journal import Journal
 from wingman.node_config import NodeConfig
+from support import config_for
 
 
 class Network:
@@ -15,9 +16,8 @@ class Network:
         self.now = 100
         for index in range(count):
             name = f'node-{index}'
-            config = NodeConfig(node_id=name, host_name=name, root=tmp_path / name,
-                                workspace=tmp_path / name / 'workspace', advertise_url=f'http://{name}',
-                                peers=[f'http://node-{n}' for n in range(count) if n != index])
+            config = config_for(tmp_path / name, node_id=name, port=80,
+                                nodes=[dict(node_id=f'node-{n}', host_name=f'node-{n}', url=f'http://node-{n}') for n in range(count)])
             async def handle(request, source=name):
                 destination = request.url.host
                 if (source, destination) not in self.links:
@@ -31,7 +31,7 @@ class Network:
                 else:
                     value = node.commit(Certificate(**json.loads(request.content)))
                 return httpx.Response(200, json=value)
-            self.nodes[name] = Cluster(config, Journal(config.root),
+            self.nodes[name] = Cluster(config, Journal(config.database),
                 client=httpx.AsyncClient(transport=httpx.MockTransport(handle)), clock=lambda: self.now)
         self.connect([list(self.nodes)])
 
@@ -85,14 +85,14 @@ async def test_standalone_and_expired_leader(tmp_path):
 
 @pytest.mark.asyncio
 async def test_votes_persist_and_invalid_certificates_are_rejected(tmp_path):
-    config = NodeConfig(node_id='node-a', host_name='node-a', root=tmp_path, workspace=tmp_path / 'workspace')
-    node = Cluster(config, Journal(tmp_path))
+    config = config_for(tmp_path)
+    node = Cluster(config, Journal(config.database))
     election = Election(network_id='default', members=['node-a'], candidate='node-a', term=5)
     try:
         assert node.vote(election)['granted']
         await node.close()
         node.journal.close()
-        node = Cluster(config, Journal(tmp_path))
+        node = Cluster(config, Journal(config.database))
         assert node.journal.get('election_term') == 5
         assert node.journal.get('election_vote')['candidate'] == 'node-a'
         assert not node.vote(election.model_copy(update={'term': 4}))['granted']
@@ -116,8 +116,8 @@ async def test_asymmetric_reachability_cannot_certify_a_common_leader(tmp_path):
         await network.close()
 
 
-def test_local_configuration_rejects_credential_urls_and_traversal_ids():
+def test_local_configuration_rejects_credential_urls_and_traversal_ids(tmp_path):
     from pydantic import ValidationError
     for changes in [{'node_id': '../x'}, {'task_url': 'http://user:pass@localhost'}, {'peers': ['file:///tmp/x']}]:
         with pytest.raises(ValidationError):
-            NodeConfig(**changes)
+            config_for(tmp_path, **changes)

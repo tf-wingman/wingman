@@ -16,13 +16,13 @@
       <div class="composer"><textarea id="message" rows="3" placeholder="What would you like to work on?" required></textarea><button id="send" type="submit">Send ↑</button></div>
       <p id="feedback" role="status">Messages go to the cluster’s elected leader.</p>
     </form>
-    <details id="settings"><summary>Network settings</summary>
+    <details id="settings"><summary>Node settings</summary>
       <form id="settings-form">
         <p id="node-identity"></p>
-        <label>Network name<input name="network_id" required></label>
-        <label>This node’s advertised URL<input name="advertise_url" type="url" required></label>
-        <label>Peer URLs, one per line<textarea name="peers" rows="3"></textarea></label>
-        <label>Task service URL<input name="task_url" type="url" required></label>
+        <label>Network name<input name="network_id" readonly></label>
+        <label>This node’s advertised URL<input name="advertise_url" type="url" readonly></label>
+        <label>Peer URLs, one per line<textarea name="peers" rows="3" readonly></textarea></label>
+        <label>Task service URL<input name="task_url" type="url" readonly></label>
         <label>Concurrent task capacity<input name="capacity" type="number" min="1" max="64" required></label>
         <button type="submit">Save settings</button><p id="settings-feedback" role="status"></p>
       </form>

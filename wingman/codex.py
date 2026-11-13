@@ -23,7 +23,7 @@ class Codex:
         # Runtime-only overrides keep this organization independent of desktop MCP sessions.
         # Never rewrite the user's Codex configuration or copy credentials.
         args = [self.config.codex_bin, 'app-server', '--listen', 'stdio://']
-        path = Path.home() / '.codex/config.toml'
+        path = self.config.codex_home / 'config.toml'
         if path.exists():
             conf = tomllib.loads(path.read_text())
             for name in conf.get('mcp_servers', {}):
@@ -31,8 +31,8 @@ class Codex:
             for name in conf.get('plugins', {}):
                 args += ['-c', f'plugins.{name}.enabled=false']
         args += ['-c', 'web_search="live"']
-        env = dict(os.environ)
-        cwd = self.config.root
+        env = {**os.environ, 'CODEX_HOME': str(self.config.codex_home), 'TMPDIR': str(self.config.tmp)}
+        cwd = self.config.files
         self.proc = await asyncio.create_subprocess_exec(*args, cwd=cwd, env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             limit=32 * 1024 * 1024, start_new_session=True)

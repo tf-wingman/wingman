@@ -2,9 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import fcntl
-import os
 from pathlib import Path
-import tempfile
 import time
 from typing import Literal
 
@@ -82,11 +80,7 @@ class Dispatch(Model):
 
 
 class Settings(Model):
-    network_id: str
-    advertise_url: str
-    peers: list[str]
-    task_url: str
-    capacity: int
+    capacity: int = Field(ge=1, le=64)
 
 
 def create_app(config=None, session_factory=AgentSession):
@@ -123,14 +117,15 @@ def create_app(config=None, session_factory=AgentSession):
 
     @asynccontextmanager
     async def lifespan(app):
-        config.root.mkdir(parents=True, exist_ok=True)
-        lock = (config.root / 'service.lock').open('a')
+        for directory in [config.database.parent, config.lock_file.parent, config.files, config.tmp, config.logs, config.codex_home]:
+            directory.mkdir(parents=True, exist_ok=True)
+        lock = config.lock_file.open('a')
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             lock.close()
             raise RuntimeError('Another node service owns this data directory') from None
-        journal = Journal(config.root)
+        journal = Journal(config.database)
         cluster = Cluster(config, journal)
         runtime = NodeRuntime(config, journal, cluster, session_factory=session_factory)
         app.state.journal, app.state.cluster, app.state.runtime = journal, cluster, runtime
@@ -238,34 +233,17 @@ def create_app(config=None, session_factory=AgentSession):
 
     @app.get('/api/settings')
     async def settings():
-        return config.model_dump(mode='json', include={'node_id', 'host_name', 'network_id', 'advertise_url', 'peers', 'task_url', 'capacity'})
+        return dict(node_id=config.node_id, host_name=config.host_name, network_id=config.network_id,
+                    advertise_url=config.advertise_url, peers=config.peers, task_url=config.task_url,
+                    capacity=config.capacity)
 
     @app.put('/api/settings')
     async def update_settings(value: Settings):
-        nonlocal config
         if app.state.runtime.active:
-            raise HTTPException(409, 'Wait for local active tasks to finish before changing network settings')
-        proposed = NodeConfig(**{**config.model_dump(), **value.model_dump()})
-        path = NodeConfig.file()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as stream:
-                temporary = Path(stream.name)
-                stream.write(proposed.model_dump_json(indent=2) + '\n')
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, path)
-        finally:
-            if temporary:
-                temporary.unlink(missing_ok=True)
-        config = proposed
-        cluster, runtime = app.state.cluster, app.state.runtime
-        cluster.config = runtime.config = proposed
-        runtime.tasks.url = proposed.task_url
-        cluster.certificate, cluster.leader_until = None, 0
-        cluster.direct, cluster.members = {}, (config.node_id,)
-        cluster.reciprocal = not config.peers
+            raise HTTPException(409, 'Wait for local active tasks before changing capacity')
+        proposed = config.model_copy(update={'capacity': value.capacity})
+        proposed.save()
+        config.capacity = value.capacity
         return await settings()
 
     @app.get('/')

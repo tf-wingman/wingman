@@ -1,66 +1,166 @@
-"""Instance settings; all machine-specific values stay in local configuration."""
+"""Required node configuration and a shared federation membership file."""
 import json
 import os
 from pathlib import Path
-import socket
+import tempfile
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
 
-SOURCE = Path(__file__).resolve().parents[1]
+ID = r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,252}$'
+
+
+def origin(value):
+    parts = urlsplit(value)
+    if (parts.scheme not in {'http', 'https'} or not parts.hostname
+            or parts.username or parts.password or parts.query or parts.fragment
+            or parts.path not in {'', '/'}):
+        raise ValueError('Use an HTTP origin without credentials or a path')
+    _ = parts.port
+    return value.rstrip('/')
+
+
+class NetworkNode(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    node_id: str = Field(pattern=ID)
+    host_name: str = Field(pattern=ID)
+    url: str
+    _url = field_validator('url')(origin)
+
+
+class NetworkConfig(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    network_id: str = Field(min_length=1, max_length=100)
+    task_url: str
+    nodes: list[NetworkNode] = Field(min_length=1, max_length=101)
+    _task_url = field_validator('task_url')(origin)
+
+    @model_validator(mode='after')
+    def unique_nodes(self):
+        for field in ['node_id', 'host_name', 'url']:
+            values = [getattr(node, field) for node in self.nodes]
+            if len(values) != len(set(values)):
+                raise ValueError(f'Duplicate network {field}')
+        return self
 
 
 class NodeConfig(BaseModel):
-    model_config = ConfigDict(extra='forbid', validate_assignment=True)
-    node_id: str = Field(default_factory=socket.gethostname, pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,252}$')
-    host_name: str = Field(default_factory=socket.gethostname, pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,252}$')
-    network_id: str = Field(default='default', min_length=1, max_length=100)
-    bind: str = '127.0.0.1'
-    port: int = Field(default=57261, ge=1, le=65535)
-    advertise_url: str = 'http://127.0.0.1:57261'
-    peers: list[str] = Field(default_factory=list, max_length=100)
-    task_url: str = 'http://127.0.0.1:57262'
-    root: Path = Field(default_factory=lambda: Path.home() / 'workspace/wingman-data/node')
-    workspace: Path = Field(default_factory=lambda: Path.home() / 'workspace/wingman-projects')
+    model_config = ConfigDict(extra='forbid', validate_assignment=True, allow_inf_nan=False)
+    node_id: str = Field(pattern=ID)
+    bind: str = Field(min_length=1)
+    port: int = Field(ge=1, le=65535)
+    network_file: Path
+    database: Path
+    lock_file: Path
+    files: Path
+    tmp: Path
+    logs: Path
+    workspace: Path
+    butler_workspace: Path
+    codex_home: Path
+    codex_bin: str = Field(min_length=1)
     excluded_paths: list[str] = Field(default_factory=list)
-    codex_bin: str = 'codex'
     model: str | None = None
     capacity: int = Field(default=2, ge=1, le=64)
     heartbeat_seconds: float = Field(default=2, ge=.1, le=60)
     request_timeout: float = Field(default=2, ge=.1, le=30)
     leader_lease_seconds: float = Field(default=8, ge=1, le=300)
     agents: bool = True
+    _network: NetworkConfig = PrivateAttr()
+    _config_path: Path | None = PrivateAttr(default=None)
 
-    @field_validator('root', 'workspace')
+    @field_validator('network_file', 'database', 'lock_file', 'files', 'tmp', 'logs',
+                     'workspace', 'butler_workspace', 'codex_home', mode='before')
     @classmethod
-    def absolute_path(cls, value):
-        return value.expanduser().resolve()
+    def path(cls, value, info: ValidationInfo):
+        if not str(value).strip():
+            raise ValueError('Path must not be empty')
+        path = Path(value).expanduser()
+        if not path.is_absolute():
+            base = (info.context or {}).get('base_dir')
+            if base is None:
+                raise ValueError('Relative paths require a configuration file')
+            path = base / path
+        return path.resolve()
 
-    @field_validator('advertise_url', 'task_url')
-    @classmethod
-    def url(cls, value):
-        parts = urlsplit(value)
-        if (parts.scheme not in {'http', 'https'} or not parts.hostname
-                or parts.username or parts.password or parts.query or parts.fragment
-                or parts.path not in {'', '/'}):
-            raise ValueError('Use an HTTP origin without credentials or a path')
-        _ = parts.port
-        return value.rstrip('/')
+    @model_validator(mode='after')
+    def validate_layout_and_network(self):
+        for field in ['database', 'lock_file', 'files', 'tmp', 'logs', 'butler_workspace', 'codex_home', 'network_file']:
+            path = getattr(self, field)
+            if path == self.workspace or self.workspace in path.parents or path in self.workspace.parents:
+                raise ValueError(f'{field} must be separate from the project workspace')
+        if self.database == self.lock_file:
+            raise ValueError('Database and lock file must differ')
+        for field in ['files', 'tmp', 'logs']:
+            path = getattr(self, field)
+            if path == self.database or path in self.database.parents:
+                raise ValueError('Database must be outside managed files, temporary storage and logs')
+        try:
+            self._network = NetworkConfig.model_validate_json(self.network_file.read_text())
+        except (OSError, ValueError) as exc:
+            raise ValueError(f'Cannot load network configuration: {exc}') from exc
+        if self.node_id not in {node.node_id for node in self._network.nodes}:
+            raise ValueError('Node is absent from the network configuration')
+        parts = urlsplit(self.advertise_url)
+        advertised_port = parts.port or (443 if parts.scheme == 'https' else 80)
+        if advertised_port != self.port:
+            raise ValueError('Listen port must match this node\'s configured network URL')
+        return self
 
-    @field_validator('peers')
-    @classmethod
-    def peer_urls(cls, values):
-        return sorted(set(cls.url(value) for value in values))
+    @property
+    def network_id(self):
+        return self._network.network_id
+
+    @property
+    def local_node(self):
+        return next(node for node in self._network.nodes if node.node_id == self.node_id)
+
+    @property
+    def host_name(self):
+        return self.local_node.host_name
+
+    @property
+    def advertise_url(self):
+        return self.local_node.url
+
+    @property
+    def peers(self):
+        return [node.url for node in self._network.nodes if node.node_id != self.node_id]
+
+    @property
+    def task_url(self):
+        return self._network.task_url
+
+    url = staticmethod(origin)
 
     @classmethod
-    def file(cls):
-        return Path(os.environ.get('WINGMAN_CONFIG', str(SOURCE / '.local/node.json'))).expanduser()
+    def load(cls, filename=None):
+        filename = filename or os.environ.get('WINGMAN_CONFIG')
+        if not filename:
+            raise ValueError('Configuration required: --config FILE or WINGMAN_CONFIG')
+        path = Path(filename).expanduser().resolve()
+        try:
+            values = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            raise ValueError(f'Cannot read node configuration: {path}: {exc}') from exc
+        config = cls.model_validate(values, context={'base_dir': path.parent})
+        config._config_path = path
+        return config
 
-    @classmethod
-    def load(cls):
-        path = cls.file()
-        values = json.loads(path.read_text()) if path.exists() else {}
-        return cls(**values)
+    def save(self):
+        if self._config_path is None:
+            raise ValueError('Configuration was not loaded from a file')
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', dir=self._config_path.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(self.model_dump_json(indent=2) + '\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self._config_path)
+        finally:
+            if temporary:
+                temporary.unlink(missing_ok=True)
 
     def identity(self, agent):
         return f'{agent}@{self.host_name}'

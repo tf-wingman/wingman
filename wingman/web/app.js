@@ -97,12 +97,10 @@ async function settings() {
 
 $('settings-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const fields = new FormData(event.currentTarget);
-  const value = Object.fromEntries(fields);
-  value.peers = value.peers.split(/\s+/).filter(Boolean); value.capacity = Number(value.capacity);
+  const value = {capacity: Number(event.currentTarget.elements.capacity.value)};
   try {
     await api('/api/settings', {method: 'PUT', body: JSON.stringify(value)});
-    $('settings-feedback').textContent = 'Saved. The node is joining this network.'; await health();
+    $('settings-feedback').textContent = 'Capacity saved.'; await health();
   } catch (error) { $('settings-feedback').textContent = error.message; }
 });
 

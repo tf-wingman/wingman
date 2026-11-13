@@ -6,6 +6,7 @@ import pytest
 from wingman.agent_session import AgentSession
 from wingman.journal import Journal
 from wingman.node_config import NodeConfig
+from support import config_for
 from wingman.task_client import TaskClient
 
 
@@ -28,8 +29,8 @@ class Transport:
 
 @pytest.mark.asyncio
 async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_path):
-    config = NodeConfig(root=tmp_path, workspace=tmp_path / 'work', host_name='node-a')
-    journal = Journal(config.root)
+    config = config_for(tmp_path, workspace=tmp_path / 'work')
+    journal = Journal(config.database)
     async def callback(name, arguments):
         return {'actor': 'Butler@node-a'}
     try:
