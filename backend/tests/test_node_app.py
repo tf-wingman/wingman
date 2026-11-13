@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from wingman.node_app import create_app
-from wingman.node_config import NodeConfig
+from wingman.api.app import create_app
+from wingman.config import NodeConfig
 from support import config_for
 
 

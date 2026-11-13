@@ -7,7 +7,7 @@ import httpx
 from jsonschema import Draft202012Validator
 import pytest
 
-from wingman.task_client import API_HEADER, TaskClient, TaskServiceError
+from wingman.clients.tasks import API_HEADER, TaskClient, TaskServiceError
 
 CONTRACT = json.loads((Path(__file__).parents[2] / 'contracts/tasks-api-v1.openapi.json').read_text())
 

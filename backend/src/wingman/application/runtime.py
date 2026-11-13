@@ -8,8 +8,8 @@ import uuid
 
 import httpx
 
-from .agent_session import AgentSession
-from .task_client import TaskClient, TaskServiceError, key
+from wingman.agents.session import AgentSession
+from wingman.clients.tasks import TaskClient, TaskServiceError, key
 
 
 class Unavailable(RuntimeError):

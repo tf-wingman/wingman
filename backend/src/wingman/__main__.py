@@ -3,8 +3,8 @@ import argparse
 
 import uvicorn
 
-from .node_app import create_app
-from .node_config import NodeConfig
+from wingman.api.app import create_app
+from wingman.config import NodeConfig
 
 
 def main():

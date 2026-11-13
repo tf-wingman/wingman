@@ -5,8 +5,8 @@ import time
 import httpx
 import pytest
 
-from wingman.node_runtime import NodeRuntime, Unavailable
-from wingman.task_client import TaskServiceError
+from wingman.application.runtime import NodeRuntime, Unavailable
+from wingman.clients.tasks import TaskServiceError
 from test_cluster import Network
 
 

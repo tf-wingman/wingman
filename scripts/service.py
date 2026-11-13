@@ -92,7 +92,7 @@ def main():
         args.config = args.config.expanduser().resolve()
         args.unit_dir = args.unit_dir.expanduser().resolve()
         try:
-            from wingman.node_config import NodeConfig
+            from wingman.config import NodeConfig
             config = NodeConfig.load(args.config)
         except (ImportError, ValueError) as exc:
             parser.error(str(exc))

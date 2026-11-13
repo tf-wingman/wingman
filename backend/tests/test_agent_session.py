@@ -3,11 +3,11 @@ import json
 import httpx
 import pytest
 
-from wingman.agent_session import AgentSession
-from wingman.journal import Journal
-from wingman.node_config import NodeConfig
+from wingman.agents.session import AgentSession
+from wingman.persistence.journal import Journal
+from wingman.config import NodeConfig
 from support import config_for
-from wingman.task_client import TaskClient
+from wingman.clients.tasks import TaskClient
 
 
 class Transport:

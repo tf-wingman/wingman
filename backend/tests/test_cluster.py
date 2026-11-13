@@ -4,8 +4,8 @@ import httpx
 import pytest
 
 from wingman.cluster import Certificate, Cluster, Election
-from wingman.journal import Journal
-from wingman.node_config import NodeConfig
+from wingman.persistence.journal import Journal
+from wingman.config import NodeConfig
 from support import config_for
 
 

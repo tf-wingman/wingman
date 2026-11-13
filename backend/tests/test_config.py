@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from support import config_for
-from wingman.node_app import create_app
-from wingman.node_config import NodeConfig
+from wingman.api.app import create_app
+from wingman.config import NodeConfig
 
 
 def test_configuration_is_mandatory_before_any_storage_creation(tmp_path, monkeypatch):

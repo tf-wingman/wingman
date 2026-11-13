@@ -3,7 +3,7 @@ import shutil
 
 import json
 
-from wingman.node_config import NodeConfig
+from wingman.config import NodeConfig
 
 
 def config_for(root, node_id='node-a', host_name=None, nodes=None, **changes):

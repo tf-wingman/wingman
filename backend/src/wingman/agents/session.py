@@ -3,7 +3,7 @@ import asyncio
 import json
 import time
 
-from .codex import Codex
+from wingman.agents.codex import Codex
 
 
 def tool(name, description, properties, required=()):

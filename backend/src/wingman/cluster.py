@@ -15,8 +15,8 @@ import time
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from .journal import Journal
-from .node_config import NodeConfig
+from wingman.persistence.journal import Journal
+from wingman.config import NodeConfig
 
 
 def hardware(workspace):
