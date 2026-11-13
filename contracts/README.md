@@ -1,7 +1,7 @@
 # Wingman Tasks consumer contract
 
 `tasks-api-v1.openapi.json` pins the API v1 schema published by Wingman Tasks at
-commit `812f9ce`. Upstream: https://github.com/adjutant/wingman-tasks
+the repair/research role extension. Upstream: https://github.com/adjutant/wingman-tasks
 The schema is copied into this project deliberately; tests and deployment never
 read a sibling checkout or import the Tasks Python package.
 

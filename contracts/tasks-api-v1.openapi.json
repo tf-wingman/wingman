@@ -565,7 +565,10 @@
             "enum": [
               "ProductMaster",
               "TechMaster",
-              "Worker"
+              "Worker",
+              "CorporateFixer",
+              "Seeker",
+              "Hunter"
             ],
             "title": "Role",
             "type": "string"
@@ -766,7 +769,10 @@
                 "enum": [
                   "ProductMaster",
                   "TechMaster",
-                  "Worker"
+                  "Worker",
+                  "CorporateFixer",
+                  "Seeker",
+                  "Hunter"
                 ],
                 "type": "string"
               },
@@ -1549,7 +1555,10 @@
             "enum": [
               "ProductMaster",
               "TechMaster",
-              "Worker"
+              "Worker",
+              "CorporateFixer",
+              "Seeker",
+              "Hunter"
             ],
             "title": "Role",
             "type": "string"
