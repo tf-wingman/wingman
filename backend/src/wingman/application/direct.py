@@ -15,7 +15,6 @@ MINION_TOOLS = [tool('wm_minions',
     {'operation': {'type': 'string', 'enum': ['search', 'get', 'create', 'append']},
      'query': {'type': 'string'}, 'minion_id': {'type': 'string'}, 'title': {'type': 'string'},
      'text': {'type': 'string', 'description': 'Required for create and append; include the full task and constraints.'},
-     'request_id': {'type': 'string'},
      'backend': {'type': 'string', 'enum': ['opencode', 'codex']},
      'directory': {'type': 'string', 'description': 'Optional project directory relative to configured project root.'}}, ['operation'])]
 
@@ -118,10 +117,10 @@ class DirectRuntime:
             if not args.get('text', '').strip():
                 raise ValueError('Minion creation requires the complete initial task in text; no thread was created')
             value = self.create(args['title'], args.get('backend'), args.get('directory'))
-            return {**value, 'result': await self.chat(args['text'], args.get('request_id') or uuid.uuid4().hex,
+            return {**value, 'result': await self.chat(args['text'], uuid.uuid4().hex,
                 value['id'], minion=True)}
         if operation == 'append':
-            return await self.chat(args['text'], args.get('request_id') or uuid.uuid4().hex,
+            return await self.chat(args['text'], uuid.uuid4().hex,
                                    args['minion_id'], minion=True, backend=args.get('backend'))
         raise ValueError('Unknown Minion operation')
 

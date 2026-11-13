@@ -17,7 +17,8 @@ the configured Master. Without a configured Master, Butler follows leadership.
 
 Ego is available on every enabled node regardless of leadership or Tasks
 availability. It talks directly to the human, bypassing Tasks and the planning/
-worker infrastructure. Ego creates independent Minion coding threads. Honor an
+worker infrastructure. Ego creates independent Minion coding threads. Ego creation requires and runs the complete initial task;
+the harness assigns child request IDs independently of the parent input. Honor an
 explicit new-thread request. For ambiguous continuation, search only owned
 Minions and ask the human if the matching thread or intent remains unclear.
 Never inspect/resume Butler, planning, worker, repair, research, desktop or other

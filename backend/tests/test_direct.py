@@ -92,3 +92,22 @@ async def test_ego_create_cannot_publish_an_unstarted_minion_without_its_task(tm
     finally:
         await runtime.close()
         journal.close()
+
+
+@pytest.mark.asyncio
+async def test_minion_tool_binds_request_ids_instead_of_reusing_parent_input(tmp_path):
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    runtime = DirectRuntime(config, journal, session_factory=Session)
+    try:
+        await runtime.chat('Parent request', 'parent-input', 'ego-conversation')
+        created = await runtime.tool('wm_minions', {'operation': 'create', 'title': 'Child',
+            'text': 'remember this', 'request_id': 'parent-input'})
+        assert created['result']['reply']['text'] == 'Minion: database context=True'
+        await runtime.tool('wm_minions', {'operation': 'append', 'minion_id': created['id'],
+            'text': 'Continue', 'request_id': 'parent-input'})
+        assert len(runtime.events('minion-' + created['id'])) == 4
+        assert len(runtime.events('ego-ego-conversation')) == 2
+    finally:
+        await runtime.close()
+        journal.close()
