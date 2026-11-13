@@ -100,3 +100,22 @@ Tests cover partition/rejoin elections, durable votes, leader chat routing,
 duplicate request suppression, local execution, identity binding, lease-loss
 cancellation, settings and conversation-event synchronization. These tests do not
 substitute for deployment validation on real hosts.
+
+## Local service supervisor
+
+Prepare the environment first, then invoke the manager with Python. Supply the
+instance configuration and the operating system's user-service definition directory:
+
+```sh
+python scripts/service.py start --config <node-config> --unit-dir <user-service-directory>
+python scripts/service.py status
+python scripts/service.py restart --config <node-config> --unit-dir <user-service-directory>
+python scripts/service.py stop
+```
+
+The interpreter defaults to the Python running the manager, or use `--python`.
+For Tasks use its interpreter and `--source <tasks-checkout> --module wingman_tasks`
+with its server config. Service definitions invoke Python directly with `--config`;
+logs use the configured `logs` directory. launchd/systemd definition locations are
+explicit arguments, with no presumed account or checkout paths. The manager only
+operates on the local host. Check `/health` after startup; registration is not readiness.
