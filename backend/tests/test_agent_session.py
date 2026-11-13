@@ -50,12 +50,14 @@ async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_pat
 async def test_task_client_retries_only_version_conflicts():
     patches = []
     async def handle(request):
+        if request.url.path == '/health':
+            return httpx.Response(200, headers={'Wingman-Tasks-API': '1'}, json={'service': 'wingman-tasks', 'api_version': 1})
         if request.method == 'GET':
-            return httpx.Response(200, json={'version': len(patches) + 1})
+            return httpx.Response(200, headers={'Wingman-Tasks-API': '1'}, json={'version': len(patches) + 1})
         patches.append(json.loads(request.content))
         if len(patches) == 1:
-            return httpx.Response(409, json={'detail': 'Stale version; current version is 2'})
-        return httpx.Response(200, json={'status': 'in_progress'})
+            return httpx.Response(409, headers={'Wingman-Tasks-API': '1'}, json={'detail': 'Stale version; current version is 2'})
+        return httpx.Response(200, headers={'Wingman-Tasks-API': '1'}, json={'status': 'in_progress'})
     client = TaskClient('http://service', httpx.AsyncClient(transport=httpx.MockTransport(handle)))
     try:
         await client.update('task-1', 'Worker@node-a', {'progress': 'Tested'}, 'lease-token')
