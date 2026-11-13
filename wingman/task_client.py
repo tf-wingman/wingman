@@ -50,5 +50,18 @@ class TaskClient:
                     if exc.status != 409 or not str(exc).startswith('Stale version') or attempt == 3:
                         raise
 
+    async def upload(self, path, actor, document_id=None):
+        async def chunks():
+            with path.open('rb') as stream:
+                while chunk := stream.read(65536):
+                    yield chunk
+        params = dict(actor=actor, filename=path.name)
+        if document_id:
+            params['document_id'] = document_id
+        response = await self.client.post(self.url + '/api/files', params=params, content=chunks())
+        if response.is_error:
+            raise TaskServiceError(response.status_code, str(response.json().get('detail', response.reason_phrase)))
+        return response.json()
+
     async def close(self):
         await self.client.aclose()

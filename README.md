@@ -119,3 +119,11 @@ with its server config. Service definitions invoke Python directly with `--confi
 logs use the configured `logs` directory. launchd/systemd definition locations are
 explicit arguments, with no presumed account or checkout paths. The manager only
 operates on the local host. Check `/health` after startup; registration is not readiness.
+
+## Shared records and attachments
+
+Agents use `wm_documents` for non-project notes and `wm_files` for shared managed
+attachments in Tasks. Project specifications and artifacts stay in the project
+repository. Tool callbacks bind the actor and document version; file uploads
+accept only relative files within the agent's own working directory and reject
+traversal, excluded paths and symlinks. No raw database access is given to agents.

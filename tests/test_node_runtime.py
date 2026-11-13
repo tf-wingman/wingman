@@ -180,3 +180,30 @@ async def test_review_accepts_human_or_unassigned_task_without_host_identity(tmp
     finally:
         await runtime.close()
         await network.close()
+
+
+@pytest.mark.asyncio
+async def test_shared_documents_bind_actor_and_versions_and_reject_project_file_substitutes(tmp_path):
+    from unittest.mock import AsyncMock
+    network = Network(tmp_path, count=1)
+    await network.settle()
+    node = network.nodes['node-0']
+    tasks = Tasks()
+    tasks.request = AsyncMock(return_value={'id': 'shared', 'version': 4, 'project_id': None})
+    runtime = NodeRuntime(node.config, node.journal, node, tasks=tasks)
+    try:
+        await runtime.tool('Butler@node-0', 'wm_documents', {'operation': 'update', 'document_id': 'shared', 'data': {'body': 'New note'}})
+        assert tasks.request.call_args.args == ('PATCH', '/api/documents/shared',
+            {'body': 'New note', 'actor': 'Butler@node-0', 'expected_version': 4})
+        with pytest.raises(ValueError, match='project repository'):
+            await runtime.tool('Worker@node-0', 'wm_documents', {'operation': 'create', 'data': {'project_id': 'demo'}})
+        tasks.upload = AsyncMock(return_value={'id': 'file-1'})
+        node.config.butler_workspace.mkdir(parents=True)
+        (node.config.butler_workspace / 'shared.txt').write_text('Shared')
+        assert await runtime.tool('Butler@node-0', 'wm_files', {'operation': 'upload', 'path': 'shared.txt'}) == {'id': 'file-1'}
+        for path in ['../outside', str(tmp_path / 'outside')]:
+            with pytest.raises(ValueError, match='relative'):
+                await runtime.tool('Butler@node-0', 'wm_files', {'operation': 'upload', 'path': path})
+    finally:
+        await runtime.close()
+        await network.close()

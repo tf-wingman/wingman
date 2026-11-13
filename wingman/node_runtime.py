@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import suppress
 import json
+from pathlib import Path
 import time
 import uuid
 
@@ -74,6 +75,47 @@ class NodeRuntime:
                 value = await self.tasks.task(identifier)
                 return await self.tasks.request('POST', '/api/tasks/' + key(identifier) + '/recover',
                     {**data, 'actor': identity, 'expected_version': value['version']})
+        if name == 'wm_documents':
+            identifier = arguments.get('document_id')
+            if operation == 'list':
+                return await self.tasks.request('GET', '/api/documents')
+            if operation == 'get':
+                return await self.tasks.request('GET', '/api/documents/' + key(identifier))
+            if data.get('project_id'):
+                raise ValueError('Project specifications and notes belong in the project repository')
+            if operation == 'create':
+                return await self.tasks.request('POST', '/api/documents', {**data, 'actor': identity})
+            if operation == 'update':
+                value = await self.tasks.request('GET', '/api/documents/' + key(identifier))
+                if value.get('project_id'):
+                    raise ValueError('Project specifications and notes belong in the project repository')
+                return await self.tasks.request('PATCH', '/api/documents/' + key(identifier),
+                    {**data, 'actor': identity, 'expected_version': value['version']})
+        if name == 'wm_files':
+            if operation == 'list':
+                params = {'document_id': arguments['document_id']} if arguments.get('document_id') else None
+                return await self.tasks.request('GET', '/api/files', params=params)
+            if operation == 'get':
+                identifier = arguments['file_id']
+                value = await self.tasks.request('GET', '/api/files/' + key(identifier))
+                return {**value, 'download_url': self.config.task_url + '/api/files/' + key(identifier) + '/content'}
+            if operation == 'upload':
+                base = self.config.butler_workspace
+                if owned_task:
+                    task = await self.tasks.task(owned_task)
+                    base = self.config.workspace / task['project_id']
+                relative = Path(arguments['path'])
+                if relative.is_absolute() or '..' in relative.parts:
+                    raise ValueError('Upload path must be relative to the agent workspace')
+                path = base / relative
+                excluded = [Path(p).expanduser() for p in self.config.excluded_paths]
+                if any(path == p or p in path.parents for p in excluded):
+                    raise ValueError('Upload path is excluded')
+                if any(p.is_symlink() for p in [path, *path.parents] if p == base or base in p.parents):
+                    raise ValueError('Upload paths must not traverse symlinks')
+                if not path.is_file():
+                    raise ValueError('Upload source must be a file in the agent workspace')
+                return await self.tasks.upload(path, identity, arguments.get('document_id'))
         if name == 'wm_dispatch':
             return await self.dispatch(arguments['task_id'], arguments['node_id'], arguments['agent_name'], identity)
         raise ValueError('Unknown tool or operation')

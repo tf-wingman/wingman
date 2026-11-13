@@ -20,6 +20,12 @@ TOOLS = [
     tool('wm_tasks', 'Manage canonical tasks. Call schema before create. Actor is bound automatically. Update data may contain status, progress, done_criteria, test_cases, assignee. List filters: project_id, status, role, assignee. Get a fresh task before editing evidence.',
          {'operation': {'type': 'string', 'enum': ['schema', 'list', 'get', 'create', 'update', 'recover']},
           'task_id': {'type': 'string'}, 'data': {'type': 'object'}}, ['operation']),
+    tool('wm_documents', 'Store shared, non-project notes in Tasks. Project specifications and notes belong in their project repository. Create data needs id, title and body; update data needs changed fields. Actor and versions are bound automatically.',
+         {'operation': {'type': 'string', 'enum': ['list', 'get', 'create', 'update']},
+          'document_id': {'type': 'string'}, 'data': {'type': 'object'}}, ['operation']),
+    tool('wm_files', 'List/get shared managed attachments, or upload a file relative to your current working directory. Project artifacts stay in the project repository. Actor is bound automatically.',
+         {'operation': {'type': 'string', 'enum': ['list', 'get', 'upload']},
+          'file_id': {'type': 'string'}, 'path': {'type': 'string'}, 'document_id': {'type': 'string'}}, ['operation']),
     tool('wm_dispatch', 'Ask the leader to execute a task on a reachable node. Choose agent_name ProductMaster, TechMaster or Worker. No SSH or direct coding-agent subprocesses.',
          {'task_id': {'type': 'string'}, 'node_id': {'type': 'string'},
           'agent_name': {'type': 'string', 'enum': ['ProductMaster', 'TechMaster', 'Worker']}},
@@ -30,7 +36,7 @@ TOOLS = [
 def charter(identity, role, cwd, task_url, excluded_paths=()):
     common = f'''You are {identity}, the {role} Wingman agent. Your local workspace is {cwd}.
 Canonical project/task state belongs to the task service at {task_url}; use wm_* tools.
-Never directly edit task JSON, Wingman source, authentication files or credentials.
+Never directly edit the Tasks database, Wingman source, authentication files or credentials.
 Keep real host addresses, account names, private paths and deployment details in
 ignored local configuration. Committed product files must use generic examples;
 actual delivery URLs and machine details belong in canonical task evidence or
@@ -45,7 +51,12 @@ start_new_session alone does not escape Wingman's systemd control group. On macO
 use a project-owned LaunchAgent. Never weaken Wingman's own supervisor cleanup.
 Local excluded paths (never probe, read, write, traverse or follow links into them):
 {json.dumps(list(excluded_paths))}
-Use the user's uv, nvm and rustup toolchains and each project's version requirements.
+Use uv only to prepare Python environments; run Python programs with their Python interpreter.
+Use the user's nvm and rustup toolchains and each project's version requirements.
+Keep project-specific technical specifications, notes, builds, development files and
+runtime data inside that project's repository directory. Store shared/non-project
+notes with wm_documents and shared attachments with wm_files, not local scratch files.
+Never create non-project directories or files at the project workspace root.
 Do not spawn nested coding agents or hidden workers. Dispatch through wm_dispatch.
 Use stable project/task IDs, actual dependencies and explicit done_criteria/test_cases.
 A completed turn is not completed work. Report reproducible test evidence for each criterion.
