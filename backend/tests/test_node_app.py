@@ -17,7 +17,8 @@ def test_public_chat_settings_and_cluster_surface(tmp_path, monkeypatch):
     monkeypatch.setenv('WINGMAN_CONFIG', str(tmp_path / 'node.local.json'))
     with TestClient(create_app(config, session_factory=Session)) as client:
         assert client.get('/').status_code == 200
-        assert 'Message Butler' in client.get('/').text
+        assert 'Message Ego' in client.get('/').text
+        assert 'Butler · Master' in client.get('/').text
         assert client.get('/static/app.js').status_code == 200
         state = client.get('/health').json()
         assert state['service'] == 'wingman'

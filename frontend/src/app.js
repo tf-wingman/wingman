@@ -1,6 +1,8 @@
 const $ = id => document.getElementById(id);
 const uuid = () => crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('');
 let conversation = new URL(location.href).searchParams.get('conversation') || localStorage.getItem('wingman-conversation') || uuid();
+let agent = new URL(location.href).searchParams.get('agent') || 'ego';
+let minion = new URL(location.href).searchParams.get('minion');
 let pending = null;
 let busy = false;
 let events = [];
@@ -9,9 +11,17 @@ function remember() {
   localStorage.setItem('wingman-conversation', conversation);
   const url = new URL(location.href);
   url.searchParams.set('conversation', conversation);
+  url.searchParams.set('agent', agent);
+  if (minion) url.searchParams.set('minion', minion); else url.searchParams.delete('minion');
   history.replaceState(null, '', url);
 }
 remember();
+$('agent').value = agent;
+
+function chatPath() {
+  return minion ? `/api/minions/${encodeURIComponent(minion)}/chat` : agent === 'ego' ? '/api/ego/chat' : '/api/chat';
+}
+function agentLabel() { return minion ? 'Minion' : agent === 'ego' ? 'Ego' : 'Butler'; }
 
 async function api(path, options = {}) {
   const response = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...options});
@@ -22,11 +32,14 @@ async function api(path, options = {}) {
 
 function render() {
   $('messages').replaceChildren();
+  $('backend').disabled = events.length > 0 || Boolean(minion) || busy;
+  $('agent-name').textContent = agentLabel();
+  $('message-label').textContent = `Message ${agentLabel()}`;
   if (!events.length) {
     const empty = document.createElement('div');
     empty.className = 'empty';
     const title = document.createElement('h1'); title.textContent = 'A place to get things moving.';
-    const subtitle = document.createElement('p'); subtitle.textContent = 'Talk to Butler about an idea, a project, or what comes next.';
+    const subtitle = document.createElement('p'); subtitle.textContent = agent === 'ego' ? 'Talk to Ego and work directly in independent Minion threads.' : 'Talk to Butler about a project or what comes next.';
     empty.append(title, subtitle); $('messages').append(empty);
   }
   for (const event of events) {
@@ -39,7 +52,7 @@ function render() {
 }
 
 async function loadHistory() {
-  const value = await api(`/api/chat/${encodeURIComponent(conversation)}`);
+  const value = await api(minion ? `/api/minions/${encodeURIComponent(minion)}` : `${chatPath()}/${encodeURIComponent(conversation)}`);
   events = value.events; render();
 }
 
@@ -47,19 +60,20 @@ $('chat-form').addEventListener('submit', async event => {
   event.preventDefault();
   const text = $('message').value.trim();
   if (!text || busy) return;
-  pending = pending?.text === text ? pending : {request_id: uuid(), conversation_id: conversation, text};
+  pending = pending?.text === text ? pending : {request_id: uuid(), conversation_id: conversation, text, backend: events.length || minion ? null : $('backend').value};
   busy = true; $('send').disabled = true; $('new-chat').disabled = true;
-  $('feedback').textContent = 'Butler is working…';
+  $('agent').disabled = true; $('backend').disabled = true;
+  $('feedback').textContent = `${agentLabel()} is working…`;
   try {
-    const value = await api('/api/chat', {method: 'POST', body: JSON.stringify(pending)});
+    const value = await api(chatPath(), {method: 'POST', body: JSON.stringify(pending)});
     events = value.events; render(); $('message').value = ''; pending = null;
-    $('feedback').textContent = value.reply.error ? 'Butler reported a problem. You can send a follow-up.' : 'Messages go to the cluster’s elected leader.';
+    $('feedback').textContent = value.reply.error ? `${agentLabel()} reported a problem. You can send a follow-up.` : (agent === 'ego' ? 'Conversation saved on this node.' : 'Messages go to Butler on the Master.');
     $('chat-form').scrollIntoView({block: 'end', behavior: 'smooth'});
   } catch (error) {
     $('feedback').textContent = `${error.message} Your message is kept here so you can retry.`;
     await loadHistory().catch(() => {});
   } finally {
-    busy = false; $('send').disabled = false; $('new-chat').disabled = false; $('message').focus();
+    busy = false; $('agent').disabled = false; render(); $('send').disabled = false; $('new-chat').disabled = false; $('message').focus();
   }
 });
 
@@ -70,7 +84,7 @@ $('message').addEventListener('keydown', event => {
 });
 
 $('new-chat').addEventListener('click', () => {
-  conversation = uuid(); pending = null; events = []; remember(); render(); $('message').focus();
+  conversation = uuid(); minion = null; pending = null; events = []; remember(); render(); $('message').focus();
 });
 
 async function health() {
@@ -107,3 +121,24 @@ $('settings-form').addEventListener('submit', async event => {
 await Promise.all([loadHistory().catch(error => {$('feedback').textContent = error.message;}), settings().catch(() => {}), health()]);
 setInterval(health, 3000);
 setInterval(() => {if (!busy) loadHistory().catch(() => {});}, 5000);
+
+$('agent').addEventListener('change', () => {
+  agent = $('agent').value; $('new-chat').click();
+});
+$('find-minions').addEventListener('click', async () => {
+  try {
+    const value = await api(`/api/minions?query=${encodeURIComponent($('minion-query').value)}`);
+    $('minion-list').replaceChildren();
+    if (!value.minions.length) $('minion-list').textContent = 'No matching Minions.';
+    for (const thread of value.minions) {
+      const button = document.createElement('button'); button.textContent = `${thread.title} · ${thread.backend} · ${thread.id.slice(0, 8)}`;
+      button.disabled = busy;
+      button.addEventListener('click', async () => {
+        if (busy) return;
+        minion = thread.id; agent = 'ego'; $('agent').value = agent; pending = null;
+        remember(); await loadHistory();
+      });
+      $('minion-list').append(button);
+    }
+  } catch (error) { $('feedback').textContent = error.message; }
+});

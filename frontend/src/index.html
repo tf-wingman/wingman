@@ -3,16 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wingman · Butler</title>
+  <title>Wingman · Ego</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main>
-    <header><a class="brand" href="/">Wingman<span> / Butler</span></a><button id="new-chat">New chat</button></header>
+    <header><a class="brand" href="/">Wingman<span> / <span id="agent-name">Ego</span></span></a><button id="new-chat">New chat</button></header>
     <div class="connection" id="connection" role="status">Connecting to the cluster…</div>
-    <section id="messages" aria-label="Conversation with Butler" aria-live="polite"></section>
+    <div class="chat-controls">
+      <label>Agent<select id="agent"><option value="ego">Ego · this node</option><option value="butler">Butler · Master</option></select></label>
+      <label>Runtime for new chat<select id="backend"><option value="opencode">OpenCode</option><option value="codex">Codex</option></select></label>
+    </div>
+    <details><summary>Minion threads</summary><label>Find a thread<input id="minion-query" type="search" placeholder="Search your Minions"></label><button id="find-minions">Search</button><div id="minion-list"></div></details>
+    <section id="messages" aria-label="Agent conversation" aria-live="polite"></section>
     <form id="chat-form">
-      <label for="message">Message Butler</label>
+      <label for="message" id="message-label">Message Ego</label>
       <div class="composer"><textarea id="message" rows="3" placeholder="What would you like to work on?" required></textarea><button id="send" type="submit">Send ↑</button></div>
       <p id="feedback" role="status">Messages go to the cluster’s elected leader.</p>
     </form>
