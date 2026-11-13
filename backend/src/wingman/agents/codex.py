@@ -7,6 +7,7 @@ from pathlib import Path
 import signal
 import tomllib
 import uuid
+from wingman.private_config import read_secrets
 
 
 class Codex:
@@ -32,6 +33,12 @@ class Codex:
                 args += ['-c', f'plugins.{name}.enabled=false']
         args += ['-c', 'web_search="live"']
         env = {**os.environ, 'CODEX_HOME': str(self.config.codex_home), 'TMPDIR': str(self.config.tmp)}
+        private = read_secrets(self.config.secret_file)
+        if private.get('OPENAI_API_KEY'):
+            # Use a process-only provider key without copying desktop authentication.
+            env['OPENAI_API_KEY'] = private['OPENAI_API_KEY']
+            args += ['-c', 'model_providers.openai.env_key="OPENAI_API_KEY"',
+                     '-c', 'model_providers.openai.requires_openai_auth=false']
         cwd = self.config.files
         self.proc = await asyncio.create_subprocess_exec(*args, cwd=cwd, env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
