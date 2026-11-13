@@ -1,0 +1,14 @@
+{
+  "name": "wingman-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node tools.mjs build",
+    "lint": "node tools.mjs check",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

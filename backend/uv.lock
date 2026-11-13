@@ -303,7 +303,7 @@ wheels = [
 [[package]]
 name = "wingman"
 version = "0.2.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "httpx" },

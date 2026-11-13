@@ -48,7 +48,7 @@ def test_relative_paths_follow_config_and_butler_leaves_project_root_empty(tmp_p
     config = config_for(tmp_path)
     file = config._config_path
     data = json.loads(file.read_text())
-    for field in ['network_file', 'database', 'lock_file', 'files', 'tmp', 'logs', 'workspace', 'butler_workspace', 'codex_home']:
+    for field in ['frontend', 'network_file', 'database', 'lock_file', 'files', 'tmp', 'logs', 'workspace', 'butler_workspace', 'codex_home']:
         data[field] = str(getattr(config, field).relative_to(tmp_path))
     file.write_text(json.dumps(data))
     monkeypatch.chdir(tmp_path.parent)
@@ -75,3 +75,14 @@ def test_invalid_path_types_fail_before_startup(tmp_path):
     for changes in [dict(tmp=None), dict(database=str(tmp_path))]:
         with pytest.raises(ValidationError):
             NodeConfig(**{**values, **changes})
+
+
+def test_missing_frontend_prevents_storage_creation(tmp_path):
+    from support import config_for
+    config = config_for(tmp_path)
+    values = config.model_dump(mode='json')
+    values['frontend'] = str(tmp_path / 'unbuilt')
+    with pytest.raises(ValidationError, match='build the frontend'):
+        NodeConfig(**values)
+    assert not config.database.exists()
+    assert not config.files.exists()

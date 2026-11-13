@@ -2,7 +2,7 @@ import importlib.util
 from pathlib import Path
 
 
-spec = importlib.util.spec_from_file_location('service', Path(__file__).parents[1] / 'scripts/service.py')
+spec = importlib.util.spec_from_file_location('service', Path(__file__).parents[2] / 'scripts/service.py')
 service = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(service)
 

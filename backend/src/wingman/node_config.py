@@ -51,6 +51,7 @@ class NodeConfig(BaseModel):
     port: int = Field(ge=1, le=65535)
     network_file: Path
     database: Path
+    frontend: Path
     lock_file: Path
     files: Path
     tmp: Path
@@ -69,7 +70,7 @@ class NodeConfig(BaseModel):
     _network: NetworkConfig = PrivateAttr()
     _config_path: Path | None = PrivateAttr(default=None)
 
-    @field_validator('network_file', 'database', 'lock_file', 'files', 'tmp', 'logs',
+    @field_validator('frontend', 'network_file', 'database', 'lock_file', 'files', 'tmp', 'logs',
                      'workspace', 'butler_workspace', 'codex_home', mode='before')
     @classmethod
     def path(cls, value, info: ValidationInfo):
@@ -85,6 +86,8 @@ class NodeConfig(BaseModel):
 
     @model_validator(mode='after')
     def validate_layout_and_network(self):
+        if not (self.frontend / 'index.html').is_file():
+            raise ValueError('frontend must contain built index.html; build the frontend before startup')
         for field in ['database', 'lock_file', 'files', 'tmp', 'logs', 'butler_workspace', 'codex_home', 'network_file']:
             path = getattr(self, field)
             if path == self.workspace or self.workspace in path.parents or path in self.workspace.parents:

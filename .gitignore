@@ -42,7 +42,6 @@ hosts.*.json
 *.local.*
 .local/
 .workspace/
-/wingman/audio-activation.json
 known_hosts*
 ssh_config*
 
@@ -64,3 +63,9 @@ runtime/
 .runtime/
 ProjectTracker/
 Communication/
+
+# Component build outputs
+node_modules/
+/frontend/dist/
+/backend/dist/
+*.egg-info/

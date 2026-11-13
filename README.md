@@ -17,12 +17,13 @@ The user checks out this codebase at any chosen location. uv prepares its Python
 3.15.2+ environment; Python runs the server directly.
 
 ```sh
-uv sync
-cp node.example.json node.local.json
-cp network.example.json network.local.json
-# Edit node.local.json, including network_file, and network.local.json.
-source .venv/bin/activate
-python -m wingman --config node.local.json
+uv sync --project backend
+npm --prefix frontend ci
+npm --prefix frontend run build
+# Edit config/examples/node.example.json and network.example.json for your deployment,
+# then save private copies at chosen locations and set every path explicitly.
+source backend/.venv/bin/activate
+python -m wingman --config <node-config>
 ```
 
 `WINGMAN_CONFIG` can explicitly select the node configuration instead of the CLI
@@ -93,7 +94,7 @@ the runtime uses a different role on the assignee's host.
 ## Checks
 
 ```sh
-python -m pytest -q
+python -m pytest backend/tests -q
 ```
 
 Tests cover partition/rejoin elections, durable votes, leader chat routing,
@@ -126,3 +127,29 @@ attachments in Tasks. Project specifications and artifacts stay in the project
 repository. Tool callbacks bind the actor and document version; file uploads
 accept only relative files within the agent's own working directory and reject
 traversal, excluded paths and symlinks. No raw database access is given to agents.
+
+## Project layout and component workflows
+
+This repository is one independent project. `backend/` owns its Python manifest,
+lockfile, installable `src/` package and tests. `frontend/` owns its JavaScript,
+styles, HTML, native Node build/check/test commands and lockfile. There is no
+shared parent manifest or sibling-source import. Future components belong inside
+this project only when needed.
+
+```sh
+uv sync --project backend --locked
+source backend/.venv/bin/activate
+python -m pytest backend/tests -q
+npm --prefix frontend ci
+npm --prefix frontend run lint
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+The frontend is built at deployment time; Node is not needed by the running
+Python server. `node frontend/tools.mjs build --out-dir <assets-directory>`
+selects another build destination. The server requires an explicit `frontend`
+path pointing to built assets, validated before storage is created. Configuration
+examples live in `config/examples/`; their paths resolve relative to those files,
+so adjust paths when saving your deployment's configuration elsewhere.
+`storage/` remains ignored at the project root.

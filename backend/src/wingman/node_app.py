@@ -19,7 +19,6 @@ from .node_config import NodeConfig
 from .node_runtime import NodeRuntime, Unavailable
 from .task_client import TaskServiceError
 
-WEB = Path(__file__).parent / 'web'
 ID = r'^[a-zA-Z0-9_-]{1,80}$'
 
 
@@ -250,7 +249,7 @@ def create_app(config=None, session_factory=AgentSession):
 
     @app.get('/')
     async def index():
-        return FileResponse(WEB / 'index.html')
+        return FileResponse(config.frontend / 'index.html')
 
-    app.mount('/static', StaticFiles(directory=WEB), name='static')
+    app.mount('/static', StaticFiles(directory=config.frontend), name='static')
     return app
