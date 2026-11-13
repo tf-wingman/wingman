@@ -5,7 +5,7 @@ import os
 
 from wingman.agents.codex import Codex
 from wingman.agents.mcp import ToolBridge
-from wingman.secrets import read_secrets
+from wingman.private_config import read_secrets
 
 
 class OpenCode(Codex):
