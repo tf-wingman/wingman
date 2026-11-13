@@ -4,6 +4,11 @@ from pathlib import Path
 import sqlite3
 
 
+def conversation_event(value):
+    """Normalize additive optional fields, including records from older nodes."""
+    return {'reply_to': None, 'error': False, 'backend': None, **value}
+
+
 class Journal:
     def __init__(self, database: Path):
         database.parent.mkdir(parents=True, exist_ok=True)
@@ -24,18 +29,19 @@ class Journal:
                         (key, json.dumps(value)))
 
     def append(self, event):
+        event = conversation_event(event)
         encoded = json.dumps(event, sort_keys=True)
         previous = self.db.execute('select value from conversations where id=?', (event['id'],)).fetchone()
-        if previous and previous[0] != encoded:
+        if previous and conversation_event(json.loads(previous[0])) != event:
             raise ValueError('Conflicting conversation event ID')
         self.db.execute('insert or ignore into conversations values (?,?)', (event['id'], encoded))
 
     def event(self, identifier):
         row = self.db.execute('select value from conversations where id=?', (identifier,)).fetchone()
-        return json.loads(row[0]) if row else None
+        return conversation_event(json.loads(row[0])) if row else None
 
     def events(self, conversation_id=None):
-        values = [json.loads(row[0]) for row in self.db.execute('select value from conversations')]
+        values = [conversation_event(json.loads(row[0])) for row in self.db.execute('select value from conversations')]
         return sorted([value for value in values if conversation_id is None or value['conversation_id'] == conversation_id],
                       key=lambda value: (value['at'], value['id']))
 

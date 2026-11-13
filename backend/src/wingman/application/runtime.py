@@ -169,6 +169,7 @@ class NodeRuntime:
             reply = {'id': uuid.uuid4().hex, 'request_id': event['request_id'],
                      'conversation_id': event['conversation_id'], 'role': 'assistant', 'text': text,
                      'actor': identity, 'at': time.time(), 'reply_to': event['request_id'], 'error': error}
+            reply['backend'] = None
             self.journal.append(reply)
             self.journal.set(marker, {'state': 'failed' if error else 'completed', 'reply_id': reply['id']})
             return {'reply': reply, 'events': self.journal.events(event['conversation_id'])}

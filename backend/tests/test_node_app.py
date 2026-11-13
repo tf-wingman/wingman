@@ -63,3 +63,18 @@ def test_capacity_update_does_not_hot_reload_network_file(tmp_path):
         assert state['network_id'] == 'default'
         assert state['capacity'] == 4
     assert NodeConfig.load(config._config_path).network_id == 'next-network'
+
+
+def test_legacy_and_surface_events_gossip_without_optional_field_conflicts(tmp_path):
+    import json
+    config = config_for(tmp_path)
+    with TestClient(create_app(config, session_factory=Session)) as client:
+        legacy = dict(id='legacy', request_id='r1', conversation_id='c1', text='Legacy message',
+                      role='user', actor='human', at=1)
+        # A pre-upgrade row intentionally lacks additive defaults.
+        client.app.state.journal.db.execute('insert into conversations values (?,?)', ('legacy', json.dumps(legacy)))
+        payload = {'network_id': config.network_id, 'events': [legacy]}
+        assert client.post('/cluster/events', json=payload).status_code == 200
+        result = client.post('/api/chat', json=dict(request_id='r2', conversation_id='c2', text='Hello')).json()
+        assert client.post('/cluster/events', json={'network_id': config.network_id, 'events': result['events']}).status_code == 200
+        assert client.post('/api/chat', json=dict(request_id='r2', conversation_id='c2', text='Hello')).json()['reply'] == result['reply']
