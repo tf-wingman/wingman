@@ -64,3 +64,17 @@ async def test_db_ingress_dedup_origin_delivery_and_cross_surface_context(tmp_pa
         assert record['state'] == 'sent'
     finally:
         journal.close()
+
+
+@pytest.mark.asyncio
+async def test_real_discord_client_initializes_text_only_and_filters_events():
+    from wingman.interfaces import Discord
+    hub = Obj(enqueue=lambda *args: None)
+    spec = InterfaceConfig(name='test', platform='discord', agent='Ego', token_key='TOKEN', allowlist_key='USERS')
+    client = Discord(spec, 'test-token', {'allowed'}, {'1'}, hub)
+    try:
+        assert client.allowed_guilds == {'1'}
+        assert client.intents.dm_messages and client.intents.guild_messages
+        assert not client.intents.voice_states and not client.intents.message_content
+    finally:
+        await client.close()

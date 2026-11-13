@@ -37,8 +37,11 @@ class Codex:
         if private.get('OPENAI_API_KEY'):
             # Use a process-only provider key without copying desktop authentication.
             env['OPENAI_API_KEY'] = private['OPENAI_API_KEY']
-            args += ['-c', 'model_providers.openai.env_key="OPENAI_API_KEY"',
-                     '-c', 'model_providers.openai.requires_openai_auth=false']
+            args += ['-c', 'model_provider="wingman-api"',
+                     '-c', 'model_providers.wingman-api.name="Wingman API"',
+                     '-c', 'model_providers.wingman-api.base_url="https://api.openai.com/v1"',
+                     '-c', 'model_providers.wingman-api.wire_api="responses"',
+                     '-c', 'model_providers.wingman-api.env_key="OPENAI_API_KEY"']
         cwd = self.config.files
         self.proc = await asyncio.create_subprocess_exec(*args, cwd=cwd, env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,

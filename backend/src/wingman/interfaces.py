@@ -107,7 +107,7 @@ class Discord(discord.Client):
         intents.guilds = intents.guild_messages = intents.dm_messages = True
         super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none(),
                          max_messages=None, enable_debug_events=False)
-        self.spec, self.token, self.allowed, self.guilds, self.hub = spec, token, allowed, guilds, hub
+        self.spec, self.token, self.allowed, self.allowed_guilds, self.hub = spec, token, allowed, guilds, hub
         self.ready, self.error = False, None
 
     async def on_ready(self):
@@ -120,7 +120,7 @@ class Discord(discord.Client):
         self.error = 'Discord event failed'
 
     async def on_message(self, message):
-        value = discord_input(message, self.user.id, self.allowed, self.guilds)
+        value = discord_input(message, self.user.id, self.allowed, self.allowed_guilds)
         if value:
             self.hub.enqueue(self.spec, value)
 
