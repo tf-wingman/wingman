@@ -27,6 +27,7 @@ class NetworkNode(BaseModel):
     node_id: str = Field(pattern=ID)
     host_name: str = Field(pattern=ID)
     url: str
+    enabled: bool = True
     _url = field_validator('url')(origin)
 
 
@@ -35,10 +36,13 @@ class NetworkConfig(BaseModel):
     network_id: str = Field(min_length=1, max_length=100)
     task_url: str
     nodes: list[NetworkNode] = Field(min_length=1, max_length=101)
+    master_node_id: str | None = None
     _task_url = field_validator('task_url')(origin)
 
     @model_validator(mode='after')
     def unique_nodes(self):
+        if self.master_node_id and self.master_node_id not in {node.node_id for node in self.nodes}:
+            raise ValueError('Master must be a configured node')
         for field in ['node_id', 'host_name', 'url']:
             values = [getattr(node, field) for node in self.nodes]
             if len(values) != len(set(values)):
@@ -125,6 +129,8 @@ class NodeConfig(BaseModel):
             raise ValueError(f'Cannot load network configuration: {exc}') from exc
         if self.node_id not in {node.node_id for node in self._network.nodes}:
             raise ValueError('Node is absent from the network configuration')
+        if not self.local_node.enabled:
+            raise ValueError('This node is disabled in the network configuration')
         parts = urlsplit(self.advertise_url)
         advertised_port = parts.port or (443 if parts.scheme == 'https' else 80)
         if advertised_port != self.port:
@@ -149,7 +155,11 @@ class NodeConfig(BaseModel):
 
     @property
     def peers(self):
-        return [node.url for node in self._network.nodes if node.node_id != self.node_id]
+        return [node.url for node in self._network.nodes if node.node_id != self.node_id and node.enabled]
+
+    @property
+    def master_node_id(self):
+        return self._network.master_node_id
 
     @property
     def task_url(self):

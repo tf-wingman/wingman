@@ -89,7 +89,11 @@ class Cluster:
     def eligible(self, election):
         return (self.reciprocal and election.network_id == self.config.network_id
                 and tuple(election.members) == self.members
-                and election.candidate == min(self.members))
+                and election.candidate == self.candidate)
+
+    @property
+    def candidate(self):
+        return self.config.master_node_id if self.config.master_node_id in self.members else min(self.members)
 
     def vote(self, election: Election):
         if not self.eligible(election) or election.term < self.term:
@@ -152,7 +156,7 @@ class Cluster:
             self.certificate, self.leader_until = None, 0
         self.members = members
         self.ticks += 1
-        if not self.reciprocal or config.node_id != min(members):
+        if not self.reciprocal or config.node_id != self.candidate:
             return
         certificate = self.certificate if self.is_leader else None
         if certificate is None:

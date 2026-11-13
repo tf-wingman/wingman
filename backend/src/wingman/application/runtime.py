@@ -133,6 +133,8 @@ class NodeRuntime:
         return await self.answer(event)
 
     async def answer(self, event):
+        if self.config.master_node_id and self.config.master_node_id != self.config.node_id:
+            raise Unavailable('Butler runs only on the configured Master; use local Ego while it is unavailable')
         if not self.cluster.is_leader:
             raise Unavailable('Leadership changed before the request arrived')
         if not self.config.agents:
@@ -312,6 +314,8 @@ class NodeRuntime:
         values = await self.tasks.tasks()
         self.tasks_online = True
         if not self.cluster.is_leader or not self.config.agents:
+            return
+        if self.config.master_node_id and self.config.master_node_id != self.config.node_id:
             return
         nodes = self.nodes()
         counts = {node_id: sum(value['status'] == 'in_progress' and value['assignee']

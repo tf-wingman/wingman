@@ -121,3 +121,29 @@ def test_local_configuration_rejects_credential_urls_and_traversal_ids(tmp_path)
     for changes in [{'node_id': '../x'}, {'task_url': 'http://user:pass@localhost'}, {'peers': ['file:///tmp/x']}]:
         with pytest.raises(ValidationError):
             config_for(tmp_path, **changes)
+
+
+@pytest.mark.asyncio
+async def test_configured_master_precedes_sort_order_and_disabled_peers_are_not_probed(tmp_path):
+    network = Network(tmp_path)
+    try:
+        for node in network.nodes.values():
+            node.config._network.master_node_id = 'node-2'
+        await network.settle()
+        assert {node.leader_id for node in network.nodes.values()} == {'node-2'}
+        node = network.nodes['node-0']
+        for member in node.config._network.nodes:
+            if member.node_id != 'node-0':
+                member.enabled = False
+        assert node.config.peers == []
+        await node.tick()
+        assert node.is_leader
+        from wingman.application.runtime import NodeRuntime, Unavailable
+        runtime = NodeRuntime(node.config, node.journal, node)
+        try:
+            with pytest.raises(Unavailable, match='only on the configured Master'):
+                await runtime.answer({})
+        finally:
+            await runtime.close()
+    finally:
+        await network.close()
