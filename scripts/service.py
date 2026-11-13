@@ -74,14 +74,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['start', 'stop', 'restart', 'status'])
     parser.add_argument('--source', type=Path, default=SOURCE)
-    parser.add_argument('--module', choices=['wingman', 'wingman_tasks'], default='wingman')
     parser.add_argument('--config', type=Path, help='Required instance configuration for start/restart')
     parser.add_argument('--unit-dir', type=Path, help='Explicit launchd or systemd user definition directory')
     parser.add_argument('--label')
     parser.add_argument('--python', type=Path, default=Path(sys.executable))
     args = parser.parse_args()
     source, python = args.source.expanduser().resolve(), args.python.expanduser().absolute()
-    label = args.label or ('io.wingman.node' if args.module == 'wingman' else 'io.wingman.tasks')
+    label = args.label or 'io.wingman.node'
     if not re.fullmatch(r'[a-zA-Z0-9.-]+', label):
         parser.error('Invalid service label')
     config = None
@@ -92,14 +91,9 @@ def main():
             parser.error('Selected Python executable is missing; prepare the environment first')
         args.config = args.config.expanduser().resolve()
         args.unit_dir = args.unit_dir.expanduser().resolve()
-        sys.path.insert(0, str(source))
         try:
-            if args.module == 'wingman':
-                from wingman.node_config import NodeConfig
-                config = NodeConfig.load(args.config)
-            else:
-                from wingman_tasks.config import TasksConfig
-                config = TasksConfig.load(args.config)
+            from wingman.node_config import NodeConfig
+            config = NodeConfig.load(args.config)
         except (ImportError, ValueError) as exc:
             parser.error(str(exc))
     if platform.system() == 'Darwin':
@@ -111,7 +105,7 @@ def main():
             print(f'{label}: ' + ('registered' if loaded else 'not registered'))
             return 0 if loaded else 1
         if config:
-            path = install_launchd(source, python, args.module, label, args.config, config.logs, args.unit_dir)
+            path = install_launchd(source, python, 'wingman', label, args.config, config.logs, args.unit_dir)
         if args.action in {'stop', 'restart'} and loaded:
             match = re.search(r'^\s*pid = (\d+)\s*$', current.stdout, re.MULTILINE)
             pid = int(match[1]) if match else None
@@ -125,7 +119,7 @@ def main():
         if config:
             args.unit_dir.mkdir(parents=True, exist_ok=True)
             config.logs.mkdir(parents=True, exist_ok=True)
-            (args.unit_dir / unit).write_text(systemd_configuration(source, python, args.module, label, args.config, config.logs))
+            (args.unit_dir / unit).write_text(systemd_configuration(source, python, 'wingman', label, args.config, config.logs))
             subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
             subprocess.run(['systemctl', '--user', 'enable', unit], check=True)
         if args.action == 'status':

@@ -114,8 +114,7 @@ python scripts/service.py stop
 ```
 
 The interpreter defaults to the Python running the manager, or use `--python`.
-For Tasks use its interpreter and `--source <tasks-checkout> --module wingman_tasks`
-with its server config. Service definitions invoke Python directly with `--config`;
+Wingman Tasks owns its own service manager in its separate checkout. Service definitions invoke Python directly with `--config`;
 logs use the configured `logs` directory. launchd/systemd definition locations are
 explicit arguments, with no presumed account or checkout paths. The manager only
 operates on the local host. Check `/health` after startup; registration is not readiness.
