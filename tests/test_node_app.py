@@ -48,3 +48,17 @@ def test_conversation_sync_preserves_ids_and_rejects_conflicting_events(tmp_path
         assert client.get('/cluster/events?network_id=default').json()['ids'] == ['event-1']
         payload['events'][0]['text'] = 'Conflicting event'
         assert client.post('/cluster/events', json=payload).status_code == 409
+
+
+def test_capacity_update_does_not_hot_reload_network_file(tmp_path):
+    import json
+    config = config_for(tmp_path)
+    with TestClient(create_app(config, session_factory=Session)) as client:
+        network = json.loads(config.network_file.read_text())
+        network['network_id'] = 'next-network'
+        config.network_file.write_text(json.dumps(network))
+        assert client.put('/api/settings', json={'capacity': 4}).status_code == 200
+        state = client.get('/cluster/hello').json()
+        assert state['network_id'] == 'default'
+        assert state['capacity'] == 4
+    assert NodeConfig.load(config._config_path).network_id == 'next-network'

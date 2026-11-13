@@ -45,7 +45,7 @@ class NetworkConfig(BaseModel):
 
 
 class NodeConfig(BaseModel):
-    model_config = ConfigDict(extra='forbid', validate_assignment=True, allow_inf_nan=False)
+    model_config = ConfigDict(extra='forbid', frozen=True, allow_inf_nan=False)
     node_id: str = Field(pattern=ID)
     bind: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)

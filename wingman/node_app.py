@@ -239,11 +239,13 @@ def create_app(config=None, session_factory=AgentSession):
 
     @app.put('/api/settings')
     async def update_settings(value: Settings):
+        nonlocal config
         if app.state.runtime.active:
             raise HTTPException(409, 'Wait for local active tasks before changing capacity')
         proposed = config.model_copy(update={'capacity': value.capacity})
         proposed.save()
-        config.capacity = value.capacity
+        config = proposed
+        app.state.cluster.config = app.state.runtime.config = proposed
         return await settings()
 
     @app.get('/')
