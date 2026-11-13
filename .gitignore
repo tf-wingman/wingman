@@ -3,10 +3,13 @@
 *.secret
 .secrets/
 secret*
-.env
-.env.*
-.envrc
-.envrc.local
+secrets.*
+*.token
+credentials.json
+service-account*.json
+.env*
+!.env.example
+!.envrc.example
 *[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]*
 *[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]*
 *[Aa][Pp][Ii][ _-][Kk][Ee][Yy]*
@@ -19,10 +22,14 @@ auth.json
 .ssh/
 .aws/
 .codex/
+.kube/
 *.pem
 *.key
+*.p8
 *.p12
 *.pfx
+*.jks
+*.keystore
 id_ed25519*
 id_rsa*
 
