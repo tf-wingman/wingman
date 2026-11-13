@@ -1,0 +1,63 @@
+name: Verify and package
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Prepare independent environments
+        run: |
+          uv sync --project backend --locked
+          npm --prefix frontend ci
+      - name: Verify backend and frontend
+        run: |
+          backend/.venv/bin/python -m pytest backend/tests -q
+          npm --prefix frontend run lint
+          npm --prefix frontend test
+          npm --prefix frontend run build
+
+      - name: Build and exercise installed wheel
+        run: |
+          uv build --project backend
+          uv export --project backend --locked --no-dev --no-hashes --no-emit-project --output-file "$RUNNER_TEMP/runtime-requirements.txt"
+          uv venv --python backend/.venv/bin/python "$RUNNER_TEMP/package-env"
+          uv pip install --python "$RUNNER_TEMP/package-env/bin/python" --constraint "$RUNNER_TEMP/runtime-requirements.txt" backend/dist/*.whl
+          "$RUNNER_TEMP/package-env/bin/python" scripts/smoke_package.py --assets frontend/dist --scratch "$RUNNER_TEMP/package-smoke"
+      - name: Assemble deployment artifacts
+        run: |
+          cp "$RUNNER_TEMP/runtime-requirements.txt" backend/dist/runtime-requirements.txt
+          tar -czf backend/dist/frontend.tar.gz -C frontend/dist .
+          tar -czf backend/dist/contracts.tar.gz contracts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wingman-release-${{ matrix.os }}
+          path: backend/dist/*
+          if-no-files-found: error

@@ -5,3 +5,8 @@ partition behavior, chat routing, and the external task-service boundary.
 
 README.md covers installation and configuration. Live deployment evidence and
 machine-specific settings belong in ignored local files.
+
+SPECS/LAYOUT.md defines independent project/component ownership and explicit
+configuration/storage decisions. RUNBOOKS/DEPLOYMENT.md owns this project's
+build, package, supervisor and release workflow. contracts/README.md describes
+the pinned Tasks consumer contract.

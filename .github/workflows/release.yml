@@ -1,0 +1,41 @@
+name: Draft release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag (v<backend project version>)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ inputs.tag }}
+  draft:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Validate tag matches backend release
+        run: |
+          uv sync --project backend --locked
+          backend/.venv/bin/python -c 'import os,tomllib; version=tomllib.load(open("backend/pyproject.toml","rb"))["project"]["version"]; assert os.environ["RELEASE_TAG"] == "v" + version, "Tag must match backend version"'
+      - name: Create reviewable draft from verified artifacts
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name wingman-release-ubuntu-latest --dir release
+          cd release
+          sha256sum ./* > SHA256SUMS
+          gh release create "$RELEASE_TAG" ./* --draft --verify-tag --title "$RELEASE_TAG" --generate-notes

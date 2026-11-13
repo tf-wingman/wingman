@@ -153,3 +153,8 @@ path pointing to built assets, validated before storage is created. Configuratio
 examples live in `config/examples/`; their paths resolve relative to those files,
 so adjust paths when saving your deployment's configuration elsewhere.
 `storage/` remains ignored at the project root.
+
+Project boundaries and storage decisions are recorded in
+`DIRECTIVES/SPECS/LAYOUT.md`. Build, package, independent CI and draft-release
+procedures live in `DIRECTIVES/RUNBOOKS/DEPLOYMENT.md`. The project owns its own
+`.github/workflows/` and does not require the other project's checkout.
