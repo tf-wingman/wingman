@@ -75,3 +75,20 @@ def test_minion_runtime_can_be_chosen_before_first_turn_and_restores_in_history(
         ego = dict(request_id='e1', conversation_id='ego1', text='Start', backend='codex')
         assert client.post('/api/ego/chat', json=ego).status_code == 200
         assert client.get('/api/ego/chat/ego1').json()['backend'] == 'codex'
+
+
+@pytest.mark.asyncio
+async def test_ego_create_cannot_publish_an_unstarted_minion_without_its_task(tmp_path):
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    runtime = DirectRuntime(config, journal, session_factory=Session)
+    try:
+        with pytest.raises(ValueError, match='complete initial task'):
+            await runtime.tool('wm_minions', {'operation': 'create', 'title': 'Missing task'})
+        assert runtime.minions() == []
+        created = await runtime.tool('wm_minions', {'operation': 'create', 'title': 'Started task', 'text': 'remember this'})
+        assert created['result']['reply']['text'] == 'Minion: database context=True'
+        assert len(runtime.events('minion-' + created['id'])) == 2
+    finally:
+        await runtime.close()
+        journal.close()

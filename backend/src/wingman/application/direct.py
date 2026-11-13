@@ -10,10 +10,12 @@ from wingman.agents.session import AgentSession, tool
 
 MINION_TOOLS = [tool('wm_minions',
     'Manage only this node\'s human-owned Minion threads. Search before ambiguous continuation; ask the human if unclear. '
-    'Create a fresh thread for new work. Append only by the Wingman Minion ID returned here. Runtime is chosen before start.',
+    'Create a fresh thread for new work, supplying title and the complete initial task in text. '
+    'Create immediately runs that task. Append only by the Wingman Minion ID returned here. Runtime is chosen before start.',
     {'operation': {'type': 'string', 'enum': ['search', 'get', 'create', 'append']},
      'query': {'type': 'string'}, 'minion_id': {'type': 'string'}, 'title': {'type': 'string'},
-     'text': {'type': 'string'}, 'request_id': {'type': 'string'},
+     'text': {'type': 'string', 'description': 'Required for create and append; include the full task and constraints.'},
+     'request_id': {'type': 'string'},
      'backend': {'type': 'string', 'enum': ['opencode', 'codex']},
      'directory': {'type': 'string', 'description': 'Optional project directory relative to configured project root.'}}, ['operation'])]
 
@@ -32,7 +34,10 @@ Excluded paths, never probe or traverse: {json.dumps(config.excluded_paths)}.
     if role == 'Ego':
         return common + '''You are available on this node regardless of cluster leadership.
 For work requests use wm_minions to start an independent coding thread. Honor an explicit
-request for a new thread. For continuation, search only the owned Minion registry and inspect
+request for a new thread. Always pass the full initial request in create's text field;
+the tool starts the Minion and returns its actual result. If the human wants an empty
+thread, give the Minion an initial request to greet the human and ask what to work on.
+For continuation, search only the owned Minion registry and inspect
 its history, then append to that specific Minion. If intent or matching thread is ambiguous,
 search first and ask the human if still unclear. Honor explicit Codex selection before start;
 otherwise use OpenCode. Runtime cannot change on a started thread. Report Minion IDs so the
@@ -110,11 +115,11 @@ class DirectRuntime:
             value = self.require_minion(args['minion_id'])
             return {**value, 'events': self.events('minion-' + value['id'])}
         if operation == 'create':
+            if not args.get('text', '').strip():
+                raise ValueError('Minion creation requires the complete initial task in text; no thread was created')
             value = self.create(args['title'], args.get('backend'), args.get('directory'))
-            if args.get('text'):
-                return {**value, 'result': await self.chat(args['text'], args.get('request_id') or uuid.uuid4().hex,
-                    value['id'], minion=True)}
-            return value
+            return {**value, 'result': await self.chat(args['text'], args.get('request_id') or uuid.uuid4().hex,
+                value['id'], minion=True)}
         if operation == 'append':
             return await self.chat(args['text'], args.get('request_id') or uuid.uuid4().hex,
                                    args['minion_id'], minion=True, backend=args.get('backend'))
