@@ -53,6 +53,7 @@ function render() {
 
 async function loadHistory() {
   const value = await api(minion ? `/api/minions/${encodeURIComponent(minion)}` : `${chatPath()}/${encodeURIComponent(conversation)}`);
+  if (value.backend) $('backend').value = value.backend;
   events = value.events; render();
 }
 

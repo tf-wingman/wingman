@@ -165,7 +165,10 @@ def create_app(config=None, session_factory=AgentSession):
 
     @app.get('/api/chat/{conversation_id}')
     async def conversation(conversation_id: str):
-        return {'events': app.state.journal.events(conversation_id)}
+        events = app.state.journal.events(conversation_id)
+        selected = app.state.journal.get('session-policy:Butler:' + conversation_id, {})
+        backend = selected.get('backend') or next((e.get('backend') for e in reversed(events) if e.get('backend')), None)
+        return {'events': events, 'backend': backend}
 
     @app.post('/api/ego/chat')
     async def ego_chat(value: ChatInput):
@@ -173,7 +176,8 @@ def create_app(config=None, session_factory=AgentSession):
 
     @app.get('/api/ego/chat/{conversation_id}')
     async def ego_history(conversation_id: str):
-        return {'events': app.state.direct.events('ego-' + conversation_id)}
+        selected = app.state.journal.get('session-policy:ego-' + conversation_id, {})
+        return {'events': app.state.direct.events('ego-' + conversation_id), 'backend': selected.get('backend')}
 
     @app.get('/api/minions')
     async def minions(query: str = ''):

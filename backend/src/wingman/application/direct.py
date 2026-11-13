@@ -129,6 +129,10 @@ class DirectRuntime:
         lock = self.locks.setdefault(conversation, asyncio.Lock())
         async with lock:
             selected = bind_policy(self.config, self.journal, conversation, role, backend or (value or {}).get('backend'))
+            if value and value['backend'] != selected.backend:
+                value['backend'] = selected.backend
+                self.journal.db.execute('update minions set value=? where id=?',
+                                        (json.dumps(value), value['id']))
             existing = next((e for e in self.events(conversation) if e['id'] == 'human-' + request_id), None)
             if existing and existing['text'] != text:
                 raise ValueError('Request ID is already used by different input')

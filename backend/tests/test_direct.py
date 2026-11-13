@@ -60,3 +60,18 @@ async def test_ego_tool_never_uses_task_or_unmanaged_thread_registry(tmp_path):
     finally:
         await runtime.close()
         journal.close()
+
+
+def test_minion_runtime_can_be_chosen_before_first_turn_and_restores_in_history(tmp_path):
+    config = config_for(tmp_path)
+    with TestClient(create_app(config, session_factory=Session)) as client:
+        value = client.post('/api/minions', json={'title': 'Choose before start'}).json()
+        mid = value['id']
+        payload = dict(request_id='r1', conversation_id=mid, text='Start', backend='codex')
+        assert client.post(f'/api/minions/{mid}/chat', json=payload).status_code == 200
+        assert client.get(f'/api/minions/{mid}').json()['backend'] == 'codex'
+        assert client.post(f'/api/minions/{mid}/chat', json={**payload, 'request_id': 'r2', 'backend': None}).status_code == 200
+        assert client.post(f'/api/minions/{mid}/chat', json={**payload, 'request_id': 'r3', 'backend': 'opencode'}).status_code == 409
+        ego = dict(request_id='e1', conversation_id='ego1', text='Start', backend='codex')
+        assert client.post('/api/ego/chat', json=ego).status_code == 200
+        assert client.get('/api/ego/chat/ego1').json()['backend'] == 'codex'

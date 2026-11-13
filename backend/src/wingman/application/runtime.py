@@ -142,8 +142,8 @@ class NodeRuntime:
         self.journal.append(event)
         lock = self.chat_locks.setdefault(event['conversation_id'], asyncio.Lock())
         async with lock:
-            bind_policy(self.config, self.journal, 'Butler:' + event['conversation_id'],
-                        'Butler', event.get('backend'))
+            selected = bind_policy(self.config, self.journal, 'Butler:' + event['conversation_id'],
+                                   'Butler', event.get('backend'))
             replies = [item for item in self.journal.events(event['conversation_id']) if item.get('reply_to') == event['request_id']]
             if replies:
                 return {'reply': replies[-1], 'events': self.journal.events(event['conversation_id'])}
@@ -169,7 +169,7 @@ class NodeRuntime:
             reply = {'id': uuid.uuid4().hex, 'request_id': event['request_id'],
                      'conversation_id': event['conversation_id'], 'role': 'assistant', 'text': text,
                      'actor': identity, 'at': time.time(), 'reply_to': event['request_id'], 'error': error}
-            reply['backend'] = None
+            reply['backend'] = selected.backend
             self.journal.append(reply)
             self.journal.set(marker, {'state': 'failed' if error else 'completed', 'reply_id': reply['id']})
             return {'reply': reply, 'events': self.journal.events(event['conversation_id'])}
