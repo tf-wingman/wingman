@@ -73,7 +73,7 @@ class NodeConfig(BaseModel):
                      'workspace', 'butler_workspace', 'codex_home', mode='before')
     @classmethod
     def path(cls, value, info: ValidationInfo):
-        if not str(value).strip():
+        if not isinstance(value, (str, os.PathLike)) or not str(value).strip():
             raise ValueError('Path must not be empty')
         path = Path(value).expanduser()
         if not path.is_absolute():
@@ -89,6 +89,14 @@ class NodeConfig(BaseModel):
             path = getattr(self, field)
             if path == self.workspace or self.workspace in path.parents or path in self.workspace.parents:
                 raise ValueError(f'{field} must be separate from the project workspace')
+        for field in ['files', 'tmp', 'logs', 'workspace', 'butler_workspace', 'codex_home']:
+            path = getattr(self, field)
+            if path.exists() and not path.is_dir():
+                raise ValueError(f'{field} must be a directory')
+        for field in ['database', 'lock_file']:
+            path = getattr(self, field)
+            if path.exists() and not path.is_file():
+                raise ValueError(f'{field} must be a file')
         if self.database == self.lock_file:
             raise ValueError('Database and lock file must differ')
         for field in ['files', 'tmp', 'logs']:

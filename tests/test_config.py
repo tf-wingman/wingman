@@ -67,3 +67,11 @@ def test_relative_paths_follow_config_and_butler_leaves_project_root_empty(tmp_p
         assert not response.json()['reply']['error'], response.text
     assert list(config.workspace.iterdir()) == []
     assert (config.butler_workspace / 'scratch.txt').exists()
+
+
+def test_invalid_path_types_fail_before_startup(tmp_path):
+    config = config_for(tmp_path)
+    values = config.model_dump(mode='json')
+    for changes in [dict(tmp=None), dict(database=str(tmp_path))]:
+        with pytest.raises(ValidationError):
+            NodeConfig(**{**values, **changes})
