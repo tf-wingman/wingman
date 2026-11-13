@@ -195,7 +195,7 @@ def create_app(config=None, session_factory=AgentSession):
     @app.post('/api/dispatch')
     async def dispatch(value: Dispatch):
         return await app.state.runtime.dispatch(value.task_id, value.node_id, value.agent_name,
-            value.actor or config.identity('Human'), mode=value.mode, forwarded=value.forwarded)
+            value.actor or config.identity('Human'), mode=value.mode, forwarded=value.forwarded, backend=value.backend)
 
     @app.post('/api/execute')
     async def execute(value: Execution):

@@ -28,9 +28,10 @@ TOOLS = [
     tool('wm_files', 'List/get shared managed attachments, or upload a file relative to your current working directory. Project artifacts stay in the project repository. Actor is bound automatically.',
          {'operation': {'type': 'string', 'enum': ['list', 'get', 'upload']},
           'file_id': {'type': 'string'}, 'path': {'type': 'string'}, 'document_id': {'type': 'string'}}, ['operation']),
-    tool('wm_dispatch', 'Ask the leader to execute a task on a reachable node. Choose agent_name ProductMaster, TechMaster or Worker. No SSH or direct coding-agent subprocesses.',
+    tool('wm_dispatch', 'Ask the leader to execute a task on a reachable node. Choose a supported planning, execution, repair or research role. No SSH or direct coding-agent subprocesses.',
          {'task_id': {'type': 'string'}, 'node_id': {'type': 'string'},
-          'agent_name': {'type': 'string', 'enum': ['ProductMaster', 'TechMaster', 'Worker']}},
+          'agent_name': {'type': 'string', 'enum': ['ProductMaster', 'TechMaster', 'Worker', 'CorporateFixer', 'Seeker', 'Hunter']},
+          'backend': {'type': 'string', 'enum': ['opencode', 'codex']}},
          ['task_id', 'node_id', 'agent_name']),
 ]
 
@@ -102,6 +103,11 @@ Make implementation tasks depend on acceptance of your technical plan. Submit yo
 planning evidence for the automatic independent review, then end the turn.
 Use ordinary Git branches and explicit artifact handoffs when work spans machines.
 '''
+    if role in {'CorporateFixer', 'Seeker', 'Hunter'}:
+        focus = {'CorporateFixer': 'Diagnose and repair the assigned operational or integration problem.',
+                 'Seeker': 'Research the assigned question and report primary sources and evidence.',
+                 'Hunter': 'Investigate and reproduce the assigned issue, then deliver a verified resolution.'}[role]
+        return common + focus + '\nUse the canonical task evidence and independent review workflow.\n'
     return common + '''Implement the assigned task in this project directory. Run its tests and
 update progress, criteria and test evidence through wm_tasks. When all checks pass, submit
 review and stop. Keep any delivered web service running and include its URL and run commands.

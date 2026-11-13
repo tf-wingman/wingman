@@ -53,20 +53,22 @@ class EventQuery(Model):
 
 class Execution(Model):
     task_id: str = Field(pattern=ID)
-    agent_name: Literal['ProductMaster', 'TechMaster', 'Worker']
+    agent_name: Literal['ProductMaster', 'TechMaster', 'Worker', 'CorporateFixer', 'Seeker', 'Hunter']
     mode: Literal['run', 'review'] = 'run'
     leader_id: str
     view: str
     term: int = Field(ge=1)
+    backend: Literal['opencode', 'codex'] | None = None
 
 
 class Dispatch(Model):
     task_id: str = Field(pattern=ID)
     node_id: str
-    agent_name: Literal['ProductMaster', 'TechMaster', 'Worker']
+    agent_name: Literal['ProductMaster', 'TechMaster', 'Worker', 'CorporateFixer', 'Seeker', 'Hunter']
     mode: Literal['run', 'review'] = 'run'
     actor: str | None = None
     forwarded: bool = False
+    backend: Literal['opencode', 'codex'] | None = None
 
 
 class Settings(Model):

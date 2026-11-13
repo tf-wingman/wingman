@@ -118,7 +118,7 @@ class NodeRuntime:
                     raise ValueError('Upload source must be a file in the agent workspace')
                 return await self.tasks.upload(path, identity, arguments.get('document_id'))
         if name == 'wm_dispatch':
-            return await self.dispatch(arguments['task_id'], arguments['node_id'], arguments['agent_name'], identity)
+            return await self.dispatch(arguments['task_id'], arguments['node_id'], arguments['agent_name'], identity, backend=arguments.get('backend'))
         raise ValueError('Unknown tool or operation')
 
     async def chat(self, event):
@@ -173,14 +173,14 @@ class NodeRuntime:
             self.journal.set(marker, {'state': 'failed' if error else 'completed', 'reply_id': reply['id']})
             return {'reply': reply, 'events': self.journal.events(event['conversation_id'])}
 
-    async def dispatch(self, task_id, node_id, agent_name, actor, mode='run', forwarded=False):
+    async def dispatch(self, task_id, node_id, agent_name, actor, mode='run', forwarded=False, backend=None):
         if not self.cluster.is_leader:
             if forwarded:
                 raise Unavailable('Leadership changed during dispatch')
             return await self.remote(self.leader(), '/api/dispatch', {
                 'task_id': task_id, 'node_id': node_id, 'agent_name': agent_name, 'actor': actor,
-                'mode': mode, 'forwarded': True})
-        if agent_name not in {'ProductMaster', 'TechMaster', 'Worker'}:
+                'mode': mode, 'forwarded': True, 'backend': backend})
+        if agent_name not in {'ProductMaster', 'TechMaster', 'Worker', 'CorporateFixer', 'Seeker', 'Hunter'}:
             raise ValueError('Unknown agent role')
         node = self.nodes().get(node_id)
         if not node:
@@ -202,7 +202,7 @@ class NodeRuntime:
         else:
             raise ValueError('Unknown execution mode')
         request = {'task_id': task_id, 'agent_name': agent_name, 'mode': mode,
-                   'leader_id': self.config.node_id, 'term': self.cluster.term, 'view': self.cluster.view}
+                   'leader_id': self.config.node_id, 'term': self.cluster.term, 'view': self.cluster.view, 'backend': backend}
         if node_id == self.config.node_id:
             return await self.execute(request)
         return await self.remote(node, '/api/execute', request)
@@ -254,7 +254,8 @@ class NodeRuntime:
                     await self.tasks.update(task_id, identity, {'progress':
                         f'Agent step: {item.get("type", "unknown")} ({item.get("id", "")})'}, token)
             session = self.session_factory(self.config, self.journal, identity, request['agent_name'],
-                f'{task_id}:{request["mode"]}:{value["lease_generation"]}', cwd, callback, on_step=step)
+                f'{task_id}:{request["mode"]}:{value["lease_generation"]}', cwd, callback, on_step=step,
+                **({'backend': request['backend']} if request.get('backend') else {}))
             prompt = 'Project and assigned task:\n' + json.dumps({'project': project, 'task': value})
             if request['mode'] == 'review':
                 prompt += ('\nReview this task independently. Inspect its artifacts and rerun its tests. '
