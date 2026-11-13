@@ -13,6 +13,13 @@ class ChatInput(Model):
     request_id: str = Field(pattern=ID)
     conversation_id: str = Field(pattern=ID)
     text: str = Field(min_length=1, max_length=50000)
+    backend: Literal['opencode', 'codex'] | None = None
+
+
+class MinionInput(Model):
+    title: str = Field(min_length=1, max_length=200)
+    directory: str | None = None
+    backend: Literal['opencode', 'codex'] | None = None
 
 
 class ChatEvent(Model):
@@ -25,6 +32,7 @@ class ChatEvent(Model):
     at: float = Field(ge=0)
     reply_to: str | None = None
     error: bool = False
+    backend: Literal['opencode', 'codex'] | None = None
 
 
 class ForwardChat(Model):

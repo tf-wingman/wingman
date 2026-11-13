@@ -1,0 +1,62 @@
+import asyncio
+import pytest
+from fastapi.testclient import TestClient
+from support import config_for
+from wingman.api.app import create_app
+from wingman.application.direct import DirectRuntime
+from wingman.persistence.journal import Journal
+
+
+class Session:
+    calls = []
+    def __init__(self, config, journal, identity, role, session_key, cwd, callback, **kwargs):
+        self.role, self.key, self.kwargs = role, session_key, kwargs
+        self.calls.append(self)
+    async def run(self, prompt):
+        return self.role + ': database context=' + str('remember this' in prompt)
+
+
+def test_ego_minion_ownership_history_runtime_and_restart(tmp_path):
+    config = config_for(tmp_path)
+    with TestClient(create_app(config, session_factory=Session)) as client:
+        payload = {'request_id': 'r1', 'conversation_id': 'c1', 'text': 'remember this'}
+        result = client.post('/api/ego/chat', json=payload).json()
+        assert result['reply']['actor'] == 'Ego@node-a'
+        assert client.post('/api/ego/chat', json=payload).json() == result
+        assert client.post('/api/ego/chat', json={**payload, 'request_id': 'r2', 'backend': 'codex'}).status_code == 409
+        assert client.get('/api/chat/c1').json()['events'] == []
+        assert client.get('/cluster/events?network_id=default').json()['ids'] == []
+        minion = client.post('/api/minions', json={'title': 'sample app', 'backend': 'codex'}).json()
+        mid = minion['id']
+        result = client.post(f'/api/minions/{mid}/chat', json={**payload, 'request_id': 'r3'}).json()
+        assert result['reply']['actor'] == 'Minion@node-a'
+        assert Session.calls[-1].kwargs['tools'] == []
+        assert Session.calls[-1].kwargs['backend'] == 'codex'
+        assert client.get('/api/minions?query=remember').json()['minions'][0]['id'] == mid
+        for invalid in ['Butler:c1', 'ses_desktop_thread', 'task-1:run:1']:
+            assert client.post(f'/api/minions/{invalid}/chat', json=payload).status_code == 409
+        assert client.post('/api/minions', json={'title': 'bad', 'directory': '../escape'}).status_code == 409
+    with TestClient(create_app(config, session_factory=Session)) as client:
+        assert len(client.get(f'/api/minions/{mid}').json()['events']) == 2
+        result = client.post(f'/api/minions/{mid}/chat', json={**payload, 'request_id': 'r4', 'text': 'continue'}).json()
+        assert result['reply']['text'].endswith('True')
+        assert len(result['events']) == 4
+
+
+@pytest.mark.asyncio
+async def test_ego_tool_never_uses_task_or_unmanaged_thread_registry(tmp_path):
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    runtime = DirectRuntime(config, journal, session_factory=Session)
+    try:
+        journal.set('thread:Butler:secret', 'off-limits')
+        assert await runtime.tool('wm_minions', {'operation': 'search', 'query': ''}) == []
+        with pytest.raises(ValueError, match='only its owned'):
+            await runtime.tool('wm_tasks', {'operation': 'list'})
+        created = await runtime.tool('wm_minions', {'operation': 'create', 'title': 'new work', 'text': 'remember this'})
+        assert created['result']['reply']['actor'] == 'Minion@node-a'
+        await runtime.tool('wm_minions', {'operation': 'append', 'minion_id': created['id'], 'text': 'continue'})
+        assert len((await runtime.tool('wm_minions', {'operation': 'get', 'minion_id': created['id']}))['events']) == 4
+    finally:
+        await runtime.close()
+        journal.close()

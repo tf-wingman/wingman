@@ -14,9 +14,10 @@ from wingman.cluster import Certificate, Cluster, Election
 from wingman.persistence.journal import Journal
 from wingman.config import NodeConfig
 from wingman.application.runtime import NodeRuntime, Unavailable
+from wingman.application.direct import DirectRuntime
 from wingman.clients.tasks import TaskServiceError
 
-from .models import ChatInput, ChatEvent, ForwardChat, Events, EventQuery, Execution, Dispatch, Settings
+from .models import ChatInput, ChatEvent, ForwardChat, Events, EventQuery, Execution, Dispatch, Settings, MinionInput
 
 
 def create_app(config=None, session_factory=AgentSession):
@@ -64,6 +65,7 @@ def create_app(config=None, session_factory=AgentSession):
         journal = Journal(config.database)
         cluster = Cluster(config, journal)
         runtime = NodeRuntime(config, journal, cluster, session_factory=session_factory)
+        app.state.direct = DirectRuntime(config, journal, session_factory=session_factory)
         app.state.journal, app.state.cluster, app.state.runtime = journal, cluster, runtime
         app.state.sync_error = None
         background = [asyncio.create_task(cluster.run()), asyncio.create_task(runtime.schedule()),
@@ -75,6 +77,7 @@ def create_app(config=None, session_factory=AgentSession):
                 future.cancel()
             await asyncio.gather(*background, return_exceptions=True)
             await runtime.close()
+            await app.state.direct.close()
             await cluster.close()
             journal.close()
             fcntl.flock(lock, fcntl.LOCK_UN)
@@ -102,6 +105,7 @@ def create_app(config=None, session_factory=AgentSession):
     async def health():
         runtime = app.state.runtime
         return {'service': 'wingman', **app.state.cluster.status(), 'tasks_online': runtime.tasks_online,
+                'ego_available': config.agents, 'default_backend': config.backend,
                 'runtime_error': runtime.error, 'active_agents': [
                     {'task_id': identifier, 'actor': value['actor'], 'mode': value['mode']}
                     for identifier, value in runtime.active.items()], 'sync_error': app.state.sync_error}
@@ -151,12 +155,37 @@ def create_app(config=None, session_factory=AgentSession):
             raise HTTPException(422, 'Message must contain text')
         event = event or ChatEvent(id='human-' + value.request_id, request_id=value.request_id,
             conversation_id=value.conversation_id, text=value.text, role='user',
-            actor=config.identity('Human'), at=time.time()).model_dump()
+            actor=config.identity('Human'), at=time.time(), backend=value.backend).model_dump()
         return await app.state.runtime.chat(event)
 
     @app.get('/api/chat/{conversation_id}')
     async def conversation(conversation_id: str):
         return {'events': app.state.journal.events(conversation_id)}
+
+    @app.post('/api/ego/chat')
+    async def ego_chat(value: ChatInput):
+        return await app.state.direct.chat(value.text, value.request_id, value.conversation_id, backend=value.backend)
+
+    @app.get('/api/ego/chat/{conversation_id}')
+    async def ego_history(conversation_id: str):
+        return {'events': app.state.direct.events('ego-' + conversation_id)}
+
+    @app.get('/api/minions')
+    async def minions(query: str = ''):
+        return {'minions': app.state.direct.minions(query)}
+
+    @app.post('/api/minions')
+    async def new_minion(value: MinionInput):
+        return app.state.direct.create(value.title, value.backend, value.directory)
+
+    @app.get('/api/minions/{identifier}')
+    async def minion_history(identifier: str):
+        value = app.state.direct.require_minion(identifier)
+        return {**value, 'events': app.state.direct.events('minion-' + identifier)}
+
+    @app.post('/api/minions/{identifier}/chat')
+    async def minion_chat(identifier: str, value: ChatInput):
+        return await app.state.direct.chat(value.text, value.request_id, identifier, minion=True, backend=value.backend)
 
     @app.post('/api/dispatch')
     async def dispatch(value: Dispatch):

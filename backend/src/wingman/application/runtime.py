@@ -9,6 +9,7 @@ import uuid
 import httpx
 
 from wingman.agents.session import AgentSession
+from wingman.agents.policy import bind_policy
 from wingman.clients.tasks import TaskClient, TaskServiceError, key
 
 
@@ -139,6 +140,8 @@ class NodeRuntime:
         self.journal.append(event)
         lock = self.chat_locks.setdefault(event['conversation_id'], asyncio.Lock())
         async with lock:
+            bind_policy(self.config, self.journal, 'Butler:' + event['conversation_id'],
+                        'Butler', event.get('backend'))
             replies = [item for item in self.journal.events(event['conversation_id']) if item.get('reply_to') == event['request_id']]
             if replies:
                 return {'reply': replies[-1], 'events': self.journal.events(event['conversation_id'])}
@@ -152,7 +155,8 @@ class NodeRuntime:
             history = self.journal.events(event['conversation_id'])[-40:]
             prompt = 'Conversation history, including the latest human request:\n' + json.dumps(history)
             session = self.session_factory(self.config, self.journal, identity, 'Butler',
-                'Butler:' + event['conversation_id'], self.config.butler_workspace, callback)
+                'Butler:' + event['conversation_id'], self.config.butler_workspace, callback,
+                **({'backend': event['backend']} if event.get('backend') else {}))
             try:
                 text = await session.run(prompt)
                 error = False
