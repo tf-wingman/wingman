@@ -15,6 +15,7 @@ from wingman.persistence.journal import Journal
 from wingman.config import NodeConfig
 from wingman.application.runtime import NodeRuntime, Unavailable
 from wingman.application.direct import DirectRuntime
+from wingman.interfaces import SurfaceHub
 from wingman.clients.tasks import TaskServiceError
 
 from .models import ChatInput, ChatEvent, ForwardChat, Events, EventQuery, Execution, Dispatch, Settings, MinionInput
@@ -66,6 +67,8 @@ def create_app(config=None, session_factory=AgentSession):
         cluster = Cluster(config, journal)
         runtime = NodeRuntime(config, journal, cluster, session_factory=session_factory)
         app.state.direct = DirectRuntime(config, journal, session_factory=session_factory)
+        app.state.surfaces = SurfaceHub(config, journal, runtime, app.state.direct)
+        app.state.surfaces.start()
         app.state.journal, app.state.cluster, app.state.runtime = journal, cluster, runtime
         app.state.sync_error = None
         background = [asyncio.create_task(cluster.run()), asyncio.create_task(runtime.schedule()),
@@ -76,6 +79,7 @@ def create_app(config=None, session_factory=AgentSession):
             for future in background:
                 future.cancel()
             await asyncio.gather(*background, return_exceptions=True)
+            await app.state.surfaces.close()
             await runtime.close()
             await app.state.direct.close()
             await cluster.close()
@@ -106,6 +110,7 @@ def create_app(config=None, session_factory=AgentSession):
         runtime = app.state.runtime
         return {'service': 'wingman', **app.state.cluster.status(), 'tasks_online': runtime.tasks_online,
                 'ego_available': config.agents, 'default_backend': config.backend,
+                'interfaces': app.state.surfaces.status(),
                 'runtime_error': runtime.error, 'active_agents': [
                     {'task_id': identifier, 'actor': value['actor'], 'mode': value['mode']}
                     for identifier, value in runtime.active.items()], 'sync_error': app.state.sync_error}

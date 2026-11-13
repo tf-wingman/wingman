@@ -7,6 +7,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
+from wingman.interfaces import InterfaceConfig
 
 ID = r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,252}$'
 
@@ -65,6 +66,7 @@ class NodeConfig(BaseModel):
     opencode_bin: str = Field(default='opencode', min_length=1)
     opencode_data: Path | None = None
     secret_file: Path | None = None
+    interfaces: list[InterfaceConfig] = Field(default_factory=list)
     excluded_paths: list[str] = Field(default_factory=list)
     model: str | None = None
     capacity: int = Field(default=2, ge=1, le=64)
@@ -93,6 +95,10 @@ class NodeConfig(BaseModel):
 
     @model_validator(mode='after')
     def validate_layout_and_network(self):
+        if len({item.name for item in self.interfaces}) != len(self.interfaces):
+            raise ValueError('Interface names must be unique')
+        if self.interfaces and (self.secret_file is None or not self.secret_file.is_file()):
+            raise ValueError('Interfaces require a private secret_file')
         if not (self.frontend / 'index.html').is_file():
             raise ValueError('frontend must contain built index.html; build the frontend before startup')
         for field in ['database', 'lock_file', 'files', 'tmp', 'logs', 'butler_workspace', 'codex_home', 'network_file']:
