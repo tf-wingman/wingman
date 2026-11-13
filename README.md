@@ -1,9 +1,10 @@
 # Wingman
 
-Each checkout runs an independent node with a local Codex runtime and a simple
-web chat with Butler. Nodes in a configured network elect a leader. Any node's
-chat routes to that leader's Butler; the leader dispatches work to the other
-nodes over HTTP. Workers execute on their own host.
+Each checkout runs an independent node with OpenCode by default and optional
+Codex sessions. Local Ego talks directly to the human and manages independent
+Minion coding threads. Butler runs on the configured Master (or elected leader
+when no Master is configured), coordinates canonical tasks and dispatches workers
+over HTTP. Workers execute on their own host.
 
 Project and task management belongs to the separate **Wingman Tasks** service.
 Wingman holds only conversation history, election metadata and local execution
@@ -43,9 +44,11 @@ a project on a node share its working directory. There is no implicit repository
 clone or cross-host file synchronization. Butler's working directory must be
 outside the project workspace, normally in configured service-owned file storage.
 
-`codex_home` selects the host's Codex configuration/session storage explicitly;
-it must be provisioned for the selected runtime. Credentials are not copied by
-Wingman. The app-server inherits that configured home and temporary directory.
+`codex_home` selects isolated Codex session storage. `opencode_data` selects
+isolated OpenCode storage (or defaults beneath configured `files`). Optional
+`secret_file` supplies a process-only `OPENAI_API_KEY` to either CLI; personal
+desktop authentication is never copied. `opencode_bin` defaults to `opencode`.
+Keep these machine-specific settings in ignored private configuration.
 Machine-specific forbidden locations belong in `excluded_paths`; these values
 are passed to agent instructions without reading or resolving the excluded paths.
 
@@ -54,7 +57,8 @@ are passed to agent instructions without reading or resolving the excluded paths
 Every node has a copy of the shared network JSON file. It defines `network_id`,
 the central `task_url`, and the complete `nodes` list, each containing a unique
 `node_id`, `host_name`, and `url`. Local configuration selects this node's ID,
-listen interface and port. That ID must exist in the network file and its listen
+listen interface and port. Optional `master_node_id` selects the Master;
+node entries with `enabled: false` remain declared but are not contacted. That ID must exist in the network file and its listen
 port must match its advertised URL. A one-node list is an explicit standalone
 network. Authentication remains deferred.
 
@@ -70,7 +74,8 @@ http://127.0.0.1:57262 for Tasks. Both listen ports are explicitly configured.
 ## Partitions and recovery
 
 Every mutually reachable membership view can elect its own leader, including an
-isolated node. Nodes vote for a deterministic candidate in the same view and
+isolated node. A configured Master has priority when reachable; Butler and task
+scheduling stay exclusively on that Master. Ego remains available locally. Nodes vote for a deterministic candidate in the same view and
 persist terms and votes. On reconnection they converge to one leader and exchange
 conversation events without discarding the histories of former leaders.
 
@@ -158,3 +163,26 @@ Project boundaries and storage decisions are recorded in
 `DIRECTIVES/SPECS/LAYOUT.md`. Build, package, independent CI and draft-release
 procedures live in `DIRECTIVES/RUNBOOKS/DEPLOYMENT.md`. The project owns its own
 `.github/workflows/` and does not require the other project's checkout.
+
+## Direct threads and messaging
+
+Open the web app to talk with local Ego or the Master's Butler. Choose OpenCode
+or Codex before a new conversation starts. Ego can create a new Minion, search
+owned threads by title/content and continue an identified Minion. The Minion
+list in the web app reopens those same durable threads. Runtime choice locks
+when a session starts. Default models and role behavior are in
+`DIRECTIVES/SPECS/AGENTS_AND_INTERFACES.md`.
+
+Configure optional `interfaces` in private node JSON. Each entry has a unique
+`name`, `platform` (`telegram`/`discord`), `agent` (`Butler`/`Ego`), `token_key`
+and `allowlist_key`; Discord also requires `guilds_key`. These keys reference
+`secret_file`, a private key=value file. Allowlists are comma-separated usernames
+(with optional @ prefixes); guild allowlists contain IDs. Put Butler bot entries
+only on the Master and host-specific Ego bot entries on each node. Never commit
+actual names, identifiers or credentials. `/health` reports adapter connectivity.
+
+Telegram is direct-chat text only. Discord responds in DMs or when mentioned in
+an allowed private guild. The database stores context and reply routing across
+both surfaces for the same configured human. `/new opencode <text>` or
+`/new codex <text>` starts a fresh surface conversation. To change only a Minion,
+ask Ego for a new thread using the desired runtime. No voice features are enabled.

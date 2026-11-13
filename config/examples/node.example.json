@@ -13,5 +13,10 @@
   "codex_home": "../../storage/files/codex",
   "codex_bin": "codex",
   "capacity": 2,
-  "frontend": "../../frontend/dist"
+  "frontend": "../../frontend/dist",
+  "backend": "opencode",
+  "opencode_bin": "opencode",
+  "opencode_data": "../../storage/files/opencode",
+  "secret_file": null,
+  "interfaces": []
 }

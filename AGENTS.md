@@ -2,7 +2,9 @@
 
 Each checkout runs an independent node. Use standard distributed systems terms:
 node, cluster, candidate, leader, follower, term, vote, membership, partition.
-The human interface is an unauthenticated web chat with Butler.
+Human interfaces are web chat, Telegram and Discord text. Ego is node-local;
+Butler belongs to the configured Master. Read SPECS/AGENTS_AND_INTERFACES.md under
+DIRECTIVES before changing role policy, thread ownership or message routing.
 Project and task state belongs to the separate wingman-tasks service.
 
 Commit focused changes and push directly to main after appropriate checks.

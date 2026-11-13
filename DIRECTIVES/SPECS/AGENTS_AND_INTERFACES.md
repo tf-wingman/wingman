@@ -1,0 +1,61 @@
+# Agents and human interfaces
+
+New sessions default to the OpenCode CLI (ACP v1). Codex app-server is an explicit
+pre-start choice. Persist runtime/model/effort with session ownership; never
+switch a started thread between runtimes. Preserve existing Codex threads.
+
+| Roles | Model | Reasoning |
+| --- | --- | --- |
+| Butler, ProductMaster, TechMaster | GPT 6.1 Sol | Medium |
+| CorporateFixer, Seeker, Hunter | GPT 6.1 Sol | High |
+| Ego, Minion, Worker and other roles | GPT 6.1 Terra | High |
+
+A deployment can configure a Master node, which takes election priority when
+reachable. Only that node runs Butler and schedules canonical tasks. Partition
+membership can still elect a local leader, but does not move Butler away from
+the configured Master. Without a configured Master, Butler follows leadership.
+
+Ego is available on every enabled node regardless of leadership or Tasks
+availability. It talks directly to the human, bypassing Tasks and the planning/
+worker infrastructure. Ego creates independent Minion coding threads. Honor an
+explicit new-thread request. For ambiguous continuation, search only owned
+Minions and ask the human if the matching thread or intent remains unclear.
+Never inspect/resume Butler, planning, worker, repair, research, desktop or other
+unmanaged runtime threads. The Minion registry, history and policy are durable
+node-local SQLite records, separate from Butler gossip. Only owned Minion IDs
+can be resumed through Ego tools or the Minion API.
+
+Telegram and Discord are text input/output surfaces, never context stores.
+Wingman stores accepted input, conversation history, deduplication and delivery
+progress in SQLite. Replies return through the same bot and channel as input.
+The configured Telegram and Discord usernames all represent one human, sharing
+conversation context per agent on a node. Platform histories are never fetched.
+Telegram accepts private text messages only. Discord accepts DMs, or direct bot
+mentions in configured private guild IDs. Ignore bot senders, non-whitelisted
+usernames, other guilds and unmentioned guild messages. Never enable voice or
+Realtime audio. Username filtering is a temporary prototype gate, not strong
+authentication; account renames require private configuration updates.
+
+Private configuration maps each bot to Butler or local Ego, references a token
+key, username allowlist key and (Discord) guild-ID allowlist key in `secret_file`.
+Never commit bot/user/server names, IDs, tokens, addresses or deployment paths.
+Use process-only API credentials for isolated CLI runtimes; do not duplicate
+personal desktop authentication. OpenCode callbacks use an ephemeral, token-bound
+loopback MCP bridge exposing only that agent's tools. Its private port is local
+IPC; deployed LAN services select configured ports in 57260–57270.
+
+Messaging commands `/new opencode <text>` and `/new codex <text>` start a fresh
+shared surface conversation with the selected runtime. Normal language can ask
+Ego for a new Minion or continuation by ID/title. Web chat supports Ego/Butler
+selection, pre-start runtime choice and owned Minion search/resume.
+
+Reply delivery retries unsent chunks after failure/restart. A crash between
+provider send and local acknowledgement can duplicate the last chunk: external
+APIs do not offer a common exactly-once delivery transaction. Interrupted model
+requests are retained for inspection and are never silently rerun as new turns.
+
+Declare inactive fleet nodes with `enabled: false`; they are not probed. Validate
+on the local node first, finish regression checks/docs, commit and push, then
+update remote checkouts/configuration and enable fleet membership. Validate each
+node's view, central Tasks access and pairwise reachability after rollout.
+All actual paths, node identities and live evidence stay in ignored local files.

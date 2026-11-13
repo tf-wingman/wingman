@@ -31,7 +31,9 @@ a majority of the configured cluster and deliberately stop minority partitions.
 Here multiple partitions may have leaders simultaneously, as required. Election
 terms do not establish a globally serializable history across partitions.
 
-Any node's chat endpoint forwards requests to the elected leader's Butler.
+Any node's Butler chat endpoint forwards requests to the elected leader. An
+optional configured Master takes election priority and exclusively runs Butler
+and task scheduling. Ego and its Minions remain local on every enabled node.
 Conversation records have stable IDs and are exchanged after rejoin. Responses
 and request IDs are durable so retries do not silently create another turn.
 The leader dispatches tasks over HTTP; each receiving node executes locally.
@@ -61,10 +63,11 @@ uncertain external effects still require inspection.
 
 ## Verification required before completion
 
-For this rework, deploy and verify only on the current host; do not modify or
-restart remote hosts. Verify Python-only startup, required configuration, shared
+For staged rollout, declare remote nodes disabled and validate locally first.
+After regression checks, documentation, commit and push, deploy and enable peers. Verify Python-only startup, required configuration, shared
 network configuration, local agent execution and actor attribution. Partition and
 rejoin semantics are exercised by the simulated-network tests.
-Build and test a small mock web application through the actual task workflow.
+Validate direct Ego/Minion creation and continuation through actual CLI runtimes,
+and retain task-workflow regression coverage.
 Keep measured live evidence outside tracked files; do not substitute this plan
 or unit tests for the deployment acceptance checks.

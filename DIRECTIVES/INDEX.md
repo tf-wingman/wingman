@@ -10,3 +10,6 @@ SPECS/LAYOUT.md defines independent project/component ownership and explicit
 configuration/storage decisions. RUNBOOKS/DEPLOYMENT.md owns this project's
 build, package, supervisor and release workflow. contracts/README.md describes
 the pinned Tasks consumer contract.
+
+SPECS/AGENTS_AND_INTERFACES.md records runtime defaults, Ego/Minion ownership,
+text adapter routing, temporary private allowlists and staged fleet rollout.
