@@ -4,6 +4,8 @@ import json
 import time
 
 from wingman.agents.codex import Codex
+from wingman.agents.opencode import OpenCode
+from wingman.agents.policy import bind_policy
 
 
 def tool(name, description, properties, required=()):
@@ -107,11 +109,16 @@ review and stop. Keep any delivered web service running and include its URL and 
 
 
 class AgentSession:
-    def __init__(self, config, journal, identity, role, session_key, cwd, callback, on_step=None, transport=Codex):
+    def __init__(self, config, journal, identity, role, session_key, cwd, callback, on_step=None,
+                 transport=None, backend=None, tools=None, instructions=None):
         self.config, self.journal, self.identity = config, journal, identity
         self.role, self.session_key, self.cwd = role, session_key, cwd
         self.callback, self.on_step = callback, on_step
-        self.transport = transport(config, self.event, self.request)
+        self.policy = bind_policy(config, journal, session_key, role, backend)
+        self.transport = (transport or (OpenCode if self.policy.backend == 'opencode' else Codex))(
+            config, self.event, self.request)
+        self.tools = TOOLS if tools is None else tools
+        self.instructions = instructions
         self.done = None
         self.messages = []
         self.turn_id = None
@@ -151,23 +158,26 @@ class AgentSession:
 
     async def run(self, prompt):
         self.cwd.mkdir(parents=True, exist_ok=True)
-        self.done = asyncio.get_running_loop().create_future()
         try:
             await self.transport.start()
-            params = {'cwd': str(self.cwd), 'approvalPolicy': 'never', 'sandbox': 'danger-full-access',
-                      'developerInstructions': charter(self.identity, self.role, self.cwd, self.config.task_url,
-                                                       self.config.excluded_paths)}
-            if self.config.model:
-                params['model'] = self.config.model
+            instructions = self.instructions or charter(self.identity, self.role, self.cwd,
+                                                        self.config.task_url, self.config.excluded_paths)
             prior = self.journal.get('thread:' + self.session_key)
+            if isinstance(self.transport, OpenCode):
+                return await self.transport.run(self.cwd, prior, prompt, instructions, self.tools,
+                    self.callback, self.policy.model, self.policy.effort,
+                    lambda value: self.journal.set('thread:' + self.session_key, value))
+            self.done = asyncio.get_running_loop().create_future()
+            params = {'cwd': str(self.cwd), 'approvalPolicy': 'never', 'sandbox': 'danger-full-access',
+                      'developerInstructions': instructions, 'model': self.policy.model}
             if prior:
                 response = await self.transport.rpc('thread/resume', {**params, 'threadId': prior, 'excludeTurns': True})
             else:
-                response = await self.transport.rpc('thread/start', {**params, 'dynamicTools': TOOLS})
+                response = await self.transport.rpc('thread/start', {**params, 'dynamicTools': self.tools})
             thread_id = response['thread']['id']
             self.journal.set('thread:' + self.session_key, thread_id)
             response = await self.transport.rpc('turn/start', {'threadId': thread_id,
-                'input': [{'type': 'text', 'text': prompt}]})
+                'effort': self.policy.effort, 'input': [{'type': 'text', 'text': prompt}]})
             self.turn_id = response['turn']['id']
             turn = await asyncio.wait_for(self.done, timeout=3600)
             if turn['status'] != 'completed':

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+from typing import Literal
 import tempfile
 from urllib.parse import urlsplit
 
@@ -60,6 +61,10 @@ class NodeConfig(BaseModel):
     butler_workspace: Path
     codex_home: Path
     codex_bin: str = Field(min_length=1)
+    backend: Literal['opencode', 'codex'] = 'opencode'
+    opencode_bin: str = Field(default='opencode', min_length=1)
+    opencode_data: Path | None = None
+    secret_file: Path | None = None
     excluded_paths: list[str] = Field(default_factory=list)
     model: str | None = None
     capacity: int = Field(default=2, ge=1, le=64)
@@ -71,9 +76,11 @@ class NodeConfig(BaseModel):
     _config_path: Path | None = PrivateAttr(default=None)
 
     @field_validator('frontend', 'network_file', 'database', 'lock_file', 'files', 'tmp', 'logs',
-                     'workspace', 'butler_workspace', 'codex_home', mode='before')
+                     'workspace', 'butler_workspace', 'codex_home', 'opencode_data', 'secret_file', mode='before')
     @classmethod
     def path(cls, value, info: ValidationInfo):
+        if value is None and info.field_name in {'opencode_data', 'secret_file'}:
+            return None
         if not isinstance(value, (str, os.PathLike)) or not str(value).strip():
             raise ValueError('Path must not be empty')
         path = Path(value).expanduser()
