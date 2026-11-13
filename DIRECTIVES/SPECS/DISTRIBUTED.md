@@ -4,8 +4,8 @@ Every node runs the same service, a local agent runtime, local conversation and
 execution journals, and its own configuration. HTTP replaces SSH launchers in
 the running system. SSH is only an installation and operations tool.
 
-The default Wingman TCP port is 57261. The separate wingman-tasks service uses
-57262. Both are in the IANA Dynamic/Private range (49152–65535), which has no
+The example configurations use TCP port 57261 for Wingman and 57262 for the
+separate wingman-tasks service. Listen ports must be configured explicitly. Both are in the IANA Dynamic/Private range (49152–65535), which has no
 assigned services. These choices avoid registered service defaults, but cannot
 guarantee an unused local port: check listeners before deployment. Both ports
 are configurable. There is no authentication in this initial trusted-network
