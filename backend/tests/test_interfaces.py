@@ -217,3 +217,86 @@ async def test_five_adapters_route_only_to_single_visible_wingman():
         assert clients[0].ready and clients[0].error is None
     finally:
         for client in clients: await client.close()
+
+
+@pytest.mark.parametrize('content,parsed,broadcast', [
+    ('@here Report your model', True, True),
+    ('Hello @here! Report your specs', True, True),
+    ('@here', True, True),
+    ('@here Report your model', False, False),
+    ('@everyone Report your model', True, False),
+    ('`@here`', True, False),
+    ('@everyone ```\n@here\n```', True, False),
+    ('@everyone ``code ` @here``', True, False),
+    (r'@everyone \@here', True, False),
+    ('@hereafter', True, False),
+    ('email@here', True, False),
+    ('@here Keep `@here` in the example', True, True),
+])
+def test_here_requires_real_token_and_gateway_mass_mention_flag(content, parsed, broadcast):
+    from wingman.interfaces import discord_here
+    message = Obj(author=Obj(bot=False, name='Allowed'), guild=Obj(id=1),
+        mentions=[], mention_everyone=parsed, content=content, channel=Obj(id=42), id=3)
+    assert discord_here(message) is broadcast
+    result = discord_input(message, 99, {'allowed'}, {'1'}, wingman_bot_ids={99, 100})
+    if broadcast and content != '@here':
+        assert result is not None
+    else:
+        assert result is None
+    if content == '@here Keep `@here` in the example':
+        assert result['text'] == 'Keep `@here` in the example'
+    # Legacy deployments and bots outside the configured registry do not broadcast.
+    assert discord_input(message, 99, {'allowed'}, {'1'}) is None
+    assert discord_input(message, 99, {'allowed'}, {'1'}, wingman_bot_ids={100}) is None
+
+
+@pytest.mark.asyncio
+async def test_here_broadcasts_once_to_five_bots_and_keeps_allowlists_and_delivery(tmp_path):
+    from wingman.interfaces import Discord
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    runtime = Obj(chat=AsyncMock(return_value={'reply': {'text': 'Butler facts'}}))
+    direct = Obj(chat=AsyncMock(return_value={'reply': {'text': 'Ego facts'}}))
+    hub = SurfaceHub(config, journal, runtime, direct)
+    ids = {99, 100, 101, 102, 103}
+    clients = []
+    message = Obj(author=Obj(bot=False, name='Allowed'), guild=Obj(id=1), mentions=[Obj(id=99)],
+        mention_everyone=True, content='@here Report your model, effort and machine specs', channel=Obj(id=42), id=3)
+    try:
+        for identifier in sorted(ids):
+            spec = InterfaceConfig(name='bot'+str(identifier), platform='discord',
+                agent='Butler' if identifier == 99 else 'Ego', token_key='TOKEN', allowlist_key='USERS')
+            client = Discord(spec, 'test-token', {'allowed'}, {'1'}, hub, ids)
+            client._connection.user = Obj(id=identifier)
+            client.sole_wingman_in_room = AsyncMock(side_effect=AssertionError('Broadcast must skip room lookups'))
+            client.send = AsyncMock()
+            client.ready = True
+            clients.append(client); hub.adapters[spec.name] = client
+            await client.on_message(message); await client.on_message(message)
+        records = [json.loads(row[0]) for row in journal.db.execute('select value from interface_inbox')]
+        assert len(records) == 5  # repeats deduplicate per bot, not across all bots
+        for record in records:
+            assert record['text'] == 'Report your model, effort and machine specs'
+            await hub.process(record)
+            assert record['state'] == 'sent'
+        assert runtime.chat.await_count == 1 and direct.chat.await_count == 4
+        for client in clients:
+            client.send.assert_awaited_once()
+            value, reply = client.send.call_args.args
+            assert value['channel'] == '42' and value['message'] == '3'
+            client.sole_wingman_in_room.assert_not_awaited()
+        # A real @here cannot bypass either whitelist or the bot-author filter.
+        for changes in [dict(author=Obj(bot=False, name='Stranger')), dict(author=Obj(bot=True, name='Allowed')),
+                        dict(guild=Obj(id=2))]:
+            blocked = Obj(**{**vars(message), **changes, 'id': 4})
+            for client in clients: await client.on_message(blocked)
+        assert journal.db.execute('select count(*) from interface_inbox').fetchone()[0] == 5
+    finally:
+        for client in clients: await client.close()
+        journal.close()
+
+
+def test_here_does_not_change_dm_content_or_require_a_registry():
+    message = Obj(author=Obj(bot=False, name='Allowed'), guild=None, mentions=[],
+                  mention_everyone=True, content='@here Hello', channel=Obj(id=42), id=3)
+    assert discord_input(message, 99, {'allowed'}, set())['text'] == '@here Hello'

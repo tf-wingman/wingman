@@ -57,6 +57,12 @@ Unknown membership or lookup failures require an explicit mention. An empty
 registry preserves mention-only guild routing. This feature requires Message
 Content Intent enabled in Discord; the client requests it when the registry is
 nonempty. Ignore bot senders, non-whitelisted usernames and other guilds.
+A real `@here` mention broadcasts to every registered Wingman bot with access to
+that room, including when an individual bot is also mentioned. Require Discord's
+mass-mention flag and an unescaped `@here` token outside code spans/fences;
+`@everyone` alone does not broadcast. Skip sole-bot membership lookups for a
+broadcast and remove its `@here` routing tokens from the agent request, preserving
+code content. Each adapter retains its own durable deduplication and reply route.
 Never enable voice or
 Realtime audio. Username filtering is a temporary prototype gate, not strong
 authentication; account renames require private configuration updates.

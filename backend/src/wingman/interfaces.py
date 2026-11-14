@@ -37,16 +37,31 @@ def telegram_input(update, allowed):
     return {'text': msg['text'], 'channel': str(msg['chat']['id']), 'message': str(msg['message_id'])}
 
 
+# Skip code spans/fences and escaped tokens; the gateway flag must also confirm
+# a real mass mention. Discord uses the same flag for @here and @everyone.
+DISCORD_HERE = re.compile(r'(`+).*?\1|(?<![\w\\])@here(?!\w)', re.DOTALL)
+
+
+def discord_here(message):
+    return bool(getattr(message, 'mention_everyone', False) and any(
+        match[1] is None for match in DISCORD_HERE.finditer(message.content)))
+
+
 def discord_input(message, bot_id, allowed, guilds, *, sole_wingman=False, wingman_bot_ids=()):
     if message.author.bot or message.author.name.casefold() not in allowed:
         return None
+    broadcast = False
     if message.guild:
         mentions = {u.id for u in message.mentions}
         if str(message.guild.id) not in guilds:
             return None
-        if bot_id not in mentions and not (sole_wingman and not mentions.intersection(wingman_bot_ids)):
+        broadcast = bot_id in wingman_bot_ids and discord_here(message)
+        if (bot_id not in mentions and not broadcast
+                and not (sole_wingman and not mentions.intersection(wingman_bot_ids))):
             return None
     text = re.sub(r'<@!?' + str(bot_id) + r'>', '', message.content).strip()
+    if broadcast:
+        text = DISCORD_HERE.sub(lambda match: match[0] if match[1] else '', text).strip()
     if not text:
         return None
     return {'text': text, 'channel': str(message.channel.id), 'message': str(message.id)}
@@ -165,6 +180,7 @@ class Discord(discord.Client):
             if str(message.guild.id) not in self.allowed_guilds:
                 return
             if (message.content.strip()
+                    and not (self.user.id in self.wingman_bot_ids and discord_here(message))
                     and not {u.id for u in message.mentions}.intersection(self.wingman_bot_ids | {self.user.id})):
                 sole = await self.sole_wingman_in_room(message)
         value = discord_input(message, self.user.id, self.allowed, self.allowed_guilds,
