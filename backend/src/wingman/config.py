@@ -37,7 +37,16 @@ class NetworkConfig(BaseModel):
     task_url: str
     nodes: list[NetworkNode] = Field(min_length=1, max_length=101)
     master_node_id: str | None = None
+    discord_bot_ids: list[str] = Field(default_factory=list, max_length=101)
     _task_url = field_validator('task_url')(origin)
+
+    @field_validator('discord_bot_ids')
+    @classmethod
+    def discord_ids(cls, value):
+        if (any(not v.isascii() or not v.isdigit() or int(v) <= 0 for v in value)
+                or len(value) != len(set(value))):
+            raise ValueError('Discord bot IDs must be unique positive numeric IDs')
+        return value
 
     @model_validator(mode='after')
     def unique_nodes(self):
@@ -164,6 +173,10 @@ class NodeConfig(BaseModel):
     @property
     def task_url(self):
         return self._network.task_url
+
+    @property
+    def discord_bot_ids(self):
+        return self._network.discord_bot_ids
 
     url = staticmethod(origin)
 

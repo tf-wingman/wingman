@@ -1,5 +1,6 @@
 {
   "network_id": "development",
+  "discord_bot_ids": [],
   "task_url": "http://127.0.0.1:57262",
   "nodes": [
     {

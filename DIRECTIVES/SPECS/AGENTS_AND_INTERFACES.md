@@ -40,8 +40,19 @@ progress in SQLite. Replies return through the same bot and channel as input.
 The configured Telegram and Discord usernames all represent one human, sharing
 conversation context per agent on a node. Platform histories are never fetched.
 Telegram accepts private text messages only. Discord accepts DMs, or direct bot
-mentions in configured private guild IDs. Ignore bot senders, non-whitelisted
-usernames, other guilds and unmentioned guild messages. Never enable voice or
+mentions in configured private guild IDs. With a complete `discord_bot_ids`
+registry in the shared network configuration, an unmentioned message also engages
+the sole Wingman bot with access to that room, provided no other registered
+Wingman bot is mentioned. Only these explicit bot IDs count; unrelated bots do
+not affect routing. Resolve guild membership through REST and check channel
+visibility, including private-thread membership unless the bot can manage threads.
+Offline Wingman bots still count if they can access the room. Administrator bots
+can access every ordinary private channel, regardless of its overrides.
+Unknown membership or lookup failures require an explicit mention. An empty
+registry preserves mention-only guild routing. This feature requires Message
+Content Intent enabled in Discord; the client requests it when the registry is
+nonempty. Ignore bot senders, non-whitelisted usernames and other guilds.
+Never enable voice or
 Realtime audio. Username filtering is a temporary prototype gate, not strong
 authentication; account renames require private configuration updates.
 

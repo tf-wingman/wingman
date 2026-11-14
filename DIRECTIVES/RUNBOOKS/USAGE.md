@@ -173,7 +173,21 @@ only on the Master and host-specific Ego bot entries on each node. Never commit
 actual names, identifiers or credentials. `/health` reports adapter connectivity.
 
 Telegram is direct-chat text only. Discord responds in DMs or when mentioned in
-an allowed private guild. The database stores context and reply routing across
+an allowed private guild. For unmentioned messages in a room with exactly one
+Wingman bot, set `discord_bot_ids` in every node's shared network configuration
+to the complete set of Discord bot user IDs for Butler and every Ego. An empty
+list preserves mention-only guild behavior. Enable Message Content Intent for
+each Discord application before setting this list and restarting nodes.
+Unrelated Discord bots do not count. A mention of another registered Wingman bot
+suppresses implicit routing; explicit mentions of this bot still work in shared
+rooms. The user and guild allowlists, DM routing and durable delivery are unchanged.
+Membership failures/timeouts require a mention instead of guessing. Private
+threads also check thread membership unless another bot has Manage Threads.
+Bots with Administrator can see every ordinary private channel; use scoped roles
+and channel visibility overrides if each channel should have a different sole bot.
+Gateway resume restores Discord readiness so queued replies can continue.
+
+The database stores context and reply routing across
 both surfaces for the same configured human. `/new opencode <text>` or
 `/new codex <text>` starts a fresh surface conversation. To change only a Minion,
 ask Ego for a new thread using the desired runtime. No voice features are enabled.

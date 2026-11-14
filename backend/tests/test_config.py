@@ -86,3 +86,21 @@ def test_missing_frontend_prevents_storage_creation(tmp_path):
         NodeConfig(**values)
     assert not config.database.exists()
     assert not config.files.exists()
+
+
+@pytest.mark.parametrize('ids', [['123', '123'], ['0'], ['-1'], ['bot'], ['１２３']])
+def test_network_rejects_invalid_discord_registry(tmp_path, ids):
+    from wingman.config import NetworkConfig
+    config = config_for(tmp_path)
+    network = json.loads(config.network_file.read_text())
+    with pytest.raises(ValidationError, match='Discord bot IDs'):
+        NetworkConfig.model_validate({**network, 'discord_bot_ids': ids})
+
+
+def test_network_exposes_explicit_discord_registry(tmp_path):
+    config = config_for(tmp_path)
+    assert config.discord_bot_ids == []  # existing deployments remain mention-only
+    network = json.loads(config.network_file.read_text())
+    network['discord_bot_ids'] = ['123', '456']
+    config.network_file.write_text(json.dumps(network))
+    assert NodeConfig.load(config._config_path).discord_bot_ids == ['123', '456']

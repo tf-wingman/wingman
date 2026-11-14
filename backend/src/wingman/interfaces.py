@@ -37,11 +37,15 @@ def telegram_input(update, allowed):
     return {'text': msg['text'], 'channel': str(msg['chat']['id']), 'message': str(msg['message_id'])}
 
 
-def discord_input(message, bot_id, allowed, guilds):
+def discord_input(message, bot_id, allowed, guilds, *, sole_wingman=False, wingman_bot_ids=()):
     if message.author.bot or message.author.name.casefold() not in allowed:
         return None
-    if message.guild and (str(message.guild.id) not in guilds or bot_id not in [u.id for u in message.mentions]):
-        return None
+    if message.guild:
+        mentions = {u.id for u in message.mentions}
+        if str(message.guild.id) not in guilds:
+            return None
+        if bot_id not in mentions and not (sole_wingman and not mentions.intersection(wingman_bot_ids)):
+            return None
     text = re.sub(r'<@!?' + str(bot_id) + r'>', '', message.content).strip()
     if not text:
         return None
@@ -102,13 +106,44 @@ class Telegram:
 
 
 class Discord(discord.Client):
-    def __init__(self, spec, token, allowed, guilds, hub):
+    def __init__(self, spec, token, allowed, guilds, hub, wingman_bot_ids=()):
         intents = discord.Intents.none()
         intents.guilds = intents.guild_messages = intents.dm_messages = True
+        # Opt in only for deployments that configure the complete bot registry.
+        intents.message_content = bool(wingman_bot_ids)
         super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none(),
                          max_messages=None, enable_debug_events=False)
         self.spec, self.token, self.allowed, self.allowed_guilds, self.hub = spec, token, allowed, guilds, hub
         self.ready, self.error = False, None
+        self.wingman_bot_ids = {int(value) for value in wingman_bot_ids}
+
+    async def sole_wingman_in_room(self, message):
+        if self.user.id not in self.wingman_bot_ids:
+            return False
+        try:
+            async with asyncio.timeout(10):
+                for identifier in self.wingman_bot_ids - {self.user.id}:
+                    # An incomplete gateway member cache cannot prove absence.
+                    # Inspect only registered Wingman IDs, never arbitrary bots.
+                    try:
+                        member = await message.guild.fetch_member(identifier)
+                    except discord.NotFound:
+                        continue
+                    permissions = message.channel.permissions_for(member)
+                    if not permissions.view_channel:
+                        continue
+                    if (isinstance(message.channel, discord.Thread) and message.channel.is_private()
+                            and not permissions.manage_threads):
+                        try:
+                            await message.channel.fetch_member(identifier)
+                        except discord.NotFound:
+                            continue
+                    # Offline bots still count if they can access the room.
+                    return False
+                return True
+        except (discord.HTTPException, TimeoutError):
+            # Require an explicit mention when room access cannot be determined.
+            return False
 
     async def on_ready(self):
         self.ready, self.error = True, None
@@ -116,11 +151,24 @@ class Discord(discord.Client):
     async def on_disconnect(self):
         self.ready = False
 
+    async def on_resumed(self):
+        self.ready, self.error = True, None
+
     async def on_error(self, event, *args, **kwargs):
         self.error = 'Discord event failed'
 
     async def on_message(self, message):
-        value = discord_input(message, self.user.id, self.allowed, self.allowed_guilds)
+        if message.author.bot or message.author.name.casefold() not in self.allowed:
+            return
+        sole = False
+        if message.guild:
+            if str(message.guild.id) not in self.allowed_guilds:
+                return
+            if (message.content.strip()
+                    and not {u.id for u in message.mentions}.intersection(self.wingman_bot_ids | {self.user.id})):
+                sole = await self.sole_wingman_in_room(message)
+        value = discord_input(message, self.user.id, self.allowed, self.allowed_guilds,
+                              sole_wingman=sole, wingman_bot_ids=self.wingman_bot_ids)
         if value:
             self.hub.enqueue(self.spec, value)
 
@@ -154,7 +202,8 @@ class SurfaceHub:
                 guilds = set(private.get(spec.guilds_key, '').split(',')) if spec.guilds_key else set()
                 if not guilds or '' in guilds or not all(g.strip().isdigit() for g in guilds):
                     raise ValueError('Discord requires private allowed guild IDs')
-                adapter = Discord(spec, private[spec.token_key], allowed, {g.strip() for g in guilds}, self)
+                adapter = Discord(spec, private[spec.token_key], allowed, {g.strip() for g in guilds}, self,
+                                  config.discord_bot_ids)
             self.adapters[spec.name] = adapter
 
     def enqueue(self, spec, value):
