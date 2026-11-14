@@ -34,14 +34,50 @@ async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_pat
     async def callback(name, arguments):
         return {'actor': 'Butler@node-a'}
     try:
+        Transport.calls = []
         for _ in range(2):
             session = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'conversation-1',
-                                   config.workspace, callback, transport=Transport)
+                                   config.butler_workspace, callback, transport=Transport)
             assert await session.run('Hello') == 'Hello'
+            method, params = Transport.calls[-2]
+            assert params['cwd'] == str(config.butler_workspace)
+            assert f'The configured project root on this host is {config.workspace}.' in params['developerInstructions']
+            assert f'Your current working directory is {config.butler_workspace}.' in params['developerInstructions']
         assert Transport.calls[-2][0] == 'thread/resume'
         assert journal.get('thread:conversation-1') == 'durable-thread'
         response = await session.request({'method': 'item/tool/call', 'params': {'tool': 'wm_cluster', 'arguments': '{}'}})
         assert json.loads(response['contentItems'][0]['text'])['actor'] == 'Butler@node-a'
+    finally:
+        journal.close()
+
+
+@pytest.mark.asyncio
+async def test_opencode_gets_project_root_on_new_and_resumed_butler_turns(tmp_path):
+    from wingman.agents.opencode import OpenCode
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    calls = []
+    class Runtime(OpenCode):
+        async def start(self):
+            pass
+        async def run(self, cwd, prior, prompt, instructions, tools, callback, model, effort, save):
+            calls.append((cwd, prior, instructions))
+            save('owned-session')
+            return 'Located project'
+        async def close(self):
+            pass
+    async def callback(*args):
+        raise AssertionError('No tool call expected')
+    try:
+        for _ in range(2):
+            session = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'discovery',
+                                   config.butler_workspace, callback, transport=Runtime)
+            assert await session.run('Find the existing project') == 'Located project'
+        assert [c[1] for c in calls] == [None, 'owned-session']
+        for cwd, _, instructions in calls:
+            assert cwd == config.butler_workspace
+            assert f'The configured project root on this host is {config.workspace}.' in instructions
+            assert 'inspect the configured project root' in instructions
     finally:
         journal.close()
 

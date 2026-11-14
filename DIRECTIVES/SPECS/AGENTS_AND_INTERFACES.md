@@ -15,6 +15,14 @@ reachable. Only that node runs Butler and schedules canonical tasks. Partition
 membership can still elect a local leader, but does not move Butler away from
 the configured Master. Without a configured Master, Butler follows leadership.
 
+Every task-agent turn receives both its current working directory and the
+configured project root. Butler's private working directory holds coordinator
+state; it is not the project root or an inventory of repositories. For a named
+existing project, Butler checks the local project root and the matching
+repository's instructions before asking for a location. Tasks records need not
+already contain that repository. Register an existing repository using its
+directory name as the project ID so task execution targets the same directory.
+
 Ego is available on every enabled node regardless of leadership or Tasks
 availability. It talks directly to the human, bypassing Tasks and the planning/
 worker infrastructure. Ego creates independent Minion coding threads. Ego creation requires and runs the complete initial task;

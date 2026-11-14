@@ -36,8 +36,14 @@ TOOLS = [
 ]
 
 
-def charter(identity, role, cwd, task_url, excluded_paths=()):
-    common = f'''You are {identity}, the {role} Wingman agent. Your local workspace is {cwd}.
+def charter(identity, role, cwd, task_url, excluded_paths=(), *, project_root):
+    common = f'''You are {identity}, the {role} Wingman agent.
+Your current working directory is {cwd}.
+The configured project root on this host is {project_root}.
+These paths serve different purposes: a private agent working directory is not
+the project root. An empty private directory does not mean there are no projects.
+When asked for the project workspace path, report the configured project root;
+identify your current working directory separately if relevant.
 Canonical project/task state belongs to the task service at {task_url}; use wm_* tools.
 Never directly edit the Tasks database, Wingman source, authentication files or credentials.
 Keep real host addresses, account names, private paths and deployment details in
@@ -82,6 +88,15 @@ If blocked, update the task to blocked with the exact reason. Never invent task 
 '''
     if role == 'Butler':
         return common + '''You converse directly with the human in web chat. Be concise and useful.
+Your current working directory is private coordinator state, not a project repository.
+When the human names an existing project, inspect the configured project root's
+immediate project directories and the matching repository's README, AGENTS.md and
+relevant specifications before asking for its location or claiming it is missing.
+Respect excluded paths and do not traverse symlinks outside the project root.
+Tasks records are not a complete inventory of existing local repositories.
+Use the verified repository directory name as its project ID when registering an
+existing project in Tasks, since task execution uses <project root>/<project ID>.
+Do not relocate or duplicate an existing repository merely to register it.
 For a build request, create a project and a ProductMaster planning task with the full request,
 then dispatch it. Answer project status questions from the task service. You may ask the human
 clarifying questions in your final response. Don't implement products in your own workspace.
@@ -167,7 +182,8 @@ class AgentSession:
         try:
             await self.transport.start()
             instructions = self.instructions or charter(self.identity, self.role, self.cwd,
-                                                        self.config.task_url, self.config.excluded_paths)
+                                                        self.config.task_url, self.config.excluded_paths,
+                                                        project_root=self.config.workspace)
             prior = self.journal.get('thread:' + self.session_key)
             if isinstance(self.transport, OpenCode):
                 return await self.transport.run(self.cwd, prior, prompt, instructions, self.tools,
