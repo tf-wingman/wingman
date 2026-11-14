@@ -187,14 +187,12 @@ Bots with Administrator can see every ordinary private channel; use scoped roles
 and channel visibility overrides if each channel should have a different sole bot.
 Gateway resume restores Discord readiness so queued replies can continue.
 
-Use `@here` followed by a request to engage all registered Wingman bots that can
-access the channel. For example, ask `@here Report your model, reasoning effort
-and machine specs`. Each replies independently through its own bot. The message
+Use `@here` followed by any request to engage all registered Wingman bots that can
+access the channel. Each replies independently through its own bot. The message
 must be a real Discord mass mention from an allowed user in an allowed guild;
 plain/escaped/code-quoted text and `@everyone` alone do not broadcast. Existing
-individual mentions, sole-bot routing and DMs continue to work. Agents receive
-their actual bound session policy and fresh local hardware measurements for
-these reports; changing a role default does not change a started session's policy.
+individual mentions, sole-bot routing and DMs continue to work. The request is
+handled normally by each agent; `@here` only changes which bots engage.
 
 The database stores context and reply routing across
 both surfaces for the same configured human. `/new opencode <text>` or
