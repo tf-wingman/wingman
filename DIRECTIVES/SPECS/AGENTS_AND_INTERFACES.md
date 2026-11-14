@@ -34,11 +34,6 @@ Its default result contains only reachable node names (node IDs). Agents can
 request `details: true` for the coordination view and basic telemetry when useful.
 It does not execute hardware probes or replace normal host diagnostic tools.
 The scheduler uses the internal coordination view independently of this lookup.
-Butler can use native runtime tools for authorized read-only operations, including
-SSH to configured fleet hosts under the same account using existing access.
-This does not permit bypassing task dispatch by launching agent runtimes over SSH.
-Omitted metadata fields do not establish that requested information is unavailable;
-an incomplete lookup calls for investigation, with actual errors reported if blocked.
 
 Ego is available on every enabled node regardless of leadership or Tasks
 availability. It talks directly to the human, bypassing Tasks and the planning/

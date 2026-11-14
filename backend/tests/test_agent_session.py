@@ -45,8 +45,6 @@ async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_pat
             assert f'Your current working directory is {config.butler_workspace}.' in params['developerInstructions']
             assert 'Use wm_cluster to choose' not in params['developerInstructions']
             assert 'wm_cluster is optional' in params['developerInstructions']
-            assert 'read-only SSH to configured fleet hosts' in params['developerInstructions']
-            assert 'actual attempted operation' in params['developerInstructions']
         assert Transport.calls[-2][0] == 'thread/resume'
         assert journal.get('thread:conversation-1') == 'durable-thread'
         response = await session.request({'method': 'item/tool/call', 'params': {'tool': 'wm_cluster', 'arguments': '{}'}})
