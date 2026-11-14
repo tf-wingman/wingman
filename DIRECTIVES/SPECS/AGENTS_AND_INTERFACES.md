@@ -4,11 +4,6 @@ New sessions default to the OpenCode CLI (ACP v1). Codex app-server is an explic
 pre-start choice. Persist runtime/model/effort with session ownership; never
 switch a started thread between runtimes. Preserve existing Codex threads.
 
-Every new or resumed turn, including Ego and Minion turns, receives runtime facts
-with its bound model, backend and reasoning effort, agent/host identity, capacity
-and freshly measured machine specs. Use these facts for self-reports instead of
-inferring settings from role defaults or previous conversation messages.
-
 | Roles | Model | Reasoning |
 | --- | --- | --- |
 | Butler, ProductMaster, TechMaster | GPT 6.1 Sol | Medium |

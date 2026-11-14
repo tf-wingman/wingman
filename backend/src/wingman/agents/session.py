@@ -6,7 +6,6 @@ import time
 from wingman.agents.codex import Codex
 from wingman.agents.opencode import OpenCode
 from wingman.agents.policy import bind_policy
-from wingman.cluster import hardware
 
 
 def tool(name, description, properties, required=()):
@@ -185,14 +184,6 @@ class AgentSession:
             instructions = self.instructions or charter(self.identity, self.role, self.cwd,
                                                         self.config.task_url, self.config.excluded_paths,
                                                         project_root=self.config.workspace)
-            facts = {'identity': self.identity, 'host_name': self.config.host_name,
-                     'backend': self.policy.backend, 'model': self.policy.model,
-                     'reasoning_effort': self.policy.effort, 'agent_capacity': self.config.capacity,
-                     'machine_specs': hardware(self.config.workspace)}
-            instructions += ('\nCurrent runtime facts supplied by Wingman for this turn:\n'
-                             + json.dumps(facts) + '\nWhen asked about your identity, model, reasoning effort '
-                             'or machine specs, use these facts rather than guessing from conversation history. '
-                             'Hardware byte values are bytes; CPU count is logical CPUs.\n')
             prior = self.journal.get('thread:' + self.session_key)
             if isinstance(self.transport, OpenCode):
                 return await self.transport.run(self.cwd, prior, prompt, instructions, self.tools,
