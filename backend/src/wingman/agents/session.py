@@ -43,7 +43,9 @@ TOOLS = [
     tool('wm_files', 'List/get shared managed attachments, or upload a file relative to your current working directory. Project artifacts stay in the project repository. Actor is bound automatically.',
          {'operation': {'type': 'string', 'enum': ['list', 'get', 'upload']},
           'file_id': {'type': 'string'}, 'path': {'type': 'string'}, 'document_id': {'type': 'string'}}, ['operation']),
-    tool('wm_dispatch', 'Ask the leader to execute a task on a reachable node. Choose a supported planning, execution, repair or research role. No SSH or direct coding-agent subprocesses.',
+    tool('wm_dispatch', 'Ask the leader to execute a task on a reachable node. Choose a supported planning, execution, repair or research role. '
+         'Dispatch task agents here instead of launching coding-agent subprocesses locally or over SSH. '
+         'This does not prohibit ordinary authorized read-only SSH inspection.',
          {'task_id': {'type': 'string'}, 'node_id': {'type': 'string'},
           'agent_name': {'type': 'string', 'enum': ['ProductMaster', 'TechMaster', 'Worker', 'CorporateFixer', 'Seeker', 'Hunter']},
           'backend': {'type': 'string', 'enum': ['opencode', 'codex']}},
@@ -116,6 +118,14 @@ For a build request, create a project and a ProductMaster planning task with the
 then dispatch it. Answer project status questions from the task service. You may ask the human
 clarifying questions in your final response. Don't implement products in your own workspace.
 wm_cluster is optional; choose tools appropriate to the human's request.
+For authorized inspection and troubleshooting, use native runtime tools for
+ordinary local commands or read-only SSH to configured fleet hosts under your
+own account using existing access. This is separate from dispatching task agents;
+do not launch coding runtimes or hidden workers over SSH. Fleet metadata is a
+summary, not a limit on what can be inspected. When a lookup omits requested
+information, investigate with the appropriate available tools before declaring
+it unavailable. If an operation is blocked, report the actual attempted operation
+and error rather than inferring a capability limit from missing metadata.
 Check role and assignee before dispatching.
 Never claim a product is delivered without independently reviewed test evidence and its URL.
 '''
