@@ -1,188 +1,58 @@
 # Wingman
 
-Each checkout runs an independent node with OpenCode by default and optional
-Codex sessions. Local Ego talks directly to the human and manages independent
-Minion coding threads. Butler runs on the configured Master (or elected leader
-when no Master is configured), coordinates canonical tasks and dispatches workers
-over HTTP. Workers execute on their own host.
+**An AI team that works across your computers.**
 
-Project and task management belongs to the separate **Wingman Tasks** service.
-Wingman holds only conversation history, election metadata and local execution
-journals. Tasks, assignments, leases, progress and acceptance evidence are
-canonical SQLite records in the task service. Agent identities are
-`agent-name@host-name`, and every task mutation records its actor.
+Wingman brings coding assistants, project coordination and everyday chat into
+one system. Use it to build a feature, investigate a problem or delegate a larger
+software project. Work can move from a human request through planning,
+implementation and review, with agents executing across a fleet you control.
 
-## Deployment and startup
+## Two ways to work
 
-The user checks out this codebase at any chosen location. uv prepares its Python
-3.15.2+ environment; Python runs the server directly.
+- **Delegate a project to Butler.** Give it a goal such as “build an issue tracker.”
+  Butler coordinates product and technical planning, assigns implementation or
+  specialist work, and routes results for independent review. Wingman Tasks keeps
+  the plan, ownership, progress and acceptance evidence visible throughout.
+- **Work directly with Ego.** Each machine has an assistant for focused coding
+  sessions. Ask Ego for a new Minion thread or continue an existing one with its
+  history intact. These sessions work directly with you outside the project board.
 
-```sh
-uv sync --project backend
-npm --prefix frontend ci
-npm --prefix frontend run build
-# Edit config/examples/node.example.json and network.example.json for your deployment,
-# then save private copies at chosen locations and set every path explicitly.
-source backend/.venv/bin/activate
-python -m wingman --config <node-config>
-```
+## Architecture
 
-`WINGMAN_CONFIG` can explicitly select the node configuration instead of the CLI
-argument. No configuration, a missing network file, or an incomplete/invalid
-configuration prevents startup before runtime directories are created.
+1. **Human interfaces:** web chat, Telegram direct chats and Discord DMs or server
+   mentions carry requests to Butler or a node's Ego. Wingman stores conversation
+   context and replies through the same bot and channel that received the request.
+2. **Coordination:** a configured Master hosts Butler and schedules project work.
+   Without a configured Master, leadership is elected. Every node retains its
+   local Ego and executes its assigned agents through OpenCode or Codex.
+3. **Shared project state:** the independent Wingman Tasks service owns projects,
+   tasks, assignments, dependencies and acceptance evidence through an HTTP API.
+   Each Wingman node stores its conversations and local execution history.
 
-Paths resolve relative to the configuration file, independently of the shell's
-working directory. The node requires explicit `database`, `lock_file`, `files`,
-`tmp`, `logs`, `workspace`, `butler_workspace`, `codex_home`, `codex_bin`, and
-`network_file` settings. The example uses ignored checkout-local storage for
-server state; these are configurable choices, not runtime defaults.
+Work runs where its files, tools and compute live; source and artifact handoffs
+are explicit. OpenCode is the default runtime; Codex can be chosen before a
+session starts. That choice stays with the thread.
 
-The configured project workspace contains only one directory per project.
-Project source, specifications, notes, dependencies, development environments,
-builds and runtime files belong inside that project's repository. Tasks sharing
-a project on a node share its working directory. There is no implicit repository
-clone or cross-host file synchronization. Butler's working directory must be
-outside the project workspace, normally in configured service-owned file storage.
+## Start a node
 
-`codex_home` selects isolated Codex session storage. `opencode_data` selects
-isolated OpenCode storage (or defaults beneath configured `files`). Optional
-`secret_file` supplies a process-only `OPENAI_API_KEY` to either CLI; personal
-desktop authentication is never copied. `opencode_bin` defaults to `opencode`.
-Keep these machine-specific settings in ignored private configuration.
-Machine-specific forbidden locations belong in `excluded_paths`; these values
-are passed to agent instructions without reading or resolving the excluded paths.
-
-## Federation
-
-Every node has a copy of the shared network JSON file. It defines `network_id`,
-the central `task_url`, and the complete `nodes` list, each containing a unique
-`node_id`, `host_name`, and `url`. Local configuration selects this node's ID,
-listen interface and port. Optional `master_node_id` selects the Master;
-node entries with `enabled: false` remain declared but are not contacted. That ID must exist in the network file and its listen
-port must match its advertised URL. A one-node list is an explicit standalone
-network. Authentication remains deferred.
-
-Membership, identities and endpoints are loaded from the network file at startup.
-Change the file on participating nodes and restart them to apply network changes.
-The web interface displays network settings and can adjust local agent capacity.
-It cannot silently rewrite federation membership in one node's local settings.
-
-The example uses http://127.0.0.1:57261 for chat and
-http://127.0.0.1:57262 for Tasks. Both listen ports are explicitly configured.
-`/health` reports membership, leader, capacity and task-service connectivity.
-
-## Partitions and recovery
-
-Every mutually reachable membership view can elect its own leader, including an
-isolated node. A configured Master has priority when reachable; Butler and task
-scheduling stay exclusively on that Master. Ego remains available locally. Nodes vote for a deterministic candidate in the same view and
-persist terms and votes. On reconnection they converge to one leader and exchange
-conversation events without discarding the histories of former leaders.
-
-This availability-first election is not Raft consensus. Multiple partitions can
-have leaders simultaneously; incomplete or asymmetric connectivity may delay
-agreement. See DIRECTIVES/SPECS/DISTRIBUTED.md for the contract and references.
-
-Canonical task work still requires the central task service. Claims have expiring
-leases and fencing tokens; losing renewal stops local execution. An interrupted
-worker's task requires explicit recovery and inspection before retry. Review
-may leave reviewer-only checks pending. Completion requires passing evidence for
-every criterion and test, accepted by a different actor. A completed agent turn
-alone never marks a task done.
-
-Tasks can designate a `reviewer` as an agent identity on another host. Wingman
-routes review to that node, and only that identity can accept the task. Publish
-artifact URLs and checksums in canonical evidence so the reviewer can inspect
-source and rerun checks from its own workspace. If no reviewer is designated,
-the runtime uses a different role on the assignee's host.
-
-## Checks
-
-```sh
-python -m pytest backend/tests -q
-```
-
-Tests cover partition/rejoin elections, durable votes, leader chat routing,
-duplicate request suppression, local execution, identity binding, lease-loss
-cancellation, settings and conversation-event synchronization. These tests do not
-substitute for deployment validation on real hosts.
-
-## Local service supervisor
-
-Prepare the environment first, then invoke the manager with Python. Supply the
-instance configuration and the operating system's user-service definition directory:
-
-```sh
-python scripts/service.py start --config <node-config> --unit-dir <user-service-directory>
-python scripts/service.py status
-python scripts/service.py restart --config <node-config> --unit-dir <user-service-directory>
-python scripts/service.py stop
-```
-
-The interpreter defaults to the Python running the manager, or use `--python`.
-Wingman Tasks owns its own service manager in its separate checkout. Service definitions invoke Python directly with `--config`;
-logs use the configured `logs` directory. launchd/systemd definition locations are
-explicit arguments, with no presumed account or checkout paths. The manager only
-operates on the local host. Check `/health` after startup; registration is not readiness.
-
-## Shared records and attachments
-
-Agents use `wm_documents` for non-project notes and `wm_files` for shared managed
-attachments in Tasks. Project specifications and artifacts stay in the project
-repository. Tool callbacks bind the actor and document version; file uploads
-accept only relative files within the agent's own working directory and reject
-traversal, excluded paths and symlinks. No raw database access is given to agents.
-
-## Project layout and component workflows
-
-This repository is one independent project. `backend/` owns its Python manifest,
-lockfile, installable `src/` package and tests. `frontend/` owns its JavaScript,
-styles, HTML, native Node build/check/test commands and lockfile. There is no
-shared parent manifest or sibling-source import. Future components belong inside
-this project only when needed.
+Prepare uv, Node.js and the coding CLI you intend to use. Build the frontend and
+create private node/network configuration from `config/examples/`, setting paths,
+provider credentials, fleet membership and the Tasks endpoint for your deployment.
 
 ```sh
 uv sync --project backend --locked
-source backend/.venv/bin/activate
-python -m pytest backend/tests -q
 npm --prefix frontend ci
-npm --prefix frontend run lint
-npm --prefix frontend test
 npm --prefix frontend run build
+source backend/.venv/bin/activate
+python -m wingman --config <node-config.json>
 ```
 
-The frontend is built at deployment time; Node is not needed by the running
-Python server. `node frontend/tools.mjs build --out-dir <assets-directory>`
-selects another build destination. The server requires an explicit `frontend`
-path pointing to built assets, validated before storage is created. Configuration
-examples live in `config/examples/`; their paths resolve relative to those files,
-so adjust paths when saving your deployment's configuration elsewhere.
-`storage/` remains ignored at the project root.
+Open the configured URL and choose Ego for a direct session or Butler for project
+work. Start Wingman Tasks for the shared workboard. Telegram and Discord can
+expose the same assistants through text chat. Keep private configuration untracked.
 
-Project boundaries and storage decisions are recorded in
-`DIRECTIVES/SPECS/LAYOUT.md`. Build, package, independent CI and draft-release
-procedures live in `DIRECTIVES/RUNBOOKS/DEPLOYMENT.md`. The project owns its own
-`.github/workflows/` and does not require the other project's checkout.
+## Further reading
 
-## Direct threads and messaging
-
-Open the web app to talk with local Ego or the Master's Butler. Choose OpenCode
-or Codex before a new conversation starts. Ego can create a new Minion, search
-owned threads by title/content and continue an identified Minion. The Minion
-list in the web app reopens those same durable threads. Runtime choice locks
-when a session starts. Default models and role behavior are in
-`DIRECTIVES/SPECS/AGENTS_AND_INTERFACES.md`.
-
-Configure optional `interfaces` in private node JSON. Each entry has a unique
-`name`, `platform` (`telegram`/`discord`), `agent` (`Butler`/`Ego`), `token_key`
-and `allowlist_key`; Discord also requires `guilds_key`. These keys reference
-`secret_file`, a private key=value file. Allowlists are comma-separated usernames
-(with optional @ prefixes); guild allowlists contain IDs. Put Butler bot entries
-only on the Master and host-specific Ego bot entries on each node. Never commit
-actual names, identifiers or credentials. `/health` reports adapter connectivity.
-
-Telegram is direct-chat text only. Discord responds in DMs or when mentioned in
-an allowed private guild. The database stores context and reply routing across
-both surfaces for the same configured human. `/new opencode <text>` or
-`/new codex <text>` starts a fresh surface conversation. To change only a Minion,
-ask Ego for a new thread using the desired runtime. No voice features are enabled.
+- `DIRECTIVES/RUNBOOKS/USAGE.md` — Configuration, messaging and daily operation.
+- `DIRECTIVES/RUNBOOKS/DEPLOYMENT.md` — Builds, checks, services and releases.
+- `DIRECTIVES/SPECS/` — Architecture, role contracts and source layout.

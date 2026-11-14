@@ -13,3 +13,6 @@ the pinned Tasks consumer contract.
 
 SPECS/AGENTS_AND_INTERFACES.md records runtime defaults, Ego/Minion ownership,
 text adapter routing, temporary private allowlists and staged fleet rollout.
+
+RUNBOOKS/USAGE.md contains detailed configuration and daily operation; the root
+README introduces the product, user workflow and architecture.

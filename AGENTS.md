@@ -1,20 +1,35 @@
-# Wingman development
+# Developing Wingman
 
-Each checkout runs an independent node. Use standard distributed systems terms:
-node, cluster, candidate, leader, follower, term, vote, membership, partition.
-Human interfaces are web chat, Telegram and Discord text. Ego is node-local;
-Butler belongs to the configured Master. Read SPECS/AGENTS_AND_INTERFACES.md under
-DIRECTIVES before changing role policy, thread ownership or message routing.
-Project and task state belongs to the separate wingman-tasks service.
+Wingman helps a human get software work done with an AI team across a fleet of
+computers. It combines focused coding sessions with coordinated projects that
+need planning, delegation, implementation and review. Shared task records make
+ownership, progress and acceptance evidence visible through familiar chat interfaces.
+
+## Product architecture
+
+- Butler coordinates project work on the configured Master, or elected leader
+  when no Master is configured. Planning, research, repair and worker agents
+  execute on their assigned hosts.
+- Every node provides Ego and its persistent Minion coding threads for direct
+  human work outside the task workflow. Keep these separate from Butler,
+  workers and unmanaged sessions.
+- Wingman Tasks independently owns shared project/task state through HTTP
+  contracts. Wingman owns conversations and local execution journals.
+- Web chat, Telegram and Discord carry text. Context belongs to Wingman's
+  database; replies return through the originating surface.
+
+## Working rules
+
+Read `README.md`, then the relevant specifications in `DIRECTIVES/SPECS/`:
+`AGENTS_AND_INTERFACES.md`, `DISTRIBUTED.md` and `LAYOUT.md`.
+Use standard distributed systems terminology.
 
 Commit focused changes and push directly to main after appropriate checks.
-Keep all account names, host addresses, private paths, credentials, deployment
-configuration and live test evidence in ignored local files. Public examples use
-loopback addresses and generic identifiers. Never commit local task data.
+Preserve unrelated edits and existing product processes. Keep credentials,
+private deployment configuration and live data/evidence in ignored files;
+use generic identifiers and loopback addresses in public examples.
 
-Read DIRECTIVES/SPECS/DISTRIBUTED.md before changing cluster behavior.
-Preserve unrelated work and existing product processes during deployment.
-Agent products belong in the configured workspace, outside this source checkout.
-Honor local excluded-path policy. Never enter another account's files or bypass
-the configured workspace boundary through links or mounts.
-Use the user's uv, nvm and rustup toolchains for their respective languages.
+Agent products belong in the configured workspace outside this checkout.
+Never enter another account's files or bypass excluded paths and workspace
+boundaries through links or mounts. Preserve Tasks authority, lease fencing
+and independent review. Use uv, nvm and rustup for their respective toolchains.
