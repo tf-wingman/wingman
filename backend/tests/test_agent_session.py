@@ -101,3 +101,42 @@ async def test_task_client_retries_only_version_conflicts():
         assert all(payload['actor'] == 'Worker@node-a' and payload['token'] == 'lease-token' for payload in patches)
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('backend', ['codex', 'opencode'])
+async def test_runtime_facts_use_bound_policy_and_refresh_for_resumed_direct_sessions(tmp_path, monkeypatch, backend):
+    from wingman.agents.opencode import OpenCode
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    calls = []
+    specs = {'os': 'TestOS', 'architecture': 'test', 'cpu_count': 8, 'memory_bytes': 123, 'disk_free_bytes': 456}
+    monkeypatch.setattr('wingman.agents.session.hardware', lambda path: dict(specs))
+    class ACP(OpenCode):
+        async def start(self): pass
+        async def run(self, cwd, prior, prompt, instructions, tools, callback, model, effort, save):
+            calls.append(instructions);save('owned-session');return 'Reported facts'
+        async def close(self): pass
+    class CodexTransport(Transport):
+        async def rpc(self, method, params):
+            if method in {'thread/start', 'thread/resume'}:
+                calls.append(params['developerInstructions'])
+            return await super().rpc(method, params)
+    async def callback(*args):
+        raise AssertionError('No agent tools needed to report its own runtime facts')
+    journal.set('session-policy:ego-test', {'backend': backend, 'model': 'persisted-custom-model', 'effort': 'low'})
+    try:
+        for disk in [456, 789]:
+            specs['disk_free_bytes'] = disk
+            session = AgentSession(config, journal, config.identity('Ego'), 'Ego', 'ego-test',
+                config.files / 'ego', callback, instructions='Direct Ego isolation instructions', tools=[],
+                transport=ACP if backend == 'opencode' else CodexTransport)
+            await session.run('Report your model, effort and specs')
+            assert calls[-1].startswith('Direct Ego isolation instructions')
+            facts = json.loads(calls[-1].split('Current runtime facts supplied by Wingman for this turn:\n')[1].splitlines()[0])
+            assert facts == {'identity': 'Ego@node-a', 'host_name': 'node-a', 'backend': backend,
+                'model': 'persisted-custom-model', 'reasoning_effort': 'low', 'agent_capacity': config.capacity,
+                'machine_specs': specs}
+        assert len(calls) == 2
+    finally:
+        journal.close()
