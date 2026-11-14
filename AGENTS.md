@@ -30,6 +30,9 @@ private deployment configuration and live data/evidence in ignored files;
 use generic identifiers and loopback addresses in public examples.
 
 Agent products belong in the configured workspace outside this checkout.
+Wingman may also use `/srv/build/wingman` for anything it needs, including builds,
+temporary files, reports and other working files. Use project- or work-specific
+subdirectories there.
 Never enter another account's files or bypass excluded paths and workspace
 boundaries through links or mounts. Preserve Tasks authority, lease fencing
 and independent review. Use uv, nvm and rustup for their respective toolchains.
