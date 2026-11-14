@@ -28,7 +28,9 @@ def tool(name, description, properties, required=()):
 
 
 TOOLS = [
-    tool('wm_cluster', 'Read current leader, reachable node IDs, hardware and agent capacity.', {}),
+    tool('wm_cluster', 'Optional fleet lookup. Returns reachable node names (node IDs) only by default. '
+         'Set details=true for coordination metadata and basic telemetry; this does not run host diagnostics.',
+         {'details': {'type': 'boolean', 'description': 'Include the current coordination view instead of names only.'}}),
     tool('wm_projects', 'List/get/create canonical projects in the task service. Create data needs id, name, objective; repository_url is optional. Actor is bound automatically.',
          {'operation': {'type': 'string', 'enum': ['list', 'get', 'create']},
           'project_id': {'type': 'string'}, 'data': {'type': 'object'}}, ['operation']),
@@ -113,7 +115,8 @@ Do not relocate or duplicate an existing repository merely to register it.
 For a build request, create a project and a ProductMaster planning task with the full request,
 then dispatch it. Answer project status questions from the task service. You may ask the human
 clarifying questions in your final response. Don't implement products in your own workspace.
-Use wm_cluster to choose reachable nodes. Check role and assignee before dispatching.
+wm_cluster is optional; choose tools appropriate to the human's request.
+Check role and assignee before dispatching.
 Never claim a product is delivered without independently reviewed test evidence and its URL.
 '''
     if role == 'ProductMaster':

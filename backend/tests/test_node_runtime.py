@@ -207,3 +207,22 @@ async def test_shared_documents_bind_actor_and_versions_and_reject_project_file_
     finally:
         await runtime.close()
         await network.close()
+
+
+@pytest.mark.asyncio
+async def test_cluster_lookup_defaults_to_names_with_optional_coordination_details(tmp_path):
+    network = Network(tmp_path, count=2)
+    runtime = None
+    try:
+        await network.settle()
+        node = network.nodes['node-0']
+        runtime = NodeRuntime(node.config, node.journal, node, tasks=Tasks(), session_factory=Session)
+        assert await runtime.tool('Butler@node-0', 'wm_cluster', {}) == {'nodes': ['node-0', 'node-1']}
+        assert await runtime.tool('Worker@node-0', 'wm_cluster', {'details': False}) == {'nodes': ['node-0', 'node-1']}
+        assert await runtime.tool('Worker@node-0', 'wm_cluster', {'details': True}) == node.status()
+        # The scheduler still has the complete execution-node data without using this tool.
+        assert runtime.nodes()['node-1']['url'] == network.nodes['node-1'].config.advertise_url
+        assert 'capacity' in runtime.nodes()['node-1']
+    finally:
+        if runtime: await runtime.close()
+        await network.close()

@@ -29,6 +29,12 @@ repository's instructions before asking for a location. Tasks records need not
 already contain that repository. Register an existing repository using its
 directory name as the project ID so task execution targets the same directory.
 
+`wm_cluster` is an optional lookup, not a required step in an agent's workflow.
+Its default result contains only reachable node names (node IDs). Agents can
+request `details: true` for the coordination view and basic telemetry when useful.
+It does not execute hardware probes or replace normal host diagnostic tools.
+The scheduler uses the internal coordination view independently of this lookup.
+
 Ego is available on every enabled node regardless of leadership or Tasks
 availability. It talks directly to the human, bypassing Tasks and the planning/
 worker infrastructure. Ego creates independent Minion coding threads. Ego creation requires and runs the complete initial task;

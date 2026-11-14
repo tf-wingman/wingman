@@ -51,7 +51,9 @@ class NodeRuntime:
         if identity.startswith('Butler@') and not self.cluster.is_leader:
             raise Unavailable('Butler leadership changed; retry through the elected leader')
         if name == 'wm_cluster':
-            return self.cluster.status()
+            if arguments.get('details') is True:
+                return self.cluster.status()
+            return {'nodes': sorted(self.nodes())}
         operation = arguments.get('operation')
         if name == 'wm_projects':
             if operation == 'list':
