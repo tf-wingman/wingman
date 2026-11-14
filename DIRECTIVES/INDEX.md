@@ -16,3 +16,7 @@ text adapter routing, temporary private allowlists and staged fleet rollout.
 
 RUNBOOKS/USAGE.md contains detailed configuration and daily operation; the root
 README introduces the product, user workflow and architecture.
+
+AUDITS/2026-11-15-butler-delegation-and-reporting.md records the investigation
+into missing investigation delegation, escalation and return-to-Butler reporting.
+It contains findings and design options, not new runtime directives.
