@@ -4,6 +4,12 @@ New sessions default to the OpenCode CLI (ACP v1). Codex app-server is an explic
 pre-start choice. Persist runtime/model/effort with session ownership; never
 switch a started thread between runtimes. Preserve existing Codex threads.
 
+Bind each runtime thread ID to its original working directory in the node journal.
+Resuming uses that binding even after runtime storage configuration changes;
+new conversations use the new configuration. Never replace a thread merely
+because resume fails, or silently recreate a missing original directory.
+Ego instructions must describe the same bound directory used by its runtime.
+
 | Roles | Model | Reasoning |
 | --- | --- | --- |
 | Butler, ProductMaster, TechMaster | GPT 6.1 Sol | Medium |

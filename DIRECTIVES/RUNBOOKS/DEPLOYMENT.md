@@ -25,6 +25,15 @@ The supervisor runs the prepared Python directly; uv is not in the runtime path.
 Check `/health` and load the UI after startup. Stop/restart only this instance;
 never overwrite unrelated supervisor definitions or product processes.
 
+Before moving runtime storage, preserve the working-directory binding for each
+owned runtime thread. OpenCode associates sessions with their original directory;
+copying its data directory does not relocate sessions. Existing sessions retain
+their bound working directory while new sessions use the new configuration.
+For legacy threads without bindings, back up the node journal and recover the
+original directory for that exact owned session from its runtime metadata before
+resuming. Do not replace session IDs, erase history, or retry failed user turns
+automatically as part of a storage move.
+
 ## Verification and packaging
 
 `ci.yml` tests this project alone on Linux and macOS, checks/builds its frontend,

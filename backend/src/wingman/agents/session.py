@@ -2,10 +2,23 @@
 import asyncio
 import json
 import time
+from pathlib import Path
 
 from wingman.agents.codex import Codex
 from wingman.agents.opencode import OpenCode
 from wingman.agents.policy import bind_policy
+
+
+def session_directory(journal, session_key, requested):
+    """An existing runtime thread retains its original working directory."""
+    prior = journal.get('thread:' + session_key)
+    binding = journal.get('thread-directory:' + session_key)
+    if prior and binding and binding['thread_id'] == prior:
+        directory = Path(binding['cwd'])
+        if not directory.is_absolute():
+            raise ValueError('Stored session directory must be absolute')
+        return directory
+    return requested
 
 
 def tool(name, description, properties, required=()):
@@ -133,7 +146,8 @@ class AgentSession:
     def __init__(self, config, journal, identity, role, session_key, cwd, callback, on_step=None,
                  transport=None, backend=None, tools=None, instructions=None):
         self.config, self.journal, self.identity = config, journal, identity
-        self.role, self.session_key, self.cwd = role, session_key, cwd
+        self.role, self.session_key = role, session_key
+        self.cwd = session_directory(journal, session_key, cwd)
         self.callback, self.on_step = callback, on_step
         self.policy = bind_policy(config, journal, session_key, role, backend)
         self.transport = (transport or (OpenCode if self.policy.backend == 'opencode' else Codex))(
@@ -177,7 +191,18 @@ class AgentSession:
                                 for item in params.get('questions', [])}}
         raise RuntimeError('Unsupported agent request: ' + message['method'])
 
+    def save_thread(self, identifier):
+        # Associate the directory with this exact ID before exposing the ID.
+        # A stale binding for another thread must never redirect a new session.
+        self.journal.set('thread-directory:' + self.session_key,
+                         {'thread_id': identifier, 'cwd': str(self.cwd)})
+        self.journal.set('thread:' + self.session_key, identifier)
+
     async def run(self, prompt):
+        binding = self.journal.get('thread-directory:' + self.session_key)
+        if (binding and binding['thread_id'] == self.journal.get('thread:' + self.session_key)
+                and not self.cwd.is_dir()):
+            raise ValueError('Original session working directory is missing; migrate it explicitly before resuming')
         self.cwd.mkdir(parents=True, exist_ok=True)
         try:
             await self.transport.start()
@@ -188,7 +213,7 @@ class AgentSession:
             if isinstance(self.transport, OpenCode):
                 return await self.transport.run(self.cwd, prior, prompt, instructions, self.tools,
                     self.callback, self.policy.model, self.policy.effort,
-                    lambda value: self.journal.set('thread:' + self.session_key, value))
+                    self.save_thread)
             self.done = asyncio.get_running_loop().create_future()
             params = {'cwd': str(self.cwd), 'approvalPolicy': 'never', 'sandbox': 'danger-full-access',
                       'developerInstructions': instructions, 'model': self.policy.model}
@@ -197,7 +222,7 @@ class AgentSession:
             else:
                 response = await self.transport.rpc('thread/start', {**params, 'dynamicTools': self.tools})
             thread_id = response['thread']['id']
-            self.journal.set('thread:' + self.session_key, thread_id)
+            self.save_thread(thread_id)
             response = await self.transport.rpc('turn/start', {'threadId': thread_id,
                 'effort': self.policy.effort, 'input': [{'type': 'text', 'text': prompt}]})
             self.turn_id = response['turn']['id']

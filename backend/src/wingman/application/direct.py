@@ -6,7 +6,7 @@ import time
 import uuid
 
 from wingman.agents.policy import bind_policy, policy
-from wingman.agents.session import AgentSession, tool
+from wingman.agents.session import AgentSession, session_directory, tool
 
 MINION_TOOLS = [tool('wm_minions',
     'Manage only this node\'s human-owned Minion threads. Search before ambiguous continuation; ask the human if unclear. '
@@ -151,6 +151,7 @@ class DirectRuntime:
                 raise ValueError('Request interrupted; inspect this thread before sending a new request')
             self.journal.set(marker, 'running')
             cwd = Path(value['directory']) if value else self.config.files / 'ego'
+            cwd = session_directory(self.journal, conversation, cwd)
             session = self.session_factory(self.config, self.journal, self.config.identity(role), role,
                 conversation, cwd, self.tool, backend=selected.backend,
                 tools=[] if minion else MINION_TOOLS, instructions=direct_charter(self.config, role, cwd))

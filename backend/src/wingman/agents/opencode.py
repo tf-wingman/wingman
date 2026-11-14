@@ -70,6 +70,7 @@ class OpenCode(Codex):
         if prior:
             response = await self.rpc('session/resume', {**params, 'sessionId': prior})
             self.session_id = prior
+            save(self.session_id)
         else:
             response = await self.rpc('session/new', params)
             self.session_id = response['sessionId']

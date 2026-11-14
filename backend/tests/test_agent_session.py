@@ -101,3 +101,102 @@ async def test_task_client_retries_only_version_conflicts():
         assert all(payload['actor'] == 'Worker@node-a' and payload['token'] == 'lease-token' for payload in patches)
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('backend', ['codex', 'opencode'])
+async def test_thread_directory_survives_runtime_directory_change(tmp_path, backend):
+    from wingman.agents.opencode import OpenCode
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    old = config.files / 'original-coordinator'
+    moved = config.files / 'moved-coordinator'
+    calls = []
+    class ACP(OpenCode):
+        async def start(self): pass
+        async def run(self, cwd, prior, prompt, instructions, tools, callback, model, effort, save):
+            calls.append((cwd, prior, instructions))
+            save('owned-session')
+            return 'Hello'
+        async def close(self): pass
+    class CodexTransport(Transport):
+        async def rpc(self, method, params):
+            if method in {'thread/start', 'thread/resume'}:
+                calls.append((params['cwd'], params.get('threadId'), params['developerInstructions']))
+            return await super().rpc(method, params)
+    async def callback(*args): return {}
+    try:
+        for cwd in [old, moved]:
+            s = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'same-session',
+                             cwd, callback, backend=backend, transport=ACP if backend == 'opencode' else CodexTransport)
+            await s.run('Hello')
+        assert [str(c[0]) for c in calls] == [str(old), str(old)]
+        assert calls[1][1] == journal.get('thread:same-session')
+        assert f'Your current working directory is {old}.' in calls[1][2]
+        assert not moved.exists()
+        # A new conversation gets the newly configured directory.
+        s = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'new-session',
+                         moved, callback, backend=backend, transport=ACP if backend == 'opencode' else CodexTransport)
+        await s.run('Hello')
+        assert str(calls[-1][0]) == str(moved)
+        assert calls[-1][1] is None
+    finally:
+        journal.close()
+
+
+def test_stale_thread_binding_never_redirects_another_session(tmp_path):
+    from wingman.agents.session import session_directory
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    try:
+        journal.set('thread:owned', 'new-id')
+        journal.set('thread-directory:owned', {'thread_id': 'old-id', 'cwd': str(tmp_path / 'old')})
+        assert session_directory(journal, 'owned', config.workspace) == config.workspace
+    finally:
+        journal.close()
+
+
+@pytest.mark.asyncio
+async def test_missing_bound_directory_is_not_silently_recreated(tmp_path):
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    original = tmp_path / 'missing-original'
+    journal.set('thread:owned', 'owned-id')
+    journal.set('thread-directory:owned', {'thread_id': 'owned-id', 'cwd': str(original)})
+    async def callback(*args): return {}
+    try:
+        s = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'owned',
+                         config.butler_workspace, callback, transport=Transport)
+        with pytest.raises(ValueError, match='Original session working directory is missing'):
+            await s.run('Hello')
+        assert not original.exists()
+        assert journal.get('thread:owned') == 'owned-id'
+    finally:
+        journal.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fails', [False, True])
+async def test_opencode_resume_saves_binding_only_after_success_and_never_replaces_history(tmp_path, fails):
+    from unittest.mock import AsyncMock
+    from wingman.agents.opencode import OpenCode
+    config = config_for(tmp_path)
+    client = OpenCode(config, AsyncMock(), AsyncMock())
+    client.rpc = AsyncMock(side_effect=RuntimeError('session belongs to another cwd') if fails else
+                           [{}, {}, {}, {'stopReason': 'end_turn'}])
+    saved = []
+    try:
+        args = (config.butler_workspace, 'existing-id', 'Hello', 'Instructions', [], AsyncMock(),
+                'test-model', 'high', saved.append)
+        if fails:
+            with pytest.raises(RuntimeError, match='another cwd'):
+                await client.run(*args)
+            assert saved == []
+        else:
+            await client.run(*args)
+            assert saved == ['existing-id']
+        methods = [c.args[0] for c in client.rpc.call_args_list]
+        assert methods[0] == 'session/resume'
+        assert 'session/new' not in methods
+    finally:
+        await client.close()

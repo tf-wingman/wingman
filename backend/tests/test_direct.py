@@ -111,3 +111,27 @@ async def test_minion_tool_binds_request_ids_instead_of_reusing_parent_input(tmp
     finally:
         await runtime.close()
         journal.close()
+
+
+@pytest.mark.asyncio
+async def test_ego_charter_and_runtime_use_the_same_persisted_session_directory(tmp_path):
+    config = config_for(tmp_path)
+    journal = Journal(config.database)
+    original = tmp_path / 'original-ego'
+    original.mkdir()
+    journal.set('thread:ego-chat', 'owned-thread')
+    journal.set('thread-directory:ego-chat', {'thread_id': 'owned-thread', 'cwd': str(original)})
+    calls = []
+    class Capture:
+        def __init__(self, config, journal, identity, role, session_key, cwd, callback, **kwargs):
+            calls.append((cwd, kwargs['instructions']))
+        async def run(self, prompt): return 'OK'
+    direct = DirectRuntime(config, journal, session_factory=Capture)
+    try:
+        result = await direct.chat('Hello', 'request', 'chat')
+        assert result['reply']['text'] == 'OK'
+        assert calls[0][0] == original
+        assert f'Your workspace is {original}.' in calls[0][1]
+        assert str(config.workspace) in calls[0][1]
+    finally:
+        journal.close()
