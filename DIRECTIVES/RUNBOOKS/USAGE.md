@@ -49,9 +49,29 @@ Every node has a copy of the shared network JSON file. It defines `network_id`,
 the central `task_url`, and the complete `nodes` list, each containing a unique
 `node_id`, `host_name`, and `url`. Local configuration selects this node's ID,
 listen interface and port. Optional `master_node_id` selects the Master;
-node entries with `enabled: false` remain declared but are not contacted. That ID must exist in the network file and its listen
-port must match its advertised URL. A one-node list is an explicit standalone
-network. Authentication remains deferred.
+node entries with `enabled: false` remain declared but are not contacted. Each
+node ID must exist in the network file, and the local listen port must match
+its advertised URL. A one-node list is an explicit standalone network.
+Authentication remains deferred.
+
+For a node reachable at two addresses, add `fallback_url` to its entry. Both
+URLs must use the node's listen port and reach the same running instance.
+
+```json
+{
+  "node_id": "node-a",
+  "host_name": "node-a",
+  "url": "http://127.0.0.1:57261",
+  "fallback_url": "http://127.0.0.2:57261"
+}
+```
+
+Set the node's `bind` to `0.0.0.0` to accept connections on all IPv4 interfaces
+on a trusted network. Peers probe the primary first and use the alternate
+after a failed probe. They prefer the primary again when it responds. Requests
+during a link change can fail until the next successful probe. The shared
+Tasks server uses its own `task_url`. Upgrade all nodes before adding
+`fallback_url` to the shared configuration.
 
 Membership, identities and endpoints are loaded from the network file at startup.
 Change the file on participating nodes and restart them to apply network changes.

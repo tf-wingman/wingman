@@ -28,7 +28,16 @@ class NetworkNode(BaseModel):
     host_name: str = Field(pattern=ID)
     url: str
     enabled: bool = True
-    _url = field_validator('url')(origin)
+    fallback_url: str | None = None
+
+    @field_validator('url', 'fallback_url')
+    @classmethod
+    def validate_url(cls, value):
+        return origin(value) if value is not None else None
+
+    @property
+    def endpoints(self):
+        return (self.url,) if self.fallback_url is None else (self.url, self.fallback_url)
 
 
 class NetworkConfig(BaseModel):
@@ -52,10 +61,13 @@ class NetworkConfig(BaseModel):
     def unique_nodes(self):
         if self.master_node_id and self.master_node_id not in {node.node_id for node in self.nodes}:
             raise ValueError('Master must be a configured node')
-        for field in ['node_id', 'host_name', 'url']:
+        for field in ['node_id', 'host_name']:
             values = [getattr(node, field) for node in self.nodes]
             if len(values) != len(set(values)):
                 raise ValueError(f'Duplicate network {field}')
+        endpoints = [url for node in self.nodes for url in node.endpoints]
+        if len(endpoints) != len(set(endpoints)):
+            raise ValueError('Duplicate network URL')
         return self
 
 
@@ -140,10 +152,11 @@ class NodeConfig(BaseModel):
             raise ValueError('Node is absent from the network configuration')
         if not self.local_node.enabled:
             raise ValueError('This node is disabled in the network configuration')
-        parts = urlsplit(self.advertise_url)
-        advertised_port = parts.port or (443 if parts.scheme == 'https' else 80)
-        if advertised_port != self.port:
-            raise ValueError('Listen port must match this node\'s configured network URL')
+        for url in self.local_node.endpoints:
+            parts = urlsplit(url)
+            advertised_port = parts.port if parts.port is not None else (443 if parts.scheme == 'https' else 80)
+            if advertised_port != self.port:
+                raise ValueError('Listen port must match this node\'s configured network URL')
         return self
 
     @property
@@ -163,8 +176,12 @@ class NodeConfig(BaseModel):
         return self.local_node.url
 
     @property
+    def peer_nodes(self):
+        return [node for node in self._network.nodes if node.node_id != self.node_id and node.enabled]
+
+    @property
     def peers(self):
-        return [node.url for node in self._network.nodes if node.node_id != self.node_id and node.enabled]
+        return [node.url for node in self.peer_nodes]
 
     @property
     def master_node_id(self):

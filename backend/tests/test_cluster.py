@@ -5,24 +5,33 @@ import pytest
 
 from wingman.cluster import Certificate, Cluster, Election
 from wingman.persistence.journal import Journal
-from wingman.config import NodeConfig
+from wingman.config import NetworkConfig
 from support import config_for
 
 
 class Network:
-    def __init__(self, tmp_path, count=3):
+    def __init__(self, tmp_path, count=3, fallback_node=None):
         self.nodes = {}
         self.links = set()
         self.now = 100
+        self.recipients = {}
+        members = []
         for index in range(count):
             name = f'node-{index}'
-            config = config_for(tmp_path / name, node_id=name, port=80,
-                                nodes=[dict(node_id=f'node-{n}', host_name=f'node-{n}', url=f'http://node-{n}') for n in range(count)])
+            member = dict(node_id=name, host_name=name, url=f'http://{name}')
+            self.recipients[name] = name
+            if name == fallback_node:
+                member['fallback_url'] = f'http://{name}-alternate'
+                self.recipients[f'{name}-alternate'] = name
+            members.append(member)
+        for member in members:
+            name = member['node_id']
+            config = config_for(tmp_path / name, node_id=name, port=80, nodes=members)
             async def handle(request, source=name):
                 destination = request.url.host
                 if (source, destination) not in self.links:
                     raise httpx.ConnectError('partition')
-                node = self.nodes[destination]
+                node = self.nodes[self.recipients[destination]]
                 import json
                 if request.url.path == '/cluster/hello':
                     value = node.announcement()
@@ -36,7 +45,8 @@ class Network:
         self.connect([list(self.nodes)])
 
     def connect(self, groups):
-        self.links = {(source, target) for group in groups for source in group for target in group if source != target}
+        self.links = {(source, endpoint) for group in groups for source in group
+                      for endpoint, target in self.recipients.items() if target in group and target != source}
 
     async def settle(self, turns=6):
         for _ in range(turns):
@@ -67,6 +77,47 @@ async def test_elect_partition_and_rejoin(tmp_path):
         assert sum(node.is_leader for node in network.nodes.values()) == 1
     finally:
         await network.close()
+
+
+@pytest.mark.asyncio
+async def test_peer_failover_preserves_identity_and_recovers_primary(tmp_path):
+    network = Network(tmp_path, fallback_node='node-1')
+    try:
+        await network.settle()
+        first = network.nodes['node-0']
+        assert first.direct['node-1']['url'] == 'http://node-1'
+        primary = set(network.links)
+        network.links = {link for link in primary if link[1] != 'node-1'}
+        first.certificate = None
+        await network.settle()
+        assert {node.leader_id for node in network.nodes.values()} == {'node-0'}
+        assert all(node.members == ('node-0', 'node-1', 'node-2') for node in network.nodes.values())
+        assert first.direct['node-1']['url'] == 'http://node-1-alternate'
+        assert network.nodes['node-1'].announcement()['url'] == 'http://node-1'
+
+        network.recipients['node-1-alternate'] = 'node-2'
+        await first.tick()
+        assert 'node-1' not in first.direct
+
+        network.recipients['node-1-alternate'] = 'node-1'
+        network.links = primary
+        await network.settle()
+        assert first.direct['node-1']['url'] == 'http://node-1'
+        assert {node.leader_id for node in network.nodes.values()} == {'node-0'}
+    finally:
+        await network.close()
+
+
+def test_fallback_urls_are_validated_and_unique(tmp_path):
+    from pydantic import ValidationError
+    member = dict(node_id='node-a', host_name='node-a', url='http://127.0.0.1:57261')
+    peer = dict(node_id='node-b', host_name='node-b', url='http://127.0.0.2:57261')
+    for url in (member['url'] + '/', peer['url'], 'http://user@127.0.0.3:57261'):
+        with pytest.raises(ValidationError):
+            NetworkConfig(network_id='lan', task_url='http://127.0.0.1:57262',
+                          nodes=[{**member, 'fallback_url': url}, peer])
+    with pytest.raises(ValidationError, match='Listen port must match'):
+        config_for(tmp_path, nodes=[{**member, 'fallback_url': 'http://127.0.0.2:57263'}])
 
 
 @pytest.mark.asyncio

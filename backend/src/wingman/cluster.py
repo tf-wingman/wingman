@@ -132,23 +132,20 @@ class Cluster:
 
     async def tick(self):
         config = self.config
-        async def probe(url):
-            try:
-                value = await self.send(url, 'GET', '/cluster/hello')
-                expected = next(node for node in config._network.nodes if node.url == url)
-                if (value['network_id'] != config.network_id or value['node_id'] != expected.node_id
-                        or value['host_name'] != expected.host_name or NodeConfig.url(value['url']) != url):
-                    return None
-                return value
-            except (httpx.HTTPError, ValueError, KeyError, TypeError):
-                return None
-        results = await asyncio.gather(*(probe(url) for url in config.peers if url != config.advertise_url))
-        direct = {}
-        for value in results:
-            if value:
-                if value['node_id'] in direct:
-                    raise ValueError('Duplicate node identity in configured peers')
-                direct[value['node_id']] = value
+        async def probe(expected):
+            for url in expected.endpoints:
+                try:
+                    value = await self.send(url, 'GET', '/cluster/hello')
+                    if (value['network_id'] == config.network_id and value['node_id'] == expected.node_id
+                            and value['host_name'] == expected.host_name
+                            and NodeConfig.url(value['url']) == expected.url):
+                        return {**value, 'url': url}
+                except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                    continue
+            return None
+
+        results = await asyncio.gather(*(probe(node) for node in config.peer_nodes))
+        direct = {value['node_id']: value for value in results if value is not None}
         members = tuple(sorted([config.node_id, *direct]))
         self.direct = direct
         self.reciprocal = all(set(members) <= set(value['reachable']) for value in direct.values())

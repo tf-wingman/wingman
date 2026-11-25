@@ -18,6 +18,13 @@ CPU count, memory, disk space and agent capacity. Network ID, task endpoint, nod
 shared network configuration file on every node. All local paths are explicitly
 configured; missing configuration prevents startup. An empty peer list gives a useful standalone node.
 
+Each node may have a primary URL and a fallback URL. The probe verifies the
+same node ID, host name, network ID, and canonical primary URL through either
+address. Votes, heartbeats, event sync, chat, and dispatch use the address
+found by the latest probe on the sending node. Membership still counts each
+node once, so a change of address preserves the membership view when
+reachability is maintained.
+
 Each mutually reachable group elects a leader. Nodes vote only for the same
 membership view, with a deterministic candidate order, and persist election
 terms and votes. A leader needs votes from its whole current view. Membership
