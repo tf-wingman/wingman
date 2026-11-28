@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wingman · Ego</title>
+  <link rel="icon" type="image/svg+xml" href="/static/wingman.svg">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main>
-    <header><a class="brand" href="/">Wingman<span> / <span id="agent-name">Ego</span></span></a><button id="new-chat">New chat</button></header>
+    <header><a class="brand" href="/"><img src="/static/wingman.svg" alt="" width="32" height="32">Wingman<span> / <span id="agent-name">Ego</span></span></a><button id="new-chat">New chat</button></header>
     <div class="connection" id="connection" role="status">Connecting to the cluster…</div>
     <div class="chat-controls">
       <label>Agent<select id="agent"><option value="ego">Ego · this node</option><option value="butler">Butler · Master</option></select></label>
