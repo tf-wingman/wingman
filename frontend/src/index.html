@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wingman · Ego</title>
+  <title>Wingman · Lead</title>
   <link rel="icon" type="image/svg+xml" href="/static/wingman.svg">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main>
-    <header><a class="brand" href="/"><img src="/static/wingman.svg" alt="" width="32" height="32">Wingman<span> / <span id="agent-name">Ego</span></span></a><button id="new-chat">New chat</button></header>
+    <header><a class="brand" href="/"><img src="/static/wingman.svg" alt="" width="32" height="32">Wingman<span> / <span id="agent-name">Lead</span></span></a><button id="new-chat">New chat</button></header>
     <div class="connection" id="connection" role="status">Connecting to the cluster…</div>
     <div class="chat-controls">
-      <label>Agent<select id="agent"><option value="ego">Ego · this node</option><option value="butler">Butler · Master</option></select></label>
+      <label>Agent<select id="agent"><option value="lead">Lead · this node</option><option value="wingman">Wingman · Master</option></select></label>
       <label>Runtime for new chat<select id="backend"><option value="opencode">OpenCode</option><option value="codex">Codex</option></select></label>
     </div>
-    <details><summary>Minion threads</summary><label>Find a thread<input id="minion-query" type="search" placeholder="Search your Minions"></label><button id="find-minions">Search</button><div id="minion-list"></div></details>
+    <details><summary>Worker threads</summary><label>Find a thread<input id="worker-query" type="search" placeholder="Search your Workers"></label><button id="find-workers">Search</button><div id="worker-list"></div></details>
     <section id="messages" aria-label="Agent conversation" aria-live="polite"></section>
     <form id="chat-form">
-      <label for="message" id="message-label">Message Ego</label>
+      <label for="message" id="message-label">Message Lead</label>
       <div class="composer"><textarea id="message" rows="3" placeholder="What would you like to work on?" required></textarea><button id="send" type="submit">Send ↑</button></div>
       <p id="feedback" role="status">Conversation history is stored in Wingman.</p>
     </form>

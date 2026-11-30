@@ -18,7 +18,7 @@ from wingman.application.direct import DirectRuntime
 from wingman.interfaces import SurfaceHub
 from wingman.clients.tasks import TaskServiceError
 
-from .models import ChatInput, ChatEvent, ForwardChat, Events, EventQuery, Execution, Dispatch, Settings, MinionInput
+from .models import ChatInput, ChatEvent, ForwardChat, Events, EventQuery, Execution, Dispatch, Settings, WorkerInput
 
 
 def create_app(config=None, session_factory=AgentSession):
@@ -109,7 +109,7 @@ def create_app(config=None, session_factory=AgentSession):
     async def health():
         runtime = app.state.runtime
         return {'service': 'wingman', **app.state.cluster.status(), 'tasks_online': runtime.tasks_online,
-                'ego_available': config.agents, 'default_backend': config.backend,
+                'lead_available': config.agents, 'default_backend': config.backend,
                 'interfaces': app.state.surfaces.status(),
                 'runtime_error': runtime.error, 'active_agents': [
                     {'task_id': identifier, 'actor': value['actor'], 'mode': value['mode']}
@@ -160,7 +160,7 @@ def create_app(config=None, session_factory=AgentSession):
             raise HTTPException(422, 'Message must contain text')
         event = event or ChatEvent(id='human-' + value.request_id, request_id=value.request_id,
             conversation_id=value.conversation_id, text=value.text, role='user',
-            actor=config.identity('Human'), at=time.time(), backend=value.backend).model_dump()
+            actor=config.identity('Commander'), at=time.time(), backend=value.backend).model_dump()
         return await app.state.runtime.chat(event)
 
     @app.get('/api/chat/{conversation_id}')
@@ -170,36 +170,36 @@ def create_app(config=None, session_factory=AgentSession):
         backend = selected.get('backend') or next((e.get('backend') for e in reversed(events) if e.get('backend')), None)
         return {'events': events, 'backend': backend}
 
-    @app.post('/api/ego/chat')
-    async def ego_chat(value: ChatInput):
+    @app.post('/api/lead/chat')
+    async def lead_chat(value: ChatInput):
         return await app.state.direct.chat(value.text, value.request_id, value.conversation_id, backend=value.backend)
 
-    @app.get('/api/ego/chat/{conversation_id}')
-    async def ego_history(conversation_id: str):
+    @app.get('/api/lead/chat/{conversation_id}')
+    async def lead_history(conversation_id: str):
         selected = app.state.journal.get('session-policy:ego-' + conversation_id, {})
         return {'events': app.state.direct.events('ego-' + conversation_id), 'backend': selected.get('backend')}
 
-    @app.get('/api/minions')
-    async def minions(query: str = ''):
-        return {'minions': app.state.direct.minions(query)}
+    @app.get('/api/workers')
+    async def workers(query: str = ''):
+        return {'workers': app.state.direct.workers(query)}
 
-    @app.post('/api/minions')
-    async def new_minion(value: MinionInput):
+    @app.post('/api/workers')
+    async def new_worker(value: WorkerInput):
         return app.state.direct.create(value.title, value.backend, value.directory)
 
-    @app.get('/api/minions/{identifier}')
-    async def minion_history(identifier: str):
-        value = app.state.direct.require_minion(identifier)
+    @app.get('/api/workers/{identifier}')
+    async def worker_history(identifier: str):
+        value = app.state.direct.require_worker(identifier)
         return {**value, 'events': app.state.direct.events('minion-' + identifier)}
 
-    @app.post('/api/minions/{identifier}/chat')
-    async def minion_chat(identifier: str, value: ChatInput):
-        return await app.state.direct.chat(value.text, value.request_id, identifier, minion=True, backend=value.backend)
+    @app.post('/api/workers/{identifier}/chat')
+    async def worker_chat(identifier: str, value: ChatInput):
+        return await app.state.direct.chat(value.text, value.request_id, identifier, worker=True, backend=value.backend)
 
     @app.post('/api/dispatch')
     async def dispatch(value: Dispatch):
         return await app.state.runtime.dispatch(value.task_id, value.node_id, value.agent_name,
-            value.actor or config.identity('Human'), mode=value.mode, forwarded=value.forwarded, backend=value.backend)
+            value.actor or config.identity('Commander'), mode=value.mode, forwarded=value.forwarded, backend=value.backend)
 
     @app.post('/api/execute')
     async def execute(value: Execution):

@@ -32,11 +32,11 @@ async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_pat
     config = config_for(tmp_path, workspace=tmp_path / 'work')
     journal = Journal(config.database)
     async def callback(name, arguments):
-        return {'actor': 'Butler@node-a'}
+        return {'actor': 'Wingman@node-a'}
     try:
         Transport.calls = []
         for _ in range(2):
-            session = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'conversation-1',
+            session = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'conversation-1',
                                    config.butler_workspace, callback, transport=Transport)
             assert await session.run('Hello') == 'Hello'
             method, params = Transport.calls[-2]
@@ -48,7 +48,7 @@ async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_pat
         assert Transport.calls[-2][0] == 'thread/resume'
         assert journal.get('thread:conversation-1') == 'durable-thread'
         response = await session.request({'method': 'item/tool/call', 'params': {'tool': 'wm_cluster', 'arguments': '{}'}})
-        assert json.loads(response['contentItems'][0]['text'])['actor'] == 'Butler@node-a'
+        assert json.loads(response['contentItems'][0]['text'])['actor'] == 'Wingman@node-a'
     finally:
         journal.close()
 
@@ -72,7 +72,7 @@ async def test_opencode_gets_project_root_on_new_and_resumed_butler_turns(tmp_pa
         raise AssertionError('No tool call expected')
     try:
         for _ in range(2):
-            session = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'discovery',
+            session = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'discovery',
                                    config.butler_workspace, callback, transport=Runtime)
             assert await session.run('Find the existing project') == 'Located project'
         assert [c[1] for c in calls] == [None, 'owned-session']
@@ -89,13 +89,13 @@ async def test_task_client_retries_only_version_conflicts():
     patches = []
     async def handle(request):
         if request.url.path == '/health':
-            return httpx.Response(200, headers={'Wingman-Tasks-API': '1'}, json={'service': 'wingman-tasks', 'api_version': 1})
+            return httpx.Response(200, headers={'Wingman-Tasks-API': '2'}, json={'service': 'wingman-tasks', 'api_version': 2})
         if request.method == 'GET':
-            return httpx.Response(200, headers={'Wingman-Tasks-API': '1'}, json={'version': len(patches) + 1})
+            return httpx.Response(200, headers={'Wingman-Tasks-API': '2'}, json={'version': len(patches) + 1})
         patches.append(json.loads(request.content))
         if len(patches) == 1:
-            return httpx.Response(409, headers={'Wingman-Tasks-API': '1'}, json={'detail': 'Stale version; current version is 2'})
-        return httpx.Response(200, headers={'Wingman-Tasks-API': '1'}, json={'status': 'in_progress'})
+            return httpx.Response(409, headers={'Wingman-Tasks-API': '2'}, json={'detail': 'Stale version; current version is 2'})
+        return httpx.Response(200, headers={'Wingman-Tasks-API': '2'}, json={'status': 'in_progress'})
     client = TaskClient('http://service', httpx.AsyncClient(transport=httpx.MockTransport(handle)))
     try:
         await client.update('task-1', 'Worker@node-a', {'progress': 'Tested'}, 'lease-token')
@@ -129,7 +129,7 @@ async def test_thread_directory_survives_runtime_directory_change(tmp_path, back
     async def callback(*args): return {}
     try:
         for cwd in [old, moved]:
-            s = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'same-session',
+            s = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'same-session',
                              cwd, callback, backend=backend, transport=ACP if backend == 'opencode' else CodexTransport)
             await s.run('Hello')
         assert [str(c[0]) for c in calls] == [str(old), str(old)]
@@ -137,7 +137,7 @@ async def test_thread_directory_survives_runtime_directory_change(tmp_path, back
         assert f'Your current working directory is {old}.' in calls[1][2]
         assert not moved.exists()
         # A new conversation gets the newly configured directory.
-        s = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'new-session',
+        s = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'new-session',
                          moved, callback, backend=backend, transport=ACP if backend == 'opencode' else CodexTransport)
         await s.run('Hello')
         assert str(calls[-1][0]) == str(moved)
@@ -167,7 +167,7 @@ async def test_missing_bound_directory_is_not_silently_recreated(tmp_path):
     journal.set('thread-directory:owned', {'thread_id': 'owned-id', 'cwd': str(original)})
     async def callback(*args): return {}
     try:
-        s = AgentSession(config, journal, config.identity('Butler'), 'Butler', 'owned',
+        s = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'owned',
                          config.butler_workspace, callback, transport=Transport)
         with pytest.raises(ValueError, match='Original session working directory is missing'):
             await s.run('Hello')

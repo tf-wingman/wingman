@@ -10,6 +10,7 @@ import httpx
 
 from wingman.agents.session import AgentSession
 from wingman.agents.policy import bind_policy
+from wingman.agents.roles import TASK_ROLES
 from wingman.clients.tasks import TaskClient, TaskServiceError, key
 
 
@@ -48,8 +49,8 @@ class NodeRuntime:
         data = dict(arguments.get('data') or {})
         if any(field in data for field in ['actor', 'expected_version', 'token']):
             raise ValueError('Actor, versions and lease tokens are bound by Wingman')
-        if identity.startswith('Butler@') and not self.cluster.is_leader:
-            raise Unavailable('Butler leadership changed; retry through the elected leader')
+        if identity.startswith('Wingman@') and not self.cluster.is_leader:
+            raise Unavailable('Wingman leadership changed; retry through the elected leader')
         if name == 'wm_cluster':
             if arguments.get('details') is True:
                 return self.cluster.status()
@@ -136,7 +137,7 @@ class NodeRuntime:
 
     async def answer(self, event):
         if self.config.master_node_id and self.config.master_node_id != self.config.node_id:
-            raise Unavailable('Butler runs only on the configured Master; use local Ego while it is unavailable')
+            raise Unavailable('Wingman runs only on the configured Master; use local Lead while it is unavailable')
         if not self.cluster.is_leader:
             raise Unavailable('Leadership changed before the request arrived')
         if not self.config.agents:
@@ -145,7 +146,7 @@ class NodeRuntime:
         lock = self.chat_locks.setdefault(event['conversation_id'], asyncio.Lock())
         async with lock:
             selected = bind_policy(self.config, self.journal, 'Butler:' + event['conversation_id'],
-                                   'Butler', event.get('backend'))
+                                   'Wingman', event.get('backend'))
             replies = [item for item in self.journal.events(event['conversation_id']) if item.get('reply_to') == event['request_id']]
             if replies:
                 return {'reply': replies[-1], 'events': self.journal.events(event['conversation_id'])}
@@ -153,12 +154,12 @@ class NodeRuntime:
             if self.journal.get(marker):
                 raise Unavailable('This request was interrupted; inspect its tasks before sending a new request')
             self.journal.set(marker, {'state': 'running', 'at': time.time()})
-            identity = self.config.identity('Butler')
+            identity = self.config.identity('Wingman')
             async def callback(name, arguments):
                 return await self.tool(identity, name, arguments)
             history = self.journal.events(event['conversation_id'])[-40:]
             prompt = 'Conversation history, including the latest human request:\n' + json.dumps(history)
-            session = self.session_factory(self.config, self.journal, identity, 'Butler',
+            session = self.session_factory(self.config, self.journal, identity, 'Wingman',
                 'Butler:' + event['conversation_id'], self.config.butler_workspace, callback,
                 **({'backend': event['backend']} if event.get('backend') else {}))
             try:
@@ -167,7 +168,7 @@ class NodeRuntime:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                text, error = 'Butler could not finish this request: ' + str(exc), True
+                text, error = 'Wingman could not finish this request: ' + str(exc), True
             reply = {'id': uuid.uuid4().hex, 'request_id': event['request_id'],
                      'conversation_id': event['conversation_id'], 'role': 'assistant', 'text': text,
                      'actor': identity, 'at': time.time(), 'reply_to': event['request_id'], 'error': error}
@@ -183,7 +184,7 @@ class NodeRuntime:
             return await self.remote(self.leader(), '/api/dispatch', {
                 'task_id': task_id, 'node_id': node_id, 'agent_name': agent_name, 'actor': actor,
                 'mode': mode, 'forwarded': True, 'backend': backend})
-        if agent_name not in {'ProductMaster', 'TechMaster', 'Worker', 'CorporateFixer', 'Seeker', 'Hunter'}:
+        if agent_name not in TASK_ROLES:
             raise ValueError('Unknown agent role')
         node = self.nodes().get(node_id)
         if not node:
@@ -339,7 +340,7 @@ class NodeRuntime:
                     continue
                 target = min(choices, key=lambda node_id: (counts[node_id] / nodes[node_id]['capacity'], node_id))
                 try:
-                    await self.dispatch(value['id'], target, value['role'], self.config.identity('Butler'))
+                    await self.dispatch(value['id'], target, value['role'], self.config.identity('Wingman'))
                     counts[target] += 1
                 except (Unavailable, TaskServiceError, httpx.HTTPError):
                     continue
@@ -349,9 +350,9 @@ class NodeRuntime:
                                if review_identity and review_identity.endswith('@' + node['host_name'])), None)
                 if target is not None and counts[target] < nodes[target]['capacity']:
                     reviewer = (value['reviewer'].split('@', 1)[0] if value.get('reviewer') else
-                                'ProductMaster' if value['submitted_by'] == f'TechMaster@{nodes[target]["host_name"]}' else 'TechMaster')
+                                'ProductManager' if value['submitted_by'] == f'TechnicalManager@{nodes[target]["host_name"]}' else 'TechnicalManager')
                     try:
-                        await self.dispatch(value['id'], target, reviewer, self.config.identity('Butler'), mode='review')
+                        await self.dispatch(value['id'], target, reviewer, self.config.identity('Wingman'), mode='review')
                         counts[target] += 1
                     except (Unavailable, TaskServiceError, httpx.HTTPError):
                         continue

@@ -4,27 +4,27 @@
 
 Wingman brings coding assistants, project coordination and everyday chat into
 one system. Use it to build a feature, investigate a problem or delegate a larger
-software project. Work can move from a human request through planning,
+project. Work can move from a human request through planning,
 implementation and review, with agents executing across a fleet you control.
 
 ## Two ways to work
 
-- **Delegate a project to Butler.** Give it a goal such as “build an issue tracker.”
-  Butler coordinates product and technical planning, assigns implementation or
-  specialist work, and routes results for independent review. Wingman Tasks keeps
+- **Delegate a project to Wingman.** Give it a goal such as “build an issue tracker.”
+  Wingman delegates delivery coordination to Project Manager. Product Manager defines
+  requirements, Technical Manager defines methods, and Workers execute and independently review work. Wingman Tasks keeps
   the plan, ownership, progress and acceptance evidence visible throughout.
-- **Work directly with Ego.** Each machine has an assistant for focused coding
-  sessions. Ask Ego for a new Minion thread or continue an existing one with its
+- **Work directly with Lead.** Each machine has an assistant for focused work
+  sessions. Ask Lead for a new Worker thread or continue an existing one with its
   history intact. These sessions work directly with you outside the project board.
 
 ## Architecture
 
 1. **Human interfaces:** web chat, Telegram direct chats and Discord DMs or server
-   mentions carry requests to Butler or a node's Ego. Wingman stores conversation
+   mentions carry requests to Wingman or a node's Lead. Wingman stores conversation
    context and replies through the same bot and channel that received the request.
-2. **Coordination:** a configured Master hosts Butler and schedules project work.
+2. **Coordination:** a configured Master hosts Wingman and schedules project work.
    Without a configured Master, leadership is elected. Every node retains its
-   local Ego and executes its assigned agents through OpenCode or Codex.
+   local Lead and executes its assigned agents through OpenCode or Codex.
 3. **Shared project state:** the independent Wingman Tasks service owns projects,
    tasks, assignments, dependencies and acceptance evidence through an HTTP API.
    Each Wingman node stores its conversations and local execution history.
@@ -47,7 +47,7 @@ source backend/.venv/bin/activate
 python -m wingman --config <node-config.json>
 ```
 
-Open the configured URL and choose Ego for a direct session or Butler for project
+Open the configured URL and choose Lead for a direct session or Wingman for project
 work. Start Wingman Tasks for the shared workboard. Telegram and Discord can
 expose the same assistants through text chat. Keep private configuration untracked.
 

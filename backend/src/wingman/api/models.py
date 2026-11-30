@@ -2,6 +2,8 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
+from wingman.agents.roles import TaskRole
+
 ID = r'^[a-zA-Z0-9_-]{1,80}$'
 
 
@@ -16,7 +18,7 @@ class ChatInput(Model):
     backend: Literal['opencode', 'codex'] | None = None
 
 
-class MinionInput(Model):
+class WorkerInput(Model):
     title: str = Field(min_length=1, max_length=200)
     directory: str | None = None
     backend: Literal['opencode', 'codex'] | None = None
@@ -53,7 +55,7 @@ class EventQuery(Model):
 
 class Execution(Model):
     task_id: str = Field(pattern=ID)
-    agent_name: Literal['ProductMaster', 'TechMaster', 'Worker', 'CorporateFixer', 'Seeker', 'Hunter']
+    agent_name: TaskRole
     mode: Literal['run', 'review'] = 'run'
     leader_id: str
     view: str
@@ -64,7 +66,7 @@ class Execution(Model):
 class Dispatch(Model):
     task_id: str = Field(pattern=ID)
     node_id: str
-    agent_name: Literal['ProductMaster', 'TechMaster', 'Worker', 'CorporateFixer', 'Seeker', 'Hunter']
+    agent_name: TaskRole
     mode: Literal['run', 'review'] = 'run'
     actor: str | None = None
     forwarded: bool = False

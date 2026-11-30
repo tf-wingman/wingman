@@ -28,7 +28,7 @@ implicit storage/workspace location is required. Authentication remains deferred
 Wingman owns its node journal, conversations, elections and local agent runtime.
 Its configured project workspace contains only project directories, one per
 project. Project specifications, notes, dependencies, builds and runtime products
-stay inside that project's repository. Butler and node state belong outside that
+stay inside that project's repository. Wingman and node state belong outside that
 workspace, in explicitly configured node-owned storage. Excluded paths and
 symlink boundaries apply to agent file access.
 

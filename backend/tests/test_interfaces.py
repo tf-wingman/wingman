@@ -39,9 +39,9 @@ async def test_db_ingress_dedup_origin_delivery_and_cross_surface_context(tmp_pa
     runtime = Obj(chat=AsyncMock(return_value={'reply': {'text': 'reply'}}))
     direct = Obj(chat=AsyncMock(return_value={'reply': {'text': 'reply😀' * 700}}))
     hub = SurfaceHub(config, journal, runtime, direct)
-    telegram = Obj(spec=InterfaceConfig(name='tg', platform='telegram', agent='Ego', token_key='TOKEN', allowlist_key='USERS'),
+    telegram = Obj(spec=InterfaceConfig(name='tg', platform='telegram', agent='Lead', token_key='TOKEN', allowlist_key='USERS'),
                    ready=True, send=AsyncMock())
-    discord = Obj(spec=InterfaceConfig(name='dc', platform='discord', agent='Ego', token_key='TOKEN', allowlist_key='USERS'),
+    discord = Obj(spec=InterfaceConfig(name='dc', platform='discord', agent='Lead', token_key='TOKEN', allowlist_key='USERS'),
                   ready=True, send=AsyncMock())
     hub.adapters = {'tg': telegram, 'dc': discord}
     try:
@@ -70,7 +70,7 @@ async def test_db_ingress_dedup_origin_delivery_and_cross_surface_context(tmp_pa
 async def test_real_discord_client_initializes_text_only_and_filters_events():
     from wingman.interfaces import Discord
     hub = Obj(enqueue=lambda *args: None)
-    spec = InterfaceConfig(name='test', platform='discord', agent='Ego', token_key='TOKEN', allowlist_key='USERS')
+    spec = InterfaceConfig(name='test', platform='discord', agent='Lead', token_key='TOKEN', allowlist_key='USERS')
     client = Discord(spec, 'test-token', {'allowed'}, {'1'}, hub)
     try:
         assert client.allowed_guilds == {'1'}
@@ -111,7 +111,7 @@ def test_unmentioned_routing_requires_sole_wingman_and_honors_explicit_mentions(
 @pytest.mark.parametrize('visible,expected', [(True, False), (False, True)])
 async def test_room_lookup_inspects_only_registered_bots_even_when_offline(visible, expected):
     from wingman.interfaces import Discord
-    spec = InterfaceConfig(name='test', platform='discord', agent='Ego', token_key='TOKEN', allowlist_key='USERS')
+    spec = InterfaceConfig(name='test', platform='discord', agent='Lead', token_key='TOKEN', allowlist_key='USERS')
     client = Discord(spec, 'test-token', {'allowed'}, {'1'}, Obj(), ['99', '100'])
     client._connection.user = Obj(id=99)
     guild = Obj(fetch_member=AsyncMock(return_value=Obj(id=100, status='offline')))
@@ -131,7 +131,7 @@ async def test_room_lookup_absence_failure_timeout_cancellation_and_private_thre
     import discord
     from unittest.mock import Mock
     from wingman.interfaces import Discord
-    spec = InterfaceConfig(name='test', platform='discord', agent='Ego', token_key='TOKEN', allowlist_key='USERS')
+    spec = InterfaceConfig(name='test', platform='discord', agent='Lead', token_key='TOKEN', allowlist_key='USERS')
     client = Discord(spec, 'test-token', {'allowed'}, {'1'}, Obj(), ['99', '100'])
     client._connection.user = Obj(id=99)
     missing = discord.NotFound(Obj(status=404, reason='Not Found'), 'Missing')
@@ -182,7 +182,7 @@ async def test_five_adapters_route_only_to_single_visible_wingman():
     try:
         for identifier in sorted(ids):
             spec = InterfaceConfig(name='bot'+str(identifier), platform='discord',
-                agent='Butler' if identifier == 99 else 'Ego', token_key='TOKEN', allowlist_key='USERS')
+                agent='Wingman' if identifier == 99 else 'Lead', token_key='TOKEN', allowlist_key='USERS')
             client = Discord(spec, 'test-token', {'allowed'}, {'1'}, Obj(enqueue=Mock()), ids)
             client._connection.user = Obj(id=identifier)
             clients.append(client)
@@ -255,8 +255,8 @@ async def test_here_broadcasts_once_to_five_bots_and_keeps_allowlists_and_delive
     from wingman.interfaces import Discord
     config = config_for(tmp_path)
     journal = Journal(config.database)
-    runtime = Obj(chat=AsyncMock(return_value={'reply': {'text': 'Butler facts'}}))
-    direct = Obj(chat=AsyncMock(return_value={'reply': {'text': 'Ego facts'}}))
+    runtime = Obj(chat=AsyncMock(return_value={'reply': {'text': 'Wingman facts'}}))
+    direct = Obj(chat=AsyncMock(return_value={'reply': {'text': 'Lead facts'}}))
     hub = SurfaceHub(config, journal, runtime, direct)
     ids = {99, 100, 101, 102, 103}
     clients = []
@@ -265,7 +265,7 @@ async def test_here_broadcasts_once_to_five_bots_and_keeps_allowlists_and_delive
     try:
         for identifier in sorted(ids):
             spec = InterfaceConfig(name='bot'+str(identifier), platform='discord',
-                agent='Butler' if identifier == 99 else 'Ego', token_key='TOKEN', allowlist_key='USERS')
+                agent='Wingman' if identifier == 99 else 'Lead', token_key='TOKEN', allowlist_key='USERS')
             client = Discord(spec, 'test-token', {'allowed'}, {'1'}, hub, ids)
             client._connection.user = Obj(id=identifier)
             client.sole_wingman_in_room = AsyncMock(side_effect=AssertionError('Broadcast must skip room lookups'))
@@ -300,3 +300,30 @@ def test_here_does_not_change_dm_content_or_require_a_registry():
     message = Obj(author=Obj(bot=False, name='Allowed'), guild=None, mentions=[],
                   mention_everyone=True, content='@here Hello', channel=Obj(id=42), id=3)
     assert discord_input(message, 99, {'allowed'}, set())['text'] == '@here Hello'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('old,new', [('Ego', 'Lead'), ('Butler', 'Wingman')])
+async def test_legacy_bot_config_and_queued_messages_preserve_context(tmp_path, old, new):
+    config = config_for(tmp_path)
+    spec = InterfaceConfig(name='legacy', platform='telegram', agent=old, token_key='TOKEN', allowlist_key='USERS')
+    assert spec.agent == new
+    journal = Journal(config.database)
+    runtime = Obj(chat=AsyncMock(return_value={'reply': {'text': 'reply'}}))
+    direct = Obj(chat=AsyncMock(return_value={'reply': {'text': 'reply'}}))
+    hub = SurfaceHub(config, journal, runtime, direct)
+    hub.adapters['legacy'] = Obj(ready=True, spec=spec, send=AsyncMock())
+    journal.set('surface-context:' + old, {'id': 'original-conversation', 'backend': 'codex'})
+    record = dict(adapter='legacy', agent=old, request_id='legacy-request', state='queued', sent=0,
+                  at=1., text='continue', channel='42', message='1')
+    try:
+        await hub.process(record)
+        if new == 'Lead':
+            assert direct.chat.call_args.args[2] == 'original-conversation'
+            runtime.chat.assert_not_awaited()
+        else:
+            assert runtime.chat.call_args.args[0]['conversation_id'] == 'original-conversation'
+            direct.chat.assert_not_awaited()
+        assert record['state'] == 'sent'
+    finally:
+        journal.close()

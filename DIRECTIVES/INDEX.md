@@ -11,7 +11,7 @@ configuration/storage decisions. RUNBOOKS/DEPLOYMENT.md owns this project's
 build, package, supervisor and release workflow. contracts/README.md describes
 the pinned Tasks consumer contract.
 
-SPECS/AGENTS_AND_INTERFACES.md records runtime defaults, Ego/Minion ownership,
+SPECS/AGENTS_AND_INTERFACES.md records runtime defaults, Lead/Worker ownership,
 text adapter routing, temporary private allowlists and staged fleet rollout.
 
 RUNBOOKS/USAGE.md contains detailed configuration and daily operation; the root

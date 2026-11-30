@@ -38,9 +38,9 @@ a majority of the configured cluster and deliberately stop minority partitions.
 Here multiple partitions may have leaders simultaneously, as required. Election
 terms do not establish a globally serializable history across partitions.
 
-Any node's Butler chat endpoint forwards requests to the elected leader. An
-optional configured Master takes election priority and exclusively runs Butler
-and task scheduling. Ego and its Minions remain local on every enabled node.
+Any node's Wingman chat endpoint forwards requests to the elected leader. An
+optional configured Master takes election priority and exclusively runs Wingman
+and task scheduling. Lead and its Workers remain local on every enabled node.
 Conversation records have stable IDs and are exchanged after rejoin. Responses
 and request IDs are durable so retries do not silently create another turn.
 The leader dispatches tasks over HTTP; each receiving node executes locally.
@@ -51,7 +51,7 @@ wingman-tasks owns projects, SQLite records and managed file storage, dependenci
 claims, status, progress, acceptance criteria, test cases and attributed history.
 Wingman contains an HTTP client and agent tools, not a second task database.
 All agent identities are `agent-name@host-name`, derived from local settings.
-Every task mutation records its actor. ProductMaster and TechMaster can create
+Every task mutation records its actor. ProductManager and TechnicalManager can create
 and break down tasks; workers claim, report progress and submit evidence.
 
 The central task service serializes claims with expiring leases and fencing
@@ -74,7 +74,7 @@ For staged rollout, declare remote nodes disabled and validate locally first.
 After regression checks, documentation, commit and push, deploy and enable peers. Verify Python-only startup, required configuration, shared
 network configuration, local agent execution and actor attribution. Partition and
 rejoin semantics are exercised by the simulated-network tests.
-Validate direct Ego/Minion creation and continuation through actual CLI runtimes,
+Validate direct Lead/Worker creation and continuation through actual CLI runtimes,
 and retain task-workflow regression coverage.
 Keep measured live evidence outside tracked files; do not substitute this plan
 or unit tests for the deployment acceptance checks.

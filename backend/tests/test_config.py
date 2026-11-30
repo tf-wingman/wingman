@@ -32,7 +32,7 @@ def test_network_required_and_project_root_cannot_hold_runtime_state(tmp_path):
     config = config_for(tmp_path)
     data = config.model_dump(mode='json')
     for changes in [dict(network_file=str(tmp_path / 'missing.json')),
-                    dict(butler_workspace=str(config.workspace / 'Butler')),
+                    dict(butler_workspace=str(config.workspace / 'Wingman')),
                     dict(database=str(config.files / 'node.sqlite')),
                     dict(node_id='unknown')]:
         with pytest.raises(ValidationError):
@@ -59,7 +59,7 @@ def test_relative_paths_follow_config_and_butler_leaves_project_root_empty(tmp_p
             self.cwd = args[5]
         async def run(self, prompt):
             self.cwd.mkdir(parents=True, exist_ok=True)
-            (self.cwd / 'scratch.txt').write_text('Butler working file')
+            (self.cwd / 'scratch.txt').write_text('Wingman working file')
             return 'Hello'
     with TestClient(create_app(reloaded, session_factory=Session)) as client:
         response = client.post('/api/chat', json=dict(request_id='r1', conversation_id='c1', text='Hello'))

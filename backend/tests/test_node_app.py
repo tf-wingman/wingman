@@ -7,7 +7,7 @@ from support import config_for
 
 class Session:
     async def run(self, prompt):
-        return 'Hello from Butler'
+        return 'Hello from Wingman'
     def __init__(self, *args, **kwargs):
         pass
 
@@ -17,8 +17,8 @@ def test_public_chat_settings_and_cluster_surface(tmp_path, monkeypatch):
     monkeypatch.setenv('WINGMAN_CONFIG', str(tmp_path / 'node.local.json'))
     with TestClient(create_app(config, session_factory=Session)) as client:
         assert client.get('/').status_code == 200
-        assert 'Message Ego' in client.get('/').text
-        assert 'Butler · Master' in client.get('/').text
+        assert 'Message Lead' in client.get('/').text
+        assert 'Wingman · Master' in client.get('/').text
         assert client.get('/static/app.js').status_code == 200
         state = client.get('/health').json()
         assert state['service'] == 'wingman'
@@ -26,7 +26,7 @@ def test_public_chat_settings_and_cluster_surface(tmp_path, monkeypatch):
         payload = {'request_id': 'request-1', 'conversation_id': 'conversation-1', 'text': 'Hello'}
         first = client.post('/api/chat', json=payload)
         assert first.status_code == 200, first.text
-        assert first.json()['reply']['text'] == 'Hello from Butler'
+        assert first.json()['reply']['text'] == 'Hello from Wingman'
         assert client.post('/api/chat', json=payload).json()['reply'] == first.json()['reply']
         assert client.post('/api/chat', json={**payload, 'text': 'Different'}).status_code == 409
         assert len(client.get('/api/chat/conversation-1').json()['events']) == 2

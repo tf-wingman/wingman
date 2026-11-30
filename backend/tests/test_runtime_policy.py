@@ -7,9 +7,9 @@ from wingman.persistence.journal import Journal
 
 
 @pytest.mark.parametrize('role,model,effort', [
-    ('Butler', 'sol', 'medium'), ('ProductMaster', 'sol', 'medium'), ('TechMaster', 'sol', 'medium'),
-    ('CorporateFixer', 'sol', 'high'), ('Seeker', 'sol', 'high'), ('Hunter', 'sol', 'high'),
-    ('Worker', 'terra', 'high'), ('Ego', 'terra', 'high'), ('Minion', 'terra', 'high')])
+    ('Wingman', 'sol', 'medium'), ('ProductManager', 'sol', 'medium'), ('TechnicalManager', 'sol', 'medium'),
+    ('Operator', 'sol', 'high'), ('ProjectManager', 'sol', 'medium'),
+    ('Worker', 'terra', 'high'), ('Lead', 'terra', 'high')])
 def test_role_defaults_and_runtime_lock(tmp_path, role, model, effort):
     config = config_for(tmp_path)
     selected = policy(config, role)
@@ -46,3 +46,9 @@ async def test_mcp_bridge_binds_tools_and_requires_capability_token():
             assert calls == [('owned', {})]
     finally:
         await bridge.close()
+
+
+@pytest.mark.parametrize('role', ['Seeker', 'Hunter', 'Minion', 'Ego', 'Butler', 'ProductMaster', 'TechMaster', 'CorporateFixer'])
+def test_retired_roles_cannot_start_a_new_session(tmp_path, role):
+    with pytest.raises(ValueError, match='Unknown agent role'):
+        policy(config_for(tmp_path), role)

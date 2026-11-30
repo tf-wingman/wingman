@@ -4,7 +4,7 @@ from urllib.parse import quote
 
 import httpx
 
-API_VERSION = '1'
+API_VERSION = '2'
 API_HEADER = 'Wingman-Tasks-API'
 
 
@@ -26,7 +26,7 @@ class TaskClient:
 
     def response(self, response):
         if response.headers.get(API_HEADER) != API_VERSION:
-            raise TaskServiceError(503, 'Tasks API v1 is required; incompatible or unversioned response')
+            raise TaskServiceError(503, 'Tasks API v2 is required; incompatible or unversioned response')
         if response.is_error:
             try:
                 detail = response.json().get('detail', response.reason_phrase)
@@ -41,7 +41,7 @@ class TaskClient:
         response = await self.client.get(self.url + '/health', headers={API_HEADER: API_VERSION})
         value = self.response(response)
         if value.get('service') != 'wingman-tasks' or value.get('api_version') != int(API_VERSION):
-            raise TaskServiceError(503, 'Tasks API v1 is required before mutation')
+            raise TaskServiceError(503, 'Tasks API v2 is required before mutation')
 
     async def request(self, method, path, data=None, params=None):
         if method.upper() not in {'GET', 'HEAD', 'OPTIONS'}:

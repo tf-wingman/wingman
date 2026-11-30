@@ -1,6 +1,8 @@
 """Runtime selection is immutable once a Wingman session is owned."""
 from dataclasses import dataclass
 
+from wingman.agents.roles import ROLES
+
 
 @dataclass(frozen=True)
 class Policy:
@@ -10,12 +12,14 @@ class Policy:
 
 
 def policy(config, role, backend=None):
+    if role not in ROLES:
+        raise ValueError('Unknown agent role')
     selected = backend or config.backend
     if selected not in {'codex', 'opencode'}:
         raise ValueError('Choose opencode or codex before starting the agent')
-    sol = role in {'Butler', 'ProductMaster', 'TechMaster', 'CorporateFixer', 'Seeker', 'Hunter'}
+    sol = role in {'Wingman', 'ProductManager', 'TechnicalManager', 'Operator', 'ProjectManager'}
     return Policy(selected, config.model or ('gpt-6.1-sol' if sol else 'gpt-6.1-terra'),
-                  'medium' if role in {'Butler', 'ProductMaster', 'TechMaster'} else 'high')
+                  'medium' if role in {'Wingman', 'ProductManager', 'TechnicalManager', 'ProjectManager'} else 'high')
 
 
 def bind_policy(config, journal, session_key, role, backend=None):

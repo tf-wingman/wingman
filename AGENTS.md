@@ -7,11 +7,11 @@ ownership, progress and acceptance evidence visible through familiar chat interf
 
 ## Product architecture
 
-- Butler coordinates project work on the configured Master, or elected leader
+- Wingman coordinates project work on the configured Master, or elected leader
   when no Master is configured. Planning, research, repair and worker agents
   execute on their assigned hosts.
-- Every node provides Ego and its persistent Minion coding threads for direct
-  human work outside the task workflow. Keep these separate from Butler,
+- Every node provides Lead and its persistent Worker coding threads for direct
+  human work outside the task workflow. Keep these separate from Wingman,
   workers and unmanaged sessions.
 - Wingman Tasks independently owns shared project/task state through HTTP
   contracts. Wingman owns conversations and local execution journals.

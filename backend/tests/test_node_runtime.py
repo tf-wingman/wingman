@@ -42,7 +42,7 @@ class Session:
         self.canceled = False
         self.instances.append(self)
     async def run(self, prompt):
-        if self.role == 'Butler':
+        if self.role == 'Wingman':
             return 'Response from the leader'
         try:
             await asyncio.Event().wait()
@@ -75,7 +75,7 @@ async def test_chat_routes_to_leader_and_retries_do_not_repeat_a_turn(tmp_path):
         first = await follower.chat(event)
         second = await follower.chat(event)
         assert first['reply'] == second['reply']
-        assert first['reply']['actor'] == 'Butler@node-0'
+        assert first['reply']['actor'] == 'Wingman@node-0'
         assert len(Session.instances) == before + 1
         assert len(follower.journal.events('conversation-1')) == 2
         network.now += 20
@@ -142,15 +142,15 @@ async def test_scheduler_routes_review_to_designated_remote_identity(tmp_path):
     node = network.nodes['node-0']
     tasks = Tasks()
     tasks.value.update(status='review', assignee='Worker@node-1', submitted_by='Worker@node-1',
-                       reviewer='TechMaster@node-0')
+                       reviewer='TechnicalManager@node-0')
     tasks.tasks = AsyncMock(return_value=[deepcopy(tasks.value)])
     runtime = NodeRuntime(node.config, node.journal, node, tasks=tasks)
     runtime.dispatch = AsyncMock()
     try:
         await runtime.schedule_once()
-        runtime.dispatch.assert_awaited_once_with('task-1', 'node-0', 'TechMaster', 'Butler@node-0', mode='review')
+        runtime.dispatch.assert_awaited_once_with('task-1', 'node-0', 'TechnicalManager', 'Wingman@node-0', mode='review')
         request = {'leader_id': node.config.node_id, 'term': node.term, 'view': node.view,
-                   'task_id': 'task-1', 'agent_name': 'ProductMaster', 'mode': 'review'}
+                   'task_id': 'task-1', 'agent_name': 'ProductManager', 'mode': 'review'}
         with pytest.raises(ValueError, match='different agent'):
             await runtime.execute(request)
     finally:
@@ -169,11 +169,11 @@ async def test_review_accepts_human_or_unassigned_task_without_host_identity(tmp
     await network.settle()
     node = network.nodes['node-0']
     tasks = Tasks()
-    tasks.value.update(status='review', assignee=assignee, submitted_by='human', reviewer='TechMaster@node-0')
+    tasks.value.update(status='review', assignee=assignee, submitted_by='human', reviewer='TechnicalManager@node-0')
     runtime = NodeRuntime(node.config, node.journal, node, tasks=tasks, session_factory=Reviewer)
     try:
         request = {'leader_id': node.config.node_id, 'term': node.term, 'view': node.view,
-                   'task_id': 'task-1', 'agent_name': 'TechMaster', 'mode': 'review'}
+                   'task_id': 'task-1', 'agent_name': 'TechnicalManager', 'mode': 'review'}
         await runtime.execute(request)
         await runtime.active['task-1']['task']
         assert node.journal.get('execution:task-1')['status'] == 'finished'
@@ -192,18 +192,18 @@ async def test_shared_documents_bind_actor_and_versions_and_reject_project_file_
     tasks.request = AsyncMock(return_value={'id': 'shared', 'version': 4, 'project_id': None})
     runtime = NodeRuntime(node.config, node.journal, node, tasks=tasks)
     try:
-        await runtime.tool('Butler@node-0', 'wm_documents', {'operation': 'update', 'document_id': 'shared', 'data': {'body': 'New note'}})
+        await runtime.tool('Wingman@node-0', 'wm_documents', {'operation': 'update', 'document_id': 'shared', 'data': {'body': 'New note'}})
         assert tasks.request.call_args.args == ('PATCH', '/api/documents/shared',
-            {'body': 'New note', 'actor': 'Butler@node-0', 'expected_version': 4})
+            {'body': 'New note', 'actor': 'Wingman@node-0', 'expected_version': 4})
         with pytest.raises(ValueError, match='project repository'):
             await runtime.tool('Worker@node-0', 'wm_documents', {'operation': 'create', 'data': {'project_id': 'demo'}})
         tasks.upload = AsyncMock(return_value={'id': 'file-1'})
         node.config.butler_workspace.mkdir(parents=True)
         (node.config.butler_workspace / 'shared.txt').write_text('Shared')
-        assert await runtime.tool('Butler@node-0', 'wm_files', {'operation': 'upload', 'path': 'shared.txt'}) == {'id': 'file-1'}
+        assert await runtime.tool('Wingman@node-0', 'wm_files', {'operation': 'upload', 'path': 'shared.txt'}) == {'id': 'file-1'}
         for path in ['../outside', str(tmp_path / 'outside')]:
             with pytest.raises(ValueError, match='relative'):
-                await runtime.tool('Butler@node-0', 'wm_files', {'operation': 'upload', 'path': path})
+                await runtime.tool('Wingman@node-0', 'wm_files', {'operation': 'upload', 'path': path})
     finally:
         await runtime.close()
         await network.close()
@@ -217,7 +217,7 @@ async def test_cluster_lookup_defaults_to_names_with_optional_coordination_detai
         await network.settle()
         node = network.nodes['node-0']
         runtime = NodeRuntime(node.config, node.journal, node, tasks=Tasks(), session_factory=Session)
-        assert await runtime.tool('Butler@node-0', 'wm_cluster', {}) == {'nodes': ['node-0', 'node-1']}
+        assert await runtime.tool('Wingman@node-0', 'wm_cluster', {}) == {'nodes': ['node-0', 'node-1']}
         assert await runtime.tool('Worker@node-0', 'wm_cluster', {'details': False}) == {'nodes': ['node-0', 'node-1']}
         assert await runtime.tool('Worker@node-0', 'wm_cluster', {'details': True}) == node.status()
         # The scheduler still has the complete execution-node data without using this tool.
@@ -225,4 +225,25 @@ async def test_cluster_lookup_defaults_to_names_with_optional_coordination_detai
         assert 'capacity' in runtime.nodes()['node-1']
     finally:
         if runtime: await runtime.close()
+        await network.close()
+
+
+@pytest.mark.asyncio
+async def test_project_manager_dispatches_as_a_separate_task_role(tmp_path):
+    network = Network(tmp_path, count=1)
+    await network.settle()
+    node = network.nodes['node-0']
+    tasks = Tasks()
+    tasks.value.update(role='ProjectManager', assignee='ProjectManager@node-0')
+    runtime = NodeRuntime(node.config, node.journal, node, tasks=tasks, session_factory=Session)
+    try:
+        result = await runtime.dispatch('task-1', 'node-0', 'ProjectManager', 'Wingman@node-0')
+        assert result['actor'] == 'ProjectManager@node-0'
+        await asyncio.sleep(.01)
+        assert Session.instances[-1].role == 'ProjectManager'
+        for removed in ['Seeker', 'Hunter', 'Minion', 'Ego']:
+            with pytest.raises(ValueError, match='Unknown agent role'):
+                await runtime.dispatch('task-1', 'node-0', removed, 'Wingman@node-0')
+    finally:
+        await runtime.close()
         await network.close()

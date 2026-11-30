@@ -8,7 +8,7 @@ import uuid
 
 import discord
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Literal
 
 from wingman.private_config import read_secrets
@@ -18,10 +18,15 @@ class InterfaceConfig(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(pattern=r'^[A-Za-z0-9_-]{1,60}$')
     platform: Literal['telegram', 'discord']
-    agent: Literal['Butler', 'Ego']
+    agent: Literal['Wingman', 'Lead']
     token_key: str = Field(min_length=1)
     allowlist_key: str = Field(min_length=1)
     guilds_key: str | None = None
+
+    @field_validator('agent', mode='before')
+    @classmethod
+    def legacy_agent(cls, value):
+        return {'Butler': 'Wingman', 'Ego': 'Lead'}.get(value, value)
 
 
 def names(value):
@@ -236,9 +241,10 @@ class SurfaceHub:
         if not adapter or not adapter.ready:
             return
         if value['state'] == 'queued':
+            agent = {'Butler': 'Wingman', 'Ego': 'Lead'}.get(value['agent'], value['agent'])
             backend = None
             text = value['text']
-            context_key = 'surface-context:' + value['agent']
+            context_key = 'surface-context:' + {'Wingman': 'Butler', 'Lead': 'Ego'}[agent]
             context = self.journal.get(context_key, {'id': 'interface-human', 'backend': None})
             if text.startswith('/new '):
                 command = text.split(maxsplit=2)
@@ -257,7 +263,7 @@ class SurfaceHub:
                 backend, text = 'codex', text[len('/codex '):]
             elif text.startswith('/opencode '):
                 backend, text = 'opencode', text[len('/opencode '):]
-            if value['agent'] == 'Ego':
+            if agent == 'Lead':
                 result = await self.direct.chat(text, value['request_id'], context['id'], backend=backend)
             else:
                 result = await self.runtime.chat({'id': 'human-' + value['request_id'],

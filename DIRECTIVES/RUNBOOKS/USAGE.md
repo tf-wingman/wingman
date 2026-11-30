@@ -32,7 +32,7 @@ The configured project workspace contains only one directory per project.
 Project source, specifications, notes, dependencies, development environments,
 builds and runtime files belong inside that project's repository. Tasks sharing
 a project on a node share its working directory. There is no implicit repository
-clone or cross-host file synchronization. Butler's working directory must be
+clone or cross-host file synchronization. Wingman's working directory must be
 outside the project workspace, normally in configured service-owned file storage.
 
 `codex_home` selects isolated Codex session storage. `opencode_data` selects
@@ -85,8 +85,8 @@ http://127.0.0.1:57262 for Tasks. Both listen ports are explicitly configured.
 ## Partitions and recovery
 
 Every mutually reachable membership view can elect its own leader, including an
-isolated node. A configured Master has priority when reachable; Butler and task
-scheduling stay exclusively on that Master. Ego remains available locally. Nodes vote for a deterministic candidate in the same view and
+isolated node. A configured Master has priority when reachable; Wingman and task
+scheduling stay exclusively on that Master. Lead remains available locally. Nodes vote for a deterministic candidate in the same view and
 persist terms and votes. On reconnection they converge to one leader and exchange
 conversation events without discarding the histories of former leaders.
 
@@ -177,25 +177,25 @@ procedures live in `DIRECTIVES/RUNBOOKS/DEPLOYMENT.md`. The project owns its own
 
 ## Direct threads and messaging
 
-Open the web app to talk with local Ego or the Master's Butler. Choose OpenCode
-or Codex before a new conversation starts. Ego can create a new Minion, search
-owned threads by title/content and continue an identified Minion. The Minion
+Open the web app to talk with local Lead or the Master's Wingman. Choose OpenCode
+or Codex before a new conversation starts. Lead can create a new Worker, search
+owned threads by title/content and continue an identified Worker. The Worker
 list in the web app reopens those same durable threads. Runtime choice locks
 when a session starts. Default models and role behavior are in
 `DIRECTIVES/SPECS/AGENTS_AND_INTERFACES.md`.
 
 Configure optional `interfaces` in private node JSON. Each entry has a unique
-`name`, `platform` (`telegram`/`discord`), `agent` (`Butler`/`Ego`), `token_key`
+`name`, `platform` (`telegram`/`discord`), `agent` (`Wingman`/`Lead`), `token_key`
 and `allowlist_key`; Discord also requires `guilds_key`. These keys reference
 `secret_file`, a private key=value file. Allowlists are comma-separated usernames
-(with optional @ prefixes); guild allowlists contain IDs. Put Butler bot entries
-only on the Master and host-specific Ego bot entries on each node. Never commit
+(with optional @ prefixes); guild allowlists contain IDs. Put Wingman bot entries
+only on the Master and host-specific Lead bot entries on each node. Never commit
 actual names, identifiers or credentials. `/health` reports adapter connectivity.
 
 Telegram is direct-chat text only. Discord responds in DMs or when mentioned in
 an allowed private guild. For unmentioned messages in a room with exactly one
 Wingman bot, set `discord_bot_ids` in every node's shared network configuration
-to the complete set of Discord bot user IDs for Butler and every Ego. An empty
+to the complete set of Discord bot user IDs for Wingman and every Lead. An empty
 list preserves mention-only guild behavior. Enable Message Content Intent for
 each Discord application before setting this list and restarting nodes.
 Unrelated Discord bots do not count. A mention of another registered Wingman bot
@@ -216,5 +216,5 @@ handled normally by each agent; `@here` only changes which bots engage.
 
 The database stores context and reply routing across
 both surfaces for the same configured human. `/new opencode <text>` or
-`/new codex <text>` starts a fresh surface conversation. To change only a Minion,
-ask Ego for a new thread using the desired runtime. No voice features are enabled.
+`/new codex <text>` starts a fresh surface conversation. To change only a Worker,
+ask Lead for a new thread using the desired runtime. No voice features are enabled.
