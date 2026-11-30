@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 10 173 173" role="img" aria-labelledby="title description">
+  <title id="title">Wingman · Formation Blue Wingman</title>
+  <desc id="description">A dark blue lower-right jet touches the red middle-right jet in the four-aircraft Formation mark.</desc>
+  <path fill="#142B53" d="M80 16 116 99 91 88 80 114 69 88 44 99Z"/>
+  <path fill="#E63946" d="M80 40 87 70 80 82 73 70Z M38 67 58 125 40 119 33 140 28 118 10 124Z M122 67 150 124 132 118 127 140 120 119 102 125Z"/>
+  <path fill="#142B53" transform="translate(29 37)" d="M122 67 150 124 132 118 127 140 120 119 102 125Z"/>
+</svg>
