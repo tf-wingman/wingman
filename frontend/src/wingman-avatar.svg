@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -18 229 229" role="img" aria-labelledby="title description">
+  <title id="title">Wingman · Avatar</title>
+  <desc id="description">The four-aircraft Formation mark in navy and red on a light slate background, with padding for circular avatar crops.</desc>
+  <rect x="-20" y="-18" width="229" height="229" fill="#E2E8F0"/>
+  <rect x="-19.5" y="-17.5" width="228" height="228" fill="none" stroke="#64748B" stroke-width="1"/>
+  <path fill="#142B53" d="M80 16 116 99 91 88 80 114 69 88 44 99Z"/>
+  <path fill="#E63946" d="M80 40 87 70 80 82 73 70Z M38 67 58 125 40 119 33 140 28 118 10 124Z M122 67 150 124 132 118 127 140 120 119 102 125Z"/>
+  <path fill="#142B53" transform="translate(29 37)" d="M122 67 150 124 132 118 127 140 120 119 102 125Z"/>
+</svg>
