@@ -1,1 +1,1 @@
-"""Wingman: a durable organization of named Codex agents."""
+"""Wingman: configurable agents composed with capabilities, runtimes and memory."""

@@ -303,27 +303,29 @@ def test_here_does_not_change_dm_content_or_require_a_registry():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('old,new', [('Ego', 'Lead'), ('Butler', 'Wingman')])
-async def test_legacy_bot_config_and_queued_messages_preserve_context(tmp_path, old, new):
+async def test_surface_commands_select_granted_profiles_and_isolate_named_agents(tmp_path):
+    from wingman.persistence.journal import chat_id
     config = config_for(tmp_path)
-    spec = InterfaceConfig(name='legacy', platform='telegram', agent=old, token_key='TOKEN', allowlist_key='USERS')
-    assert spec.agent == new
     journal = Journal(config.database)
-    runtime = Obj(chat=AsyncMock(return_value={'reply': {'text': 'reply'}}))
-    direct = Obj(chat=AsyncMock(return_value={'reply': {'text': 'reply'}}))
+    runtime = Obj(chat=AsyncMock(return_value={'reply': {'text': 'Done'}}))
+    direct = Obj(chat=AsyncMock(return_value={'reply': {'text': 'Done'}}))
     hub = SurfaceHub(config, journal, runtime, direct)
-    hub.adapters['legacy'] = Obj(ready=True, spec=spec, send=AsyncMock())
-    journal.set('surface-context:' + old, {'id': 'original-conversation', 'backend': 'codex'})
-    record = dict(adapter='legacy', agent=old, request_id='legacy-request', state='queued', sent=0,
-                  at=1., text='continue', channel='42', message='1')
+    adapter = Obj(spec=InterfaceConfig(name='tg', platform='telegram', agent='Wingman',
+                  token_key='TOKEN', allowlist_key='USERS'), ready=True, send=AsyncMock())
+    hub.adapters = {'tg': adapter}
     try:
+        hub.enqueue(adapter.spec, {'text': '/new codex-management Investigate', 'channel': '42', 'message': '1'})
+        record = json.loads(journal.db.execute('select value from interface_inbox').fetchone()[0])
         await hub.process(record)
-        if new == 'Lead':
-            assert direct.chat.call_args.args[2] == 'original-conversation'
-            runtime.chat.assert_not_awaited()
-        else:
-            assert runtime.chat.call_args.args[0]['conversation_id'] == 'original-conversation'
-            direct.chat.assert_not_awaited()
-        assert record['state'] == 'sent'
+        event = runtime.chat.call_args.args[0]
+        context = journal.get('surface-context:Wingman')
+        assert event['runtime'] == 'codex-management' and event['text'] == 'Investigate'
+        assert event['conversation_id'] == chat_id('Wingman', context['id'])
+        assert event['conversation_id'] != chat_id('ProductManager', context['id'])
+        # Retrying a queued input retains its frozen conversation route and defaults.
+        record['state'] = 'queued'
+        await hub.process(record)
+        assert journal.get('surface-context:Wingman') == context
+        assert runtime.chat.call_args.args[0] == event
     finally:
         journal.close()

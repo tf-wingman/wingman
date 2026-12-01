@@ -1,0 +1,279 @@
+{
+  "templates": {
+    "Wingman": {
+      "role": "Wingman",
+      "instructions": "Wingman.md"
+    },
+    "ProjectManager": {
+      "role": "ProjectManager",
+      "instructions": "ProjectManager.md"
+    },
+    "ProductManager": {
+      "role": "ProductManager",
+      "instructions": "ProductManager.md"
+    },
+    "TechnicalManager": {
+      "role": "TechnicalManager",
+      "instructions": "TechnicalManager.md"
+    },
+    "Operator": {
+      "role": "Operator",
+      "instructions": "Operator.md"
+    },
+    "Worker": {
+      "role": "Worker",
+      "instructions": "Worker.md"
+    },
+    "Lead": {
+      "role": "Lead",
+      "instructions": "Lead.md"
+    },
+    "DirectWorker": {
+      "role": "Worker",
+      "instructions": "DirectWorker.md"
+    }
+  },
+  "agents": {
+    "Wingman": {
+      "template": "Wingman",
+      "scope": "coordinator",
+      "runtime": "opencode-management",
+      "capabilities": [
+        "formation",
+        "delegation",
+        "memory",
+        "configure"
+      ],
+      "memories": [
+        "personal"
+      ],
+      "allow": {
+        "runtimes": [
+          "opencode-worker",
+          "opencode-management",
+          "codex-worker",
+          "codex-management"
+        ],
+        "capabilities": [
+          "formation",
+          "delegation",
+          "memory",
+          "configure"
+        ],
+        "memories": [
+          "personal",
+          "project",
+          "organization"
+        ]
+      }
+    },
+    "ProjectManager": {
+      "template": "ProjectManager",
+      "scope": "task",
+      "runtime": "opencode-management",
+      "capabilities": [
+        "formation",
+        "delegation",
+        "memory",
+        "configure"
+      ],
+      "memories": [
+        "personal"
+      ],
+      "allow": {
+        "runtimes": [
+          "opencode-worker",
+          "opencode-management",
+          "codex-worker",
+          "codex-management"
+        ],
+        "capabilities": [
+          "formation",
+          "delegation",
+          "memory",
+          "configure"
+        ],
+        "memories": [
+          "personal",
+          "project",
+          "organization"
+        ]
+      }
+    },
+    "ProductManager": {
+      "template": "ProductManager",
+      "scope": "task",
+      "runtime": "opencode-management",
+      "capabilities": [
+        "formation",
+        "delegation",
+        "memory",
+        "configure"
+      ],
+      "memories": [
+        "personal"
+      ],
+      "allow": {
+        "runtimes": [
+          "opencode-worker",
+          "opencode-management",
+          "codex-worker",
+          "codex-management"
+        ],
+        "capabilities": [
+          "formation",
+          "delegation",
+          "memory",
+          "configure"
+        ],
+        "memories": [
+          "personal",
+          "project",
+          "organization"
+        ]
+      }
+    },
+    "TechnicalManager": {
+      "template": "TechnicalManager",
+      "scope": "task",
+      "runtime": "opencode-management",
+      "capabilities": [
+        "formation",
+        "delegation",
+        "memory",
+        "configure"
+      ],
+      "memories": [
+        "personal"
+      ],
+      "allow": {
+        "runtimes": [
+          "opencode-worker",
+          "opencode-management",
+          "codex-worker",
+          "codex-management"
+        ],
+        "capabilities": [
+          "formation",
+          "delegation",
+          "memory",
+          "configure"
+        ],
+        "memories": [
+          "personal",
+          "project",
+          "organization"
+        ]
+      }
+    },
+    "Worker": {
+      "template": "Worker",
+      "scope": "task",
+      "runtime": "opencode-worker",
+      "capabilities": [
+        "formation",
+        "delegation",
+        "memory",
+        "configure"
+      ],
+      "memories": [
+        "personal"
+      ],
+      "allow": {
+        "runtimes": [
+          "opencode-worker",
+          "opencode-management",
+          "codex-worker",
+          "codex-management"
+        ],
+        "capabilities": [
+          "formation",
+          "delegation",
+          "memory",
+          "configure"
+        ],
+        "memories": [
+          "personal",
+          "project",
+          "organization"
+        ]
+      },
+      "direct_template": "DirectWorker",
+      "direct_capabilities": [
+        "memory",
+        "configure"
+      ]
+    },
+    "Operator": {
+      "template": "Operator",
+      "scope": "task",
+      "runtime": "opencode-management",
+      "capabilities": [
+        "formation",
+        "delegation",
+        "memory",
+        "configure"
+      ],
+      "memories": [
+        "personal"
+      ],
+      "allow": {
+        "runtimes": [
+          "opencode-worker",
+          "opencode-management",
+          "codex-worker",
+          "codex-management"
+        ],
+        "capabilities": [
+          "formation",
+          "delegation",
+          "memory",
+          "configure"
+        ],
+        "memories": [
+          "personal",
+          "project",
+          "organization"
+        ]
+      }
+    },
+    "Lead": {
+      "template": "Lead",
+      "scope": "direct",
+      "runtime": "opencode-worker",
+      "capabilities": [
+        "workers",
+        "memory",
+        "configure"
+      ],
+      "memories": [
+        "personal"
+      ],
+      "allow": {
+        "runtimes": [
+          "opencode-worker",
+          "opencode-management",
+          "codex-worker",
+          "codex-management"
+        ],
+        "capabilities": [
+          "workers",
+          "memory",
+          "configure"
+        ],
+        "memories": [
+          "personal",
+          "project",
+          "organization"
+        ]
+      }
+    }
+  },
+  "coordinator": "Wingman",
+  "lead": "Lead",
+  "worker": "Worker",
+  "reviewers": [
+    "TechnicalManager",
+    "ProductManager"
+  ]
+}

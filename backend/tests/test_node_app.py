@@ -18,7 +18,7 @@ def test_public_chat_settings_and_cluster_surface(tmp_path, monkeypatch):
     with TestClient(create_app(config, session_factory=Session)) as client:
         assert client.get('/').status_code == 200
         assert 'Message Lead' in client.get('/').text
-        assert 'Wingman · Master' in client.get('/').text
+        assert any(value['id'] == 'Wingman' for value in client.get('/api/agents').json()['agents'])
         assert client.get('/static/app.js').status_code == 200
         state = client.get('/health').json()
         assert state['service'] == 'wingman'

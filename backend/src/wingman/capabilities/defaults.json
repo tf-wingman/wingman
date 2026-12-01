@@ -1,0 +1,11 @@
+{
+  "bundles": {
+    "formation": {"tools": ["wm_cluster", "wm_projects", "wm_tasks", "wm_documents", "wm_files"]},
+    "delegation": {"tools": ["wm_dispatch"]},
+    "workers": {"tools": ["wm_workers"]},
+    "memory": {"tools": ["wm_memory"]},
+    "configure": {"tools": ["wm_configure"]}
+  },
+  "skills": {},
+  "mcp": {}
+}

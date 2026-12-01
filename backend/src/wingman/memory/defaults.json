@@ -1,0 +1,7 @@
+{
+  "collections": {
+    "personal": {"scope": "agent"},
+    "project": {"scope": "project"},
+    "organization": {"scope": "organization"}
+  }
+}

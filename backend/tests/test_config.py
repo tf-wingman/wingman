@@ -32,7 +32,7 @@ def test_network_required_and_project_root_cannot_hold_runtime_state(tmp_path):
     config = config_for(tmp_path)
     data = config.model_dump(mode='json')
     for changes in [dict(network_file=str(tmp_path / 'missing.json')),
-                    dict(butler_workspace=str(config.workspace / 'Wingman')),
+                    dict(coordinator_workspace=str(config.workspace / 'Wingman')),
                     dict(database=str(config.files / 'node.sqlite')),
                     dict(node_id='unknown')]:
         with pytest.raises(ValidationError):
@@ -48,7 +48,7 @@ def test_relative_paths_follow_config_and_butler_leaves_project_root_empty(tmp_p
     config = config_for(tmp_path)
     file = config._config_path
     data = json.loads(file.read_text())
-    for field in ['frontend', 'network_file', 'database', 'lock_file', 'files', 'tmp', 'logs', 'workspace', 'butler_workspace', 'codex_home']:
+    for field in ['frontend', 'network_file', 'database', 'lock_file', 'files', 'tmp', 'logs', 'workspace', 'coordinator_workspace', 'runtime_dir', 'memory_database']:
         data[field] = str(getattr(config, field).relative_to(tmp_path))
     file.write_text(json.dumps(data))
     monkeypatch.chdir(tmp_path.parent)
@@ -66,7 +66,7 @@ def test_relative_paths_follow_config_and_butler_leaves_project_root_empty(tmp_p
         assert response.status_code == 200, response.text
         assert not response.json()['reply']['error'], response.text
     assert list(config.workspace.iterdir()) == []
-    assert (config.butler_workspace / 'scratch.txt').exists()
+    assert (config.coordinator_workspace / 'scratch.txt').exists()
 
 
 def test_invalid_path_types_fail_before_startup(tmp_path):

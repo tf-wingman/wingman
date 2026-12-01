@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from wingman.agents.session import AgentSession
+from wingman.application.session import AgentSession
 from wingman.persistence.journal import Journal
 from wingman.config import NodeConfig
 from support import config_for
@@ -15,6 +15,9 @@ from wingman.runtimes.codex import Codex
 
 class Transport(Codex):
     calls = []
+    def __init__(self, *args):
+        super().__init__(*args)
+        Transport.latest = self
     async def start(self):
         pass
     async def rpc(self, method, params):
@@ -38,17 +41,17 @@ async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_pat
         Transport.calls = []
         for _ in range(2):
             session = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'conversation-1',
-                                   config.butler_workspace, callback, transport=Transport)
+                                   config.coordinator_workspace, callback, transport=Transport)
             assert await session.run('Hello') == 'Hello'
             method, params = Transport.calls[-2]
-            assert params['cwd'] == str(config.butler_workspace)
+            assert params['cwd'] == str(config.coordinator_workspace)
             assert f'The configured project root on this host is {config.workspace}.' in params['developerInstructions']
-            assert f'Your current working directory is {config.butler_workspace}.' in params['developerInstructions']
+            assert f'Your current working directory is {config.coordinator_workspace}.' in params['developerInstructions']
             assert 'Use wm_cluster to choose' not in params['developerInstructions']
             assert 'wm_cluster is optional' in params['developerInstructions']
         assert Transport.calls[-2][0] == 'thread/resume'
         assert journal.get('thread:conversation-1') == 'durable-thread'
-        response = await session.transport.request({'method': 'item/tool/call', 'params': {'tool': 'wm_cluster', 'arguments': '{}'}})
+        response = await Transport.latest.request({'method': 'item/tool/call', 'params': {'tool': 'wm_cluster', 'arguments': '{}'}})
         assert json.loads(response['contentItems'][0]['text'])['actor'] == 'Wingman@node-a'
     finally:
         journal.close()
@@ -74,11 +77,11 @@ async def test_opencode_gets_project_root_on_new_and_resumed_butler_turns(tmp_pa
     try:
         for _ in range(2):
             session = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'discovery',
-                                   config.butler_workspace, callback, transport=Runtime)
+                                   config.coordinator_workspace, callback, transport=Runtime)
             assert await session.run('Find the existing project') == 'Located project'
         assert [c[1] for c in calls] == [None, 'owned-session']
         for cwd, _, instructions in calls:
-            assert cwd == config.butler_workspace
+            assert cwd == config.coordinator_workspace
             assert f'The configured project root on this host is {config.workspace}.' in instructions
             assert 'inspect the configured project root' in instructions
     finally:
@@ -107,8 +110,8 @@ async def test_task_client_retries_only_version_conflicts():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('backend', ['codex', 'opencode'])
-async def test_thread_directory_survives_runtime_directory_change(tmp_path, backend):
+@pytest.mark.parametrize('runtime', ['codex-worker', 'opencode-worker'])
+async def test_thread_directory_survives_runtime_directory_change(tmp_path, runtime):
     from wingman.runtimes.opencode import OpenCode
     config = config_for(tmp_path)
     journal = Journal(config.database)
@@ -131,7 +134,7 @@ async def test_thread_directory_survives_runtime_directory_change(tmp_path, back
     try:
         for cwd in [old, moved]:
             s = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'same-session',
-                             cwd, callback, backend=backend, transport=ACP if backend == 'opencode' else CodexTransport)
+                             cwd, callback, runtime=runtime, transport=ACP if runtime == 'opencode-worker' else CodexTransport)
             await s.run('Hello')
         assert [str(c[0]) for c in calls] == [str(old), str(old)]
         assert calls[1][1] == journal.get('thread:same-session')
@@ -139,7 +142,7 @@ async def test_thread_directory_survives_runtime_directory_change(tmp_path, back
         assert not moved.exists()
         # A new conversation gets the newly configured directory.
         s = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'new-session',
-                         moved, callback, backend=backend, transport=ACP if backend == 'opencode' else CodexTransport)
+                         moved, callback, runtime=runtime, transport=ACP if runtime == 'opencode-worker' else CodexTransport)
         await s.run('Hello')
         assert str(calls[-1][0]) == str(moved)
         assert calls[-1][1] is None
@@ -148,7 +151,7 @@ async def test_thread_directory_survives_runtime_directory_change(tmp_path, back
 
 
 def test_stale_thread_binding_never_redirects_another_session(tmp_path):
-    from wingman.agents.session import session_directory
+    from wingman.application.session import session_directory
     config = config_for(tmp_path)
     journal = Journal(config.database)
     try:
@@ -169,7 +172,7 @@ async def test_missing_bound_directory_is_not_silently_recreated(tmp_path):
     async def callback(*args): return {}
     try:
         s = AgentSession(config, journal, config.identity('Wingman'), 'Wingman', 'owned',
-                         config.butler_workspace, callback, transport=Transport)
+                         config.coordinator_workspace, callback, transport=Transport)
         with pytest.raises(ValueError, match='Original session working directory is missing'):
             await s.run('Hello')
         assert not original.exists()
@@ -189,7 +192,7 @@ async def test_opencode_resume_saves_binding_only_after_success_and_never_replac
                            [{}, {}, {}, {'stopReason': 'end_turn'}])
     saved = []
     try:
-        args = (config.butler_workspace, 'existing-id', 'Hello', 'Instructions', [], AsyncMock(),
+        args = (config.coordinator_workspace, 'existing-id', 'Hello', 'Instructions', [], AsyncMock(),
                 'test-model', 'high', saved.append)
         if fails:
             with pytest.raises(RuntimeError, match='another cwd'):

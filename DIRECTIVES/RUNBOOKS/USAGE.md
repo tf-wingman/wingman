@@ -24,8 +24,8 @@ configuration prevents startup before runtime directories are created.
 
 Paths resolve relative to the configuration file, independently of the shell's
 working directory. The node requires explicit `database`, `lock_file`, `files`,
-`tmp`, `logs`, `workspace`, `butler_workspace`, `codex_home`, `codex_bin`, and
-`network_file` settings. The example uses ignored checkout-local storage for
+`tmp`, `logs`, `workspace`, `coordinator_workspace`, `runtime_dir`,
+`memory_database` and `network_file` settings. The example uses ignored checkout-local storage for
 server state; these are configurable choices, not runtime defaults.
 
 The configured project workspace contains only one directory per project.
@@ -35,13 +35,49 @@ a project on a node share its working directory. There is no implicit repository
 clone or cross-host file synchronization. Wingman's working directory must be
 outside the project workspace, normally in configured service-owned file storage.
 
-`codex_home` selects isolated Codex session storage. `opencode_data` selects
-isolated OpenCode storage (or defaults beneath configured `files`). Optional
-`secret_file` supplies a process-only `OPENAI_API_KEY` to either CLI; personal
-desktop authentication is never copied. `opencode_bin` defaults to `opencode`.
+`runtime_dir` holds isolated per-actor, per-profile provider session files.
+`memory_database` holds learned facts and experiences separately from the node
+journal. Runtime profiles define commands, models, effort and environment
+credential bindings. Optional `secret_file` supplies referenced values such as
+`OPENAI_API_KEY`; personal desktop authentication is never copied.
 Keep these machine-specific settings in ignored private configuration.
 Machine-specific forbidden locations belong in `excluded_paths`; these values
 are passed to agent instructions without reading or resolving the excluded paths.
+
+## Agent library and selections
+
+Export defaults before starting the node:
+
+```sh
+python -m wingman --export-library <new-private-directory>
+```
+
+Set `library` in node JSON to that directory. Omitting it uses the shipped
+catalogs. A custom library must contain all four catalogs; invalid references or
+missing instruction/skill files fail startup before runtime storage is created.
+
+- `agents.json`: templates (role, instruction file, optional soul file), named
+  agents, scope, default runtime/capabilities/memories, `allow` grants and lineup
+  references (`coordinator`, `lead`, `worker`, `reviewers`). `direct_template` and
+  `direct_capabilities` customize owned Worker execution outside task workflows.
+- `capabilities.json`: bundles of built-in tool names, skill IDs and HTTP MCP
+  server IDs. `skills` maps IDs to Markdown paths. `mcp` maps IDs to `url` and
+  optional `headers_env` mappings from header names to private credential keys.
+  Streamable HTTP JSON/SSE responses are supported; tool lists must fit one page.
+- `runtimes.json`: named profiles with `backend` (`codex` or `opencode`),
+  `command`, `model`, `effort` and `env` mappings from process variables to private
+  credential keys. OpenCode model names use its `openai/` provider prefix
+  automatically. Add adapter code only when supporting a new coding runtime.
+- `memory.json`: named collections with `scope` of `agent`, `project` or
+  `organization`. Project scope requires a task's project context.
+
+Catalog edits require restart. In web chat, select an agent, choose its runtime
+and open Agent configuration to save capability and memory defaults. These are
+bounded by that agent's grants and take effect for new conversations. The
+`wm_configure` tool provides the same choice to an agent. A started conversation
+retains its runtime and component selection; start a new chat to change them.
+Role names and instructions are editable without changing Python or Formation.
+Old configuration fields and old assistant endpoints are not accepted.
 
 ## Federation
 
@@ -215,6 +251,7 @@ individual mentions, sole-bot routing and DMs continue to work. The request is
 handled normally by each agent; `@here` only changes which bots engage.
 
 The database stores context and reply routing across
-both surfaces for the same configured human. `/new opencode <text>` or
-`/new codex <text>` starts a fresh surface conversation. To change only a Worker,
+both surfaces for the same configured human. `/new opencode-worker <text>` or
+`/new codex-worker <text>` starts a fresh surface conversation using a granted
+runtime profile ID. To change only a Worker,
 ask Lead for a new thread using the desired runtime. No voice features are enabled.

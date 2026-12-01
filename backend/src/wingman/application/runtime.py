@@ -8,9 +8,8 @@ import uuid
 
 import httpx
 
-from wingman.agents.session import AgentSession
-from wingman.agents.policy import bind_policy
-from wingman.agents.roles import TASK_ROLES
+from wingman.application.session import AgentSession
+from wingman.application.policy import bind_policy, policy
 from wingman.clients.tasks import TaskClient, TaskServiceError, key
 
 
@@ -49,7 +48,7 @@ class NodeRuntime:
         data = dict(arguments.get('data') or {})
         if any(field in data for field in ['actor', 'expected_version', 'token']):
             raise ValueError('Actor, versions and lease tokens are bound by Wingman')
-        if identity.startswith('Wingman@') and not self.cluster.is_leader:
+        if identity == self.config.identity(self.config.components.agents.coordinator) and not self.cluster.is_leader:
             raise Unavailable('Wingman leadership changed; retry through the elected leader')
         if name == 'wm_cluster':
             if arguments.get('details') is True:
@@ -104,7 +103,7 @@ class NodeRuntime:
                 value = await self.tasks.request('GET', '/api/files/' + key(identifier))
                 return {**value, 'download_url': self.config.task_url + '/api/files/' + key(identifier) + '/content'}
             if operation == 'upload':
-                base = self.config.butler_workspace
+                base = self.config.coordinator_workspace
                 if owned_task:
                     task = await self.tasks.task(owned_task)
                     base = self.config.workspace / task['project_id']
@@ -121,7 +120,7 @@ class NodeRuntime:
                     raise ValueError('Upload source must be a file in the agent workspace')
                 return await self.tasks.upload(path, identity, arguments.get('document_id'))
         if name == 'wm_dispatch':
-            return await self.dispatch(arguments['task_id'], arguments['node_id'], arguments['agent_name'], identity, backend=arguments.get('backend'))
+            return await self.dispatch(arguments['task_id'], arguments['node_id'], arguments['agent_name'], identity, runtime=arguments.get('runtime'))
         raise ValueError('Unknown tool or operation')
 
     async def chat(self, event):
@@ -145,8 +144,8 @@ class NodeRuntime:
         self.journal.append(event)
         lock = self.chat_locks.setdefault(event['conversation_id'], asyncio.Lock())
         async with lock:
-            selected = bind_policy(self.config, self.journal, 'Butler:' + event['conversation_id'],
-                                   'Wingman', event.get('backend'))
+            selected = bind_policy(self.config, self.journal, 'coordinator:' + event['conversation_id'],
+                                   event.get('agent') or self.config.components.agents.coordinator, event.get('runtime'))
             replies = [item for item in self.journal.events(event['conversation_id']) if item.get('reply_to') == event['request_id']]
             if replies:
                 return {'reply': replies[-1], 'events': self.journal.events(event['conversation_id'])}
@@ -154,14 +153,14 @@ class NodeRuntime:
             if self.journal.get(marker):
                 raise Unavailable('This request was interrupted; inspect its tasks before sending a new request')
             self.journal.set(marker, {'state': 'running', 'at': time.time()})
-            identity = self.config.identity('Wingman')
+            identity = self.config.identity(event.get('agent') or self.config.components.agents.coordinator)
             async def callback(name, arguments):
                 return await self.tool(identity, name, arguments)
             history = self.journal.events(event['conversation_id'])[-40:]
             prompt = 'Conversation history, including the latest human request:\n' + json.dumps(history)
-            session = self.session_factory(self.config, self.journal, identity, 'Wingman',
-                'Butler:' + event['conversation_id'], self.config.butler_workspace, callback,
-                **({'backend': event['backend']} if event.get('backend') else {}))
+            session = self.session_factory(self.config, self.journal, identity, event.get('agent') or self.config.components.agents.coordinator,
+                'coordinator:' + event['conversation_id'], self.config.coordinator_workspace, callback,
+                **({'runtime': event['runtime']} if event.get('runtime') else {}))
             try:
                 text = await session.run(prompt)
                 error = False
@@ -171,20 +170,20 @@ class NodeRuntime:
                 text, error = 'Wingman could not finish this request: ' + str(exc), True
             reply = {'id': uuid.uuid4().hex, 'request_id': event['request_id'],
                      'conversation_id': event['conversation_id'], 'role': 'assistant', 'text': text,
-                     'actor': identity, 'at': time.time(), 'reply_to': event['request_id'], 'error': error}
-            reply['backend'] = selected.backend
+                     'actor': identity, 'agent': event.get('agent'), 'at': time.time(), 'reply_to': event['request_id'], 'error': error}
+            reply['runtime'] = selected.runtime
             self.journal.append(reply)
             self.journal.set(marker, {'state': 'failed' if error else 'completed', 'reply_id': reply['id']})
             return {'reply': reply, 'events': self.journal.events(event['conversation_id'])}
 
-    async def dispatch(self, task_id, node_id, agent_name, actor, mode='run', forwarded=False, backend=None):
+    async def dispatch(self, task_id, node_id, agent_name, actor, mode='run', forwarded=False, runtime=None):
         if not self.cluster.is_leader:
             if forwarded:
                 raise Unavailable('Leadership changed during dispatch')
             return await self.remote(self.leader(), '/api/dispatch', {
                 'task_id': task_id, 'node_id': node_id, 'agent_name': agent_name, 'actor': actor,
-                'mode': mode, 'forwarded': True, 'backend': backend})
-        if agent_name not in TASK_ROLES:
+                'mode': mode, 'forwarded': True, 'runtime': runtime})
+        if agent_name not in self.config.components.agents.task_agents:
             raise ValueError('Unknown agent role')
         node = self.nodes().get(node_id)
         if not node:
@@ -206,12 +205,15 @@ class NodeRuntime:
         else:
             raise ValueError('Unknown execution mode')
         request = {'task_id': task_id, 'agent_name': agent_name, 'mode': mode,
-                   'leader_id': self.config.node_id, 'term': self.cluster.term, 'view': self.cluster.view, 'backend': backend}
+                   'leader_id': self.config.node_id, 'term': self.cluster.term, 'view': self.cluster.view, 'runtime': runtime}
         if node_id == self.config.node_id:
             return await self.execute(request)
         return await self.remote(node, '/api/execute', request)
 
     async def execute(self, request):
+        if request['agent_name'] not in self.config.components.agents.task_agents:
+            raise ValueError('Unknown task agent')
+        policy(self.config, request['agent_name'], request.get('runtime'), self.journal)
         if (request['leader_id'] != self.cluster.leader_id or request['view'] != self.cluster.view
                 or request['term'] != self.cluster.term):
             raise Unavailable('Dispatch does not match this node\'s elected leader')
@@ -258,8 +260,8 @@ class NodeRuntime:
                     await self.tasks.update(task_id, identity, {'progress':
                         f'Agent step: {item.get("type", "unknown")} ({item.get("id", "")})'}, token)
             session = self.session_factory(self.config, self.journal, identity, request['agent_name'],
-                f'{task_id}:{request["mode"]}:{value["lease_generation"]}', cwd, callback, on_step=step,
-                **({'backend': request['backend']} if request.get('backend') else {}))
+                f'{task_id}:{request["mode"]}:{value["lease_generation"]}', cwd, callback, on_step=step, project_id=value['project_id'],
+                **({'runtime': request['runtime']} if request.get('runtime') else {}))
             prompt = 'Project and assigned task:\n' + json.dumps({'project': project, 'task': value})
             if request['mode'] == 'review':
                 prompt += ('\nReview this task independently. Inspect its artifacts and rerun its tests. '
@@ -340,7 +342,7 @@ class NodeRuntime:
                     continue
                 target = min(choices, key=lambda node_id: (counts[node_id] / nodes[node_id]['capacity'], node_id))
                 try:
-                    await self.dispatch(value['id'], target, value['role'], self.config.identity('Wingman'))
+                    await self.dispatch(value['id'], target, value['role'], self.config.identity(self.config.components.agents.coordinator))
                     counts[target] += 1
                 except (Unavailable, TaskServiceError, httpx.HTTPError):
                     continue
@@ -350,9 +352,12 @@ class NodeRuntime:
                                if review_identity and review_identity.endswith('@' + node['host_name'])), None)
                 if target is not None and counts[target] < nodes[target]['capacity']:
                     reviewer = (value['reviewer'].split('@', 1)[0] if value.get('reviewer') else
-                                'ProductManager' if value['submitted_by'] == f'TechnicalManager@{nodes[target]["host_name"]}' else 'TechnicalManager')
+                                next((name for name in self.config.components.agents.reviewers
+                                      if f'{name}@{nodes[target]["host_name"]}' != value['submitted_by']), None))
+                    if reviewer is None:
+                        continue
                     try:
-                        await self.dispatch(value['id'], target, reviewer, self.config.identity('Wingman'), mode='review')
+                        await self.dispatch(value['id'], target, reviewer, self.config.identity(self.config.components.agents.coordinator), mode='review')
                         counts[target] += 1
                     except (Unavailable, TaskServiceError, httpx.HTTPError):
                         continue

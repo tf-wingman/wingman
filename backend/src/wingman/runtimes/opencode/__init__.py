@@ -5,7 +5,6 @@ import os
 
 from wingman.runtimes.process import JsonRpcProcess
 from wingman.capabilities.mcp import ToolBridge
-from wingman.private_config import read_secrets
 
 
 class OpenCode(JsonRpcProcess):
@@ -17,11 +16,11 @@ class OpenCode(JsonRpcProcess):
         self.text = []
 
     async def start(self):
-        data = self.config.opencode_data or self.config.files / 'opencode'
-        env = {**os.environ, 'XDG_DATA_HOME': str(data), 'XDG_STATE_HOME': str(data / 'state'),
+        data = self.config.home
+        env = {**os.environ, **self.config.env, 'XDG_DATA_HOME': str(data), 'XDG_STATE_HOME': str(data / 'state'),
                'XDG_CACHE_HOME': str(self.config.tmp / 'opencode-cache'),
                'XDG_CONFIG_HOME': str(data / 'config'), 'TMPDIR': str(self.config.tmp)}
-        private = read_secrets(self.config.secret_file)
+        private = self.config.env
         if private.get('OPENAI_API_KEY'):
             env['OPENAI_API_KEY'] = private['OPENAI_API_KEY']
         # Isolate from desktop plugins/MCP and disable nested runtime-owned sessions.
@@ -30,8 +29,8 @@ class OpenCode(JsonRpcProcess):
             'permissions': [{'action': '*', 'resource': '*', 'effect': 'allow'},
                             {'action': 'subagent', 'resource': '*', 'effect': 'deny'}],
             'plugins': [], 'instructions': [], 'snapshot': False})
-        self.proc = await asyncio.create_subprocess_exec(self.config.opencode_bin, 'acp',
-            cwd=self.config.files, env=env, stdin=-1, stdout=-1, stderr=-1,
+        self.proc = await asyncio.create_subprocess_exec(self.config.command, 'acp',
+            cwd=self.config.cwd, env=env, stdin=-1, stdout=-1, stderr=-1,
             limit=32 * 1024 * 1024, start_new_session=True)
         self.reader_task = asyncio.create_task(self.read())
         self.stderr_task = asyncio.create_task(self.drain_stderr())
@@ -57,10 +56,10 @@ class OpenCode(JsonRpcProcess):
             await self.on_step({'id': update.get('toolCallId'), 'type': 'toolCall',
                                 'status': update['status']})
 
-    async def run(self, cwd, prior, prompt, instructions, tools, callback, model, effort, save, mcp_servers=()):
+    async def run(self, cwd, prior, prompt, instructions, tools, callback, model, effort, save):
         self.bridge = ToolBridge(tools, callback)
         server = await self.bridge.start()
-        params = {'cwd': str(cwd), 'mcpServers': ([server] if tools else []) + list(mcp_servers)}
+        params = {'cwd': str(cwd), 'mcpServers': [server] if tools else []}
         if prior:
             response = await self.rpc('session/resume', {**params, 'sessionId': prior})
             self.session_id = prior

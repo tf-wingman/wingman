@@ -1,6 +1,6 @@
 # Agents and human interfaces
 
-The human is Commander. The seven roles apply across software, accounting,
+The human is Commander. The seven default roles apply across software, accounting,
 legal, research and marketing work; technical expertise means the assignment's domain.
 Actor IDs use the compact names below; display labels may include spaces.
 
@@ -28,17 +28,20 @@ Seeker and Hunter are retired. Ego becomes Lead; Minion becomes the same Worker
 role used for project execution, with separate ownership and direct conversation
 storage. Lead cannot access project-owned Workers or unmanaged runtime threads.
 
-For upgrade compatibility, legacy SQLite table names and conversation/session keys
-are retained internally. Existing thread IDs, working directories, policies and
-historical actor labels remain intact. The private `butler_workspace` config key
-is retained; it now denotes Wingman's private coordination directory. Old bot
-configuration values Butler/Ego are normalized to Wingman/Lead on load. Surface
-context keys remain stable, including queued replies. New APIs use `/api/lead`
-and `/api/workers`, and the tool is `wm_workers`.
+These defaults live in `agents/defaults/`, not a Python role enum. Commander can
+replace templates, role descriptions, optional soul documents, identities and
+lineup references through the four-catalog library. Formation accepts any valid
+agent actor name; Wingman validates it against the executing node's catalog.
+Fleet nodes should use the same library. There is no legacy role/config/API
+translation. Use `/api/chat` with an agent ID and `/api/workers` for owned threads.
 
-New sessions default to the OpenCode CLI (ACP v1). Codex app-server is an explicit
-pre-start choice. Persist runtime/model/effort with session ownership; never
-switch a started thread between runtimes. Preserve existing Codex threads.
+New sessions select a named runtime profile (OpenCode ACP v1 or Codex app-server).
+Runtime/model/effort, capabilities and memory selection are pinned per conversation.
+Commander can save defaults through `/api/agents/{agent}/selection`; an agent with
+`wm_configure` can select only within its grants. Changes apply to new conversations.
+Changing a runtime adapter or attached tool schema requires a new conversation.
+Each execution journals its resolved selection, instruction digest, tool names,
+memory IDs and outcome. Credentials are referenced, never recorded in snapshots.
 
 Bind each runtime thread ID to its original working directory in the node journal.
 Resuming uses that binding even after runtime storage configuration changes;
@@ -49,7 +52,7 @@ Lead instructions must describe the same bound directory used by its runtime.
 | Roles | Model | Reasoning |
 | --- | --- | --- |
 | Wingman, ProjectManager, ProductManager, TechnicalManager | GPT 6.1 Sol | Medium |
-| Operator | GPT 6.1 Sol | High |
+| Operator | GPT 6.1 Sol | Medium |
 | Lead, Worker | GPT 6.1 Terra | High |
 
 A deployment can configure a Master node, which takes election priority when
@@ -110,7 +113,7 @@ Never enable voice or
 Realtime audio. Username filtering is a temporary prototype gate, not strong
 authentication; account renames require private configuration updates.
 
-Private configuration maps each bot to Wingman or local Lead, references a token
+Private configuration maps each bot to a configured agent ID, references a token
 key, username allowlist key and (Discord) guild-ID allowlist key in `secret_file`.
 Never commit bot/user/server names, IDs, tokens, addresses or deployment paths.
 Use process-only API credentials for isolated CLI runtimes; do not duplicate
@@ -118,10 +121,25 @@ personal desktop authentication. OpenCode callbacks use an ephemeral, token-boun
 loopback MCP bridge exposing only that agent's tools. Its private port is local
 IPC; deployed LAN services select configured ports in 57260–57270.
 
-Messaging commands `/new opencode <text>` and `/new codex <text>` start a fresh
+Messaging commands `/new opencode-worker <text>` and `/new codex-worker <text>` start a fresh
 shared surface conversation with the selected runtime. Normal language can ask
 Lead for a new Worker or continuation by ID/title. Web chat supports Lead/Wingman
-selection, pre-start runtime choice and owned Worker search/resume.
+selection, pre-start runtime choice, capability/memory defaults and owned Worker search/resume.
+
+`wm_memory` searches or records sourced facts and experiences in selected
+collections. Personal memory uses the stable actor identity, project memory
+requires a project-bound task, and organization memory is explicitly shared.
+Agent writes are unverified claims and never task acceptance evidence. Recent
+records are included as context for any selected runtime. This store is local to
+the node; federation does not replicate learned memory.
+
+Capability bundles contain Wingman tools, Markdown skills and HTTP MCP servers.
+MCP initialization, tool discovery/calls and session cleanup belong to the
+capability layer, with credential values read from the private secret file or
+environment. Selected tools are enforced at the callback boundary. Direct agents
+retain owned-Worker isolation and cannot mutate canonical tasks through these
+callbacks. Native CLI shell/filesystem tools remain controlled by the runtime;
+capability selection does not establish an OS sandbox.
 
 Reply delivery retries unsent chunks after failure/restart. A crash between
 provider send and local acknowledgement can duplicate the last chunk: external

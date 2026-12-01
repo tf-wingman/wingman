@@ -12,9 +12,16 @@
     <header><a class="brand" href="/"><img src="/static/wingman.svg" alt="" width="32" height="32">Wingman<span> / <span id="agent-name">Lead</span></span></a><button id="new-chat">New chat</button></header>
     <div class="connection" id="connection" role="status">Connecting to the cluster…</div>
     <div class="chat-controls">
-      <label>Agent<select id="agent"><option value="lead">Lead · this node</option><option value="wingman">Wingman · Master</option></select></label>
-      <label>Runtime for new chat<select id="backend"><option value="opencode">OpenCode</option><option value="codex">Codex</option></select></label>
+      <label>Agent<select id="agent"></select></label>
+      <label>Runtime for new chat<select id="runtime"></select></label>
     </div>
+    <details><summary>Agent configuration</summary>
+      <form id="agent-selection"><fieldset id="agent-options">
+        <legend>Capabilities</legend><div id="capability-options"></div>
+        <p>Memory collections</p><div id="memory-options"></div>
+        <button type="submit">Save defaults</button>
+      </fieldset><p id="selection-feedback" role="status"></p></form>
+    </details>
     <details><summary>Worker threads</summary><label>Find a thread<input id="worker-query" type="search" placeholder="Search your Workers"></label><button id="find-workers">Search</button><div id="worker-list"></div></details>
     <section id="messages" aria-label="Agent conversation" aria-live="polite"></section>
     <form id="chat-form">

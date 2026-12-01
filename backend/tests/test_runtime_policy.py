@@ -1,27 +1,25 @@
 import pytest
 import httpx
 from support import config_for
-from wingman.agents.policy import policy, bind_policy
+from wingman.application.policy import policy, bind_policy
 from wingman.capabilities.mcp import ToolBridge
 from wingman.persistence.journal import Journal
 
 
-@pytest.mark.parametrize('role,model,effort', [
-    ('Wingman', 'sol', 'medium'), ('ProductManager', 'sol', 'medium'), ('TechnicalManager', 'sol', 'medium'),
-    ('Operator', 'sol', 'high'), ('ProjectManager', 'sol', 'medium'),
-    ('Worker', 'terra', 'high'), ('Lead', 'terra', 'high')])
-def test_role_defaults_and_runtime_lock(tmp_path, role, model, effort):
+@pytest.mark.parametrize('name', ['Wingman', 'ProductManager', 'TechnicalManager', 'ProjectManager', 'Operator', 'Worker', 'Lead'])
+def test_definition_selects_profile_and_conversation_pins_it(tmp_path, name):
     config = config_for(tmp_path)
-    selected = policy(config, role)
-    assert (selected.backend, selected.model, selected.effort) == ('opencode', 'gpt-6.1-' + model, effort)
+    definition = config.components.agents.require(name)
+    selected = policy(config, name)
+    profile = config.components.runtimes.profiles[definition.runtime]
+    assert (selected.runtime, selected.backend, selected.model, selected.effort) == (
+        definition.runtime, profile.backend, profile.model, profile.effort)
     journal = Journal(config.database)
     try:
-        assert bind_policy(config, journal, 'owned', role) == selected
+        assert bind_policy(config, journal, 'owned', name) == selected
         with pytest.raises(ValueError, match='cannot change'):
-            bind_policy(config, journal, 'owned', role, 'codex')
-        assert bind_policy(config, journal, 'new', role, 'codex').backend == 'codex'
-        journal.set('thread:legacy', 'codex-thread')
-        assert bind_policy(config, journal, 'legacy', role).backend == 'codex'
+            bind_policy(config, journal, 'owned', name, 'codex-worker')
+        assert bind_policy(config, journal, 'new', name, 'codex-worker').backend == 'codex'
     finally:
         journal.close()
 
@@ -49,6 +47,6 @@ async def test_mcp_bridge_binds_tools_and_requires_capability_token():
 
 
 @pytest.mark.parametrize('role', ['Seeker', 'Hunter', 'Minion', 'Ego', 'Butler', 'ProductMaster', 'TechMaster', 'CorporateFixer'])
-def test_retired_roles_cannot_start_a_new_session(tmp_path, role):
-    with pytest.raises(ValueError, match='Unknown agent role'):
+def test_removed_names_are_absent_from_default_lineup(tmp_path, role):
+    with pytest.raises(ValueError, match='Unknown agent'):
         policy(config_for(tmp_path), role)

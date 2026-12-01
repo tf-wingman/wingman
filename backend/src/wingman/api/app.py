@@ -9,16 +9,16 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 
-from wingman.agents.session import AgentSession
+from wingman.application.session import AgentSession
 from wingman.cluster import Certificate, Cluster, Election
-from wingman.persistence.journal import Journal
+from wingman.persistence.journal import Journal, chat_id
 from wingman.config import NodeConfig
 from wingman.application.runtime import NodeRuntime, Unavailable
 from wingman.application.direct import DirectRuntime
 from wingman.interfaces import SurfaceHub
 from wingman.clients.tasks import TaskServiceError
 
-from .models import ChatInput, ChatEvent, ForwardChat, Events, EventQuery, Execution, Dispatch, Settings, WorkerInput
+from .models import ChatInput, ChatEvent, ForwardChat, Events, EventQuery, Execution, Dispatch, Settings, WorkerInput, SelectionInput
 
 
 def create_app(config=None, session_factory=AgentSession):
@@ -55,7 +55,7 @@ def create_app(config=None, session_factory=AgentSession):
 
     @asynccontextmanager
     async def lifespan(app):
-        for directory in [config.database.parent, config.lock_file.parent, config.files, config.tmp, config.logs, config.codex_home]:
+        for directory in [config.database.parent, config.lock_file.parent, config.files, config.tmp, config.logs, config.runtime_dir]:
             directory.mkdir(parents=True, exist_ok=True)
         lock = config.lock_file.open('a')
         try:
@@ -109,7 +109,7 @@ def create_app(config=None, session_factory=AgentSession):
     async def health():
         runtime = app.state.runtime
         return {'service': 'wingman', **app.state.cluster.status(), 'tasks_online': runtime.tasks_online,
-                'lead_available': config.agents, 'default_backend': config.backend,
+                'lead_available': config.agents, 'default_agent': config.components.agents.coordinator,
                 'interfaces': app.state.surfaces.status(),
                 'runtime_error': runtime.error, 'active_agents': [
                     {'task_id': identifier, 'actor': value['actor'], 'mode': value['mode']}
@@ -151,33 +151,51 @@ def create_app(config=None, session_factory=AgentSession):
             app.state.journal.append(event.model_dump())
         return await app.state.runtime.answer(value.event.model_dump())
 
+    @app.get('/api/agents')
+    async def agents():
+        library = config.components
+        return {'agents': [dict(id=name, role=library.agents.templates[value.template].role,
+                    scope=value.scope, selection=library.selection(app.state.journal, name).model_dump(),
+                    allow=value.allow.model_dump()) for name, value in library.agents.agents.items()],
+                'lineup': library.agents.model_dump(include={'coordinator', 'lead', 'worker', 'reviewers'}),
+                'runtimes': {name: value.model_dump(exclude={'env', 'command'}) for name, value in library.runtimes.profiles.items()},
+                'capabilities': list(library.capabilities.bundles), 'memories': list(library.memory.collections)}
+
+    @app.post('/api/agents/{agent}/selection')
+    async def select(agent: str, value: SelectionInput):
+        changes = value.model_dump(exclude_none=True)
+        return config.components.select(app.state.journal, agent, changes).model_dump()
+
     @app.post('/api/chat')
     async def chat(value: ChatInput):
-        event = app.state.journal.event('human-' + value.request_id)
-        if event and (event['text'] != value.text or event['conversation_id'] != value.conversation_id):
-            raise HTTPException(409, 'Request ID is already used by different input')
+        agent = value.agent or config.components.agents.coordinator
+        definition = config.components.agents.require(agent)
         if not value.text.strip():
             raise HTTPException(422, 'Message must contain text')
+        if definition.scope == 'direct':
+            return await app.state.direct.chat(value.text, value.request_id, value.conversation_id,
+                                               runtime=value.runtime, agent=agent)
+        conversation_id = chat_id(agent, value.conversation_id)
+        event = app.state.journal.event('human-' + value.request_id)
+        if event and (event['text'] != value.text or event['conversation_id'] != conversation_id):
+            raise HTTPException(409, 'Request ID is already used by different input')
         event = event or ChatEvent(id='human-' + value.request_id, request_id=value.request_id,
-            conversation_id=value.conversation_id, text=value.text, role='user',
-            actor=config.identity('Commander'), at=time.time(), backend=value.backend).model_dump()
+            conversation_id=conversation_id, text=value.text, role='user', agent=agent,
+            actor=config.identity('Commander'), at=time.time(), runtime=value.runtime).model_dump()
         return await app.state.runtime.chat(event)
 
     @app.get('/api/chat/{conversation_id}')
-    async def conversation(conversation_id: str):
-        events = app.state.journal.events(conversation_id)
-        selected = app.state.journal.get('session-policy:Butler:' + conversation_id, {})
-        backend = selected.get('backend') or next((e.get('backend') for e in reversed(events) if e.get('backend')), None)
-        return {'events': events, 'backend': backend}
-
-    @app.post('/api/lead/chat')
-    async def lead_chat(value: ChatInput):
-        return await app.state.direct.chat(value.text, value.request_id, value.conversation_id, backend=value.backend)
-
-    @app.get('/api/lead/chat/{conversation_id}')
-    async def lead_history(conversation_id: str):
-        selected = app.state.journal.get('session-policy:ego-' + conversation_id, {})
-        return {'events': app.state.direct.events('ego-' + conversation_id), 'backend': selected.get('backend')}
+    async def conversation(conversation_id: str, agent: str | None = None):
+        agent = agent or config.components.agents.coordinator
+        definition = config.components.agents.require(agent)
+        if definition.scope == 'direct':
+            key = 'direct:' + agent + ':' + conversation_id
+            events = app.state.direct.events(key)
+        else:
+            key = 'coordinator:' + chat_id(agent, conversation_id)
+            events = app.state.journal.events(chat_id(agent, conversation_id))
+        selected = app.state.journal.get('session-policy:' + key, {})
+        return {'events': events, 'runtime': selected.get('runtime')}
 
     @app.get('/api/workers')
     async def workers(query: str = ''):
@@ -185,21 +203,21 @@ def create_app(config=None, session_factory=AgentSession):
 
     @app.post('/api/workers')
     async def new_worker(value: WorkerInput):
-        return app.state.direct.create(value.title, value.backend, value.directory)
+        return app.state.direct.create(value.title, value.runtime, value.directory, value.agent)
 
     @app.get('/api/workers/{identifier}')
     async def worker_history(identifier: str):
         value = app.state.direct.require_worker(identifier)
-        return {**value, 'events': app.state.direct.events('minion-' + identifier)}
+        return {**value, 'events': app.state.direct.events('worker:' + identifier)}
 
     @app.post('/api/workers/{identifier}/chat')
     async def worker_chat(identifier: str, value: ChatInput):
-        return await app.state.direct.chat(value.text, value.request_id, identifier, worker=True, backend=value.backend)
+        return await app.state.direct.chat(value.text, value.request_id, identifier, worker=True, runtime=value.runtime)
 
     @app.post('/api/dispatch')
     async def dispatch(value: Dispatch):
         return await app.state.runtime.dispatch(value.task_id, value.node_id, value.agent_name,
-            value.actor or config.identity('Commander'), mode=value.mode, forwarded=value.forwarded, backend=value.backend)
+            value.actor or config.identity('Commander'), mode=value.mode, forwarded=value.forwarded, runtime=value.runtime)
 
     @app.post('/api/execute')
     async def execute(value: Execution):

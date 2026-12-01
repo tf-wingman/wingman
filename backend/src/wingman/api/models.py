@@ -2,7 +2,6 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
-from wingman.agents.roles import TaskRole
 
 ID = r'^[a-zA-Z0-9_-]{1,80}$'
 
@@ -15,16 +14,19 @@ class ChatInput(Model):
     request_id: str = Field(pattern=ID)
     conversation_id: str = Field(pattern=ID)
     text: str = Field(min_length=1, max_length=50000)
-    backend: Literal['opencode', 'codex'] | None = None
+    agent: str | None = None
+    runtime: str | None = None
 
 
 class WorkerInput(Model):
+    agent: str | None = None
     title: str = Field(min_length=1, max_length=200)
     directory: str | None = None
-    backend: Literal['opencode', 'codex'] | None = None
+    runtime: str | None = None
 
 
 class ChatEvent(Model):
+    agent: str | None = None
     id: str = Field(min_length=1, max_length=200)
     request_id: str = Field(pattern=ID)
     conversation_id: str = Field(pattern=ID)
@@ -34,7 +36,7 @@ class ChatEvent(Model):
     at: float = Field(ge=0)
     reply_to: str | None = None
     error: bool = False
-    backend: Literal['opencode', 'codex'] | None = None
+    runtime: str | None = None
 
 
 class ForwardChat(Model):
@@ -55,23 +57,29 @@ class EventQuery(Model):
 
 class Execution(Model):
     task_id: str = Field(pattern=ID)
-    agent_name: TaskRole
+    agent_name: str = Field(pattern=r'^[a-zA-Z][a-zA-Z0-9_-]{0,63}$')
     mode: Literal['run', 'review'] = 'run'
     leader_id: str
     view: str
     term: int = Field(ge=1)
-    backend: Literal['opencode', 'codex'] | None = None
+    runtime: str | None = None
 
 
 class Dispatch(Model):
     task_id: str = Field(pattern=ID)
     node_id: str
-    agent_name: TaskRole
+    agent_name: str = Field(pattern=r'^[a-zA-Z][a-zA-Z0-9_-]{0,63}$')
     mode: Literal['run', 'review'] = 'run'
     actor: str | None = None
     forwarded: bool = False
-    backend: Literal['opencode', 'codex'] | None = None
+    runtime: str | None = None
 
 
 class Settings(Model):
     capacity: int = Field(ge=1, le=64)
+
+
+class SelectionInput(Model):
+    runtime: str | None = None
+    capabilities: list[str] | None = None
+    memories: list[str] | None = None

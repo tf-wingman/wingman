@@ -8,25 +8,22 @@ import uuid
 
 import discord
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
 from wingman.private_config import read_secrets
+from wingman.persistence.journal import chat_id
 
 
 class InterfaceConfig(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(pattern=r'^[A-Za-z0-9_-]{1,60}$')
     platform: Literal['telegram', 'discord']
-    agent: Literal['Wingman', 'Lead']
+    agent: str = Field(pattern=r'^[a-zA-Z][a-zA-Z0-9_-]{0,63}$')
     token_key: str = Field(min_length=1)
     allowlist_key: str = Field(min_length=1)
     guilds_key: str | None = None
 
-    @field_validator('agent', mode='before')
-    @classmethod
-    def legacy_agent(cls, value):
-        return {'Butler': 'Wingman', 'Ego': 'Lead'}.get(value, value)
 
 
 def names(value):
@@ -241,34 +238,30 @@ class SurfaceHub:
         if not adapter or not adapter.ready:
             return
         if value['state'] == 'queued':
-            agent = {'Butler': 'Wingman', 'Ego': 'Lead'}.get(value['agent'], value['agent'])
-            backend = None
+            agent = value['agent']
+            runtime = None
             text = value['text']
-            context_key = 'surface-context:' + {'Wingman': 'Butler', 'Lead': 'Ego'}[agent]
-            context = self.journal.get(context_key, {'id': 'interface-human', 'backend': None})
+            context_key = 'surface-context:' + agent
+            context = self.journal.get(context_key, {'id': 'interface-human', 'runtime': None})
             if text.startswith('/new '):
                 command = text.split(maxsplit=2)
-                if command[1] in {'codex', 'opencode'}:
-                    context = {'id': uuid.uuid4().hex, 'backend': command[1]}
-                    self.journal.set(context_key, context)
+                if command[1] in self.config.components.agents.require(agent).allow.runtimes:
+                    if 'context' not in value:
+                        context = {'id': uuid.uuid4().hex, 'runtime': command[1]}
+                        self.journal.set(context_key, context)
                     text = command[2] if len(command) > 2 else 'A new conversation is ready. Greet the human briefly.'
             # Freeze the conversation route with the incoming message for crash recovery.
             if 'context' not in value:
                 value['context'] = context
                 self.save(value)
             context = value['context']
-            backend = context['backend']
-            # Explicit pre-start runtime choice from either messaging surface.
-            if text.startswith('/codex '):
-                backend, text = 'codex', text[len('/codex '):]
-            elif text.startswith('/opencode '):
-                backend, text = 'opencode', text[len('/opencode '):]
-            if agent == 'Lead':
-                result = await self.direct.chat(text, value['request_id'], context['id'], backend=backend)
+            runtime = context['runtime']
+            if self.config.components.agents.require(agent).scope == 'direct':
+                result = await self.direct.chat(text, value['request_id'], context['id'], runtime=runtime, agent=agent)
             else:
                 result = await self.runtime.chat({'id': 'human-' + value['request_id'],
-                    'request_id': value['request_id'], 'conversation_id': context['id'],
-                    'role': 'user', 'text': text, 'actor': 'human', 'at': value['at'], 'backend': backend})
+                    'request_id': value['request_id'], 'conversation_id': chat_id(agent, context['id']),
+                    'role': 'user', 'text': text, 'actor': 'human', 'agent': agent, 'at': value['at'], 'runtime': runtime})
             value.update(state='sending', reply=result['reply']['text'])
             self.save(value)
         parts = chunks(value['reply'], 1900 if adapter.spec.platform == 'discord' else 4000)

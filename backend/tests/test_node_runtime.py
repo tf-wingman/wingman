@@ -37,7 +37,7 @@ class Tasks:
 
 class Session:
     instances = []
-    def __init__(self, config, journal, identity, role, session_key, cwd, callback, on_step=None):
+    def __init__(self, config, journal, identity, role, session_key, cwd, callback, on_step=None, **kwargs):
         self.identity, self.callback, self.role = identity, callback, role
         self.canceled = False
         self.instances.append(self)
@@ -198,8 +198,8 @@ async def test_shared_documents_bind_actor_and_versions_and_reject_project_file_
         with pytest.raises(ValueError, match='project repository'):
             await runtime.tool('Worker@node-0', 'wm_documents', {'operation': 'create', 'data': {'project_id': 'demo'}})
         tasks.upload = AsyncMock(return_value={'id': 'file-1'})
-        node.config.butler_workspace.mkdir(parents=True)
-        (node.config.butler_workspace / 'shared.txt').write_text('Shared')
+        node.config.coordinator_workspace.mkdir(parents=True)
+        (node.config.coordinator_workspace / 'shared.txt').write_text('Shared')
         assert await runtime.tool('Wingman@node-0', 'wm_files', {'operation': 'upload', 'path': 'shared.txt'}) == {'id': 'file-1'}
         for path in ['../outside', str(tmp_path / 'outside')]:
             with pytest.raises(ValueError, match='relative'):

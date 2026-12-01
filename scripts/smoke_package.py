@@ -49,7 +49,8 @@ def main():
             (root/'network.json').write_text(json.dumps(dict(network_id='package-smoke', task_url='http://127.0.0.1:1',
                 nodes=[dict(node_id='node-a', host_name='node-a', url=url)])))
             config.update(node_id='node-a', network_file='network.json', lock_file='files/service.lock',
-                          workspace='projects', butler_workspace='files/butler', codex_home='codex', codex_bin='codex', agents=False)
+                          workspace='projects', coordinator_workspace='files/coordinator', runtime_dir='runtimes',
+                          memory_database='db/memory.sqlite', agents=False)
         file = root/'server.json'
         file.write_text(json.dumps(config))
         for run in range(2):

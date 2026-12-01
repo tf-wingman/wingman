@@ -1,0 +1,40 @@
+{
+  "profiles": {
+    "opencode-worker": {
+      "backend": "opencode",
+      "command": "opencode",
+      "model": "gpt-6.1-terra",
+      "effort": "high",
+      "env": {
+        "OPENAI_API_KEY": "OPENAI_API_KEY"
+      }
+    },
+    "opencode-management": {
+      "backend": "opencode",
+      "command": "opencode",
+      "model": "gpt-6.1-sol",
+      "effort": "medium",
+      "env": {
+        "OPENAI_API_KEY": "OPENAI_API_KEY"
+      }
+    },
+    "codex-worker": {
+      "backend": "codex",
+      "command": "codex",
+      "model": "gpt-6.1-terra",
+      "effort": "high",
+      "env": {
+        "OPENAI_API_KEY": "OPENAI_API_KEY"
+      }
+    },
+    "codex-management": {
+      "backend": "codex",
+      "command": "codex",
+      "model": "gpt-6.1-sol",
+      "effort": "medium",
+      "env": {
+        "OPENAI_API_KEY": "OPENAI_API_KEY"
+      }
+    }
+  }
+}

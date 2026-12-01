@@ -16,8 +16,8 @@ def config_for(root, node_id='node-a', host_name=None, nodes=None, **changes):
     values = dict(node_id=node_id, bind='127.0.0.1', port=57261, network_file=str(network),
         frontend=str(frontend), database=str(root / 'db/node.sqlite'), lock_file=str(root / 'files/service.lock'),
         files=str(root / 'files'), tmp=str(root / 'tmp'), logs=str(root / 'logs'),
-        workspace=str(root / 'projects'), butler_workspace=str(root / 'files/butler'),
-        codex_home=str(root / 'files/codex'), codex_bin='codex')
+        workspace=str(root / 'projects'), coordinator_workspace=str(root / 'files/butler'),
+        runtime_dir=str(root / 'runtimes'), memory_database=str(root / 'db/memory.sqlite'))
     values.update({k: str(v) if hasattr(v, '__fspath__') else v for k,v in changes.items()})
     file = root / 'node.json'
     file.write_text(json.dumps(values))

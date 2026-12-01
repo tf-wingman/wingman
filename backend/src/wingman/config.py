@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-from typing import Literal
 import tempfile
 from urllib.parse import urlsplit
 
@@ -84,29 +83,27 @@ class NodeConfig(BaseModel):
     tmp: Path
     logs: Path
     workspace: Path
-    butler_workspace: Path
-    codex_home: Path
-    codex_bin: str = Field(min_length=1)
-    backend: Literal['opencode', 'codex'] = 'opencode'
-    opencode_bin: str = Field(default='opencode', min_length=1)
-    opencode_data: Path | None = None
+    coordinator_workspace: Path
+    runtime_dir: Path
+    memory_database: Path
+    library: Path | None = None
     secret_file: Path | None = None
     interfaces: list[InterfaceConfig] = Field(default_factory=list)
     excluded_paths: list[str] = Field(default_factory=list)
-    model: str | None = None
     capacity: int = Field(default=2, ge=1, le=64)
     heartbeat_seconds: float = Field(default=2, ge=.1, le=60)
     request_timeout: float = Field(default=2, ge=.1, le=30)
     leader_lease_seconds: float = Field(default=8, ge=1, le=300)
     agents: bool = True
+    _components: object = PrivateAttr(default=None)
     _network: NetworkConfig = PrivateAttr()
     _config_path: Path | None = PrivateAttr(default=None)
 
     @field_validator('frontend', 'network_file', 'database', 'lock_file', 'files', 'tmp', 'logs',
-                     'workspace', 'butler_workspace', 'codex_home', 'opencode_data', 'secret_file', mode='before')
+                     'workspace', 'coordinator_workspace', 'runtime_dir', 'memory_database', 'library', 'secret_file', mode='before')
     @classmethod
     def path(cls, value, info: ValidationInfo):
-        if value is None and info.field_name in {'opencode_data', 'secret_file'}:
+        if value is None and info.field_name in {'library', 'secret_file'}:
             return None
         if not isinstance(value, (str, os.PathLike)) or not str(value).strip():
             raise ValueError('Path must not be empty')
@@ -126,24 +123,24 @@ class NodeConfig(BaseModel):
             raise ValueError('Interfaces require a private secret_file')
         if not (self.frontend / 'index.html').is_file():
             raise ValueError('frontend must contain built index.html; build the frontend before startup')
-        for field in ['database', 'lock_file', 'files', 'tmp', 'logs', 'butler_workspace', 'codex_home', 'network_file']:
+        for field in ['database', 'lock_file', 'files', 'tmp', 'logs', 'coordinator_workspace', 'runtime_dir', 'memory_database', 'network_file']:
             path = getattr(self, field)
             if path == self.workspace or self.workspace in path.parents or path in self.workspace.parents:
                 raise ValueError(f'{field} must be separate from the project workspace')
-        for field in ['files', 'tmp', 'logs', 'workspace', 'butler_workspace', 'codex_home']:
+        for field in ['files', 'tmp', 'logs', 'workspace', 'coordinator_workspace', 'runtime_dir']:
             path = getattr(self, field)
             if path.exists() and not path.is_dir():
                 raise ValueError(f'{field} must be a directory')
-        for field in ['database', 'lock_file']:
+        for field in ['database', 'memory_database', 'lock_file']:
             path = getattr(self, field)
             if path.exists() and not path.is_file():
                 raise ValueError(f'{field} must be a file')
-        if self.database == self.lock_file:
-            raise ValueError('Database and lock file must differ')
+        if len({self.database, self.memory_database, self.lock_file}) != 3:
+            raise ValueError('Database, memory database and lock file must differ')
         for field in ['files', 'tmp', 'logs']:
             path = getattr(self, field)
-            if path == self.database or path in self.database.parents:
-                raise ValueError('Database must be outside managed files, temporary storage and logs')
+            if any(path == database or path in database.parents for database in [self.database, self.memory_database]):
+                raise ValueError('Databases must be outside managed files, temporary storage and logs')
         try:
             self._network = NetworkConfig.model_validate_json(self.network_file.read_text())
         except (OSError, ValueError) as exc:
@@ -157,7 +154,17 @@ class NodeConfig(BaseModel):
             advertised_port = parts.port if parts.port is not None else (443 if parts.scheme == 'https' else 80)
             if advertised_port != self.port:
                 raise ValueError('Listen port must match this node\'s configured network URL')
+        for interface in self.interfaces:
+            self.components.agents.require(interface.agent)
+        self.components
         return self
+
+    @property
+    def components(self):
+        if self._components is None:
+            from wingman.application.composition import Library
+            self._components = Library.load(self.library)
+        return self._components
 
     @property
     def network_id(self):

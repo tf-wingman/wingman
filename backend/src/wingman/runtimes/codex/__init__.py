@@ -4,7 +4,6 @@ import json
 import os
 import tomllib
 
-from wingman.private_config import read_secrets
 from wingman.runtimes.process import JsonRpcProcess
 
 
@@ -19,8 +18,8 @@ class Codex(JsonRpcProcess):
     async def start(self):
         # Runtime-only overrides keep this organization independent of desktop MCP sessions.
         # Never rewrite the user's Codex configuration or copy credentials.
-        args = [self.config.codex_bin, 'app-server', '--listen', 'stdio://']
-        path = self.config.codex_home / 'config.toml'
+        args = [self.config.command, 'app-server', '--listen', 'stdio://']
+        path = self.config.home / 'config.toml'
         if path.exists():
             conf = tomllib.loads(path.read_text())
             for name in conf.get('mcp_servers', {}):
@@ -28,8 +27,8 @@ class Codex(JsonRpcProcess):
             for name in conf.get('plugins', {}):
                 args += ['-c', f'plugins.{name}.enabled=false']
         args += ['-c', 'web_search="live"']
-        env = {**os.environ, 'CODEX_HOME': str(self.config.codex_home), 'TMPDIR': str(self.config.tmp)}
-        private = read_secrets(self.config.secret_file)
+        env = {**os.environ, **self.config.env, 'CODEX_HOME': str(self.config.home), 'TMPDIR': str(self.config.tmp)}
+        private = self.config.env
         if private.get('OPENAI_API_KEY'):
             # Use a process-only provider key without copying desktop authentication.
             env['OPENAI_API_KEY'] = private['OPENAI_API_KEY']
@@ -38,7 +37,7 @@ class Codex(JsonRpcProcess):
                      '-c', 'model_providers.wingman-api.base_url="https://api.openai.com/v1"',
                      '-c', 'model_providers.wingman-api.wire_api="responses"',
                      '-c', 'model_providers.wingman-api.env_key="OPENAI_API_KEY"']
-        cwd = self.config.files
+        cwd = self.config.cwd
         self.proc = await asyncio.create_subprocess_exec(*args, cwd=cwd, env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             limit=32 * 1024 * 1024, start_new_session=True)
@@ -81,8 +80,7 @@ class Codex(JsonRpcProcess):
                                 for item in params.get('questions', [])}}
         raise RuntimeError('Unsupported agent request: ' + message['method'])
 
-    async def run(self, cwd, prior, prompt, instructions, tools, callback, model, effort, save,
-                  mcp_servers=()):
+    async def run(self, cwd, prior, prompt, instructions, tools, callback, model, effort, save):
         self.tools, self.callback = tools, callback
         self.done = asyncio.get_running_loop().create_future()
         params = {'cwd': str(cwd), 'approvalPolicy': 'never', 'sandbox': 'danger-full-access',

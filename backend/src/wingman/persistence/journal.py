@@ -1,12 +1,17 @@
 """Local conversations and runtime metadata. Canonical tasks live elsewhere."""
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
 
 
+def chat_id(agent, conversation):
+    return hashlib.sha256(json.dumps([agent, conversation]).encode()).hexdigest()
+
+
 def conversation_event(value):
-    """Normalize additive optional fields, including records from older nodes."""
-    return {'reply_to': None, 'error': False, 'backend': None, **value}
+    """Fill optional conversation fields consistently before deduplication."""
+    return {'reply_to': None, 'error': False, 'runtime': None, 'agent': None, **value}
 
 
 class Journal:

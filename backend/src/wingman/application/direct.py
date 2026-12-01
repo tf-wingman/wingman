@@ -1,62 +1,21 @@
-"""Local Lead and its exclusively owned Workers, independent of Tasks/Wingman."""
+"""Local direct conversations and exclusively owned Worker instances."""
 import asyncio
 import json
 from pathlib import Path
 import time
 import uuid
 
-from wingman.agents.policy import bind_policy, policy
-from wingman.agents.session import AgentSession, session_directory, tool
-
-WORKER_TOOLS = [tool('wm_workers',
-    'Manage only this node\'s human-owned Worker threads. Search before ambiguous continuation; ask the human if unclear. '
-    'Create a fresh thread for new work, supplying title and the complete initial task in text. '
-    'Create immediately runs that task. Append only by the Wingman Worker ID returned here. Runtime is chosen before start.',
-    {'operation': {'type': 'string', 'enum': ['search', 'get', 'create', 'append']},
-     'query': {'type': 'string'}, 'worker_id': {'type': 'string'}, 'title': {'type': 'string'},
-     'text': {'type': 'string', 'description': 'Required for create and append; include the full task and constraints.'},
-     'backend': {'type': 'string', 'enum': ['opencode', 'codex']},
-     'directory': {'type': 'string', 'description': 'Optional project directory relative to configured project root.'}}, ['operation'])]
+from wingman.application.policy import bind_policy
+from wingman.application.session import AgentSession
 
 
-def direct_charter(config, role, cwd):
-    common = f'''You are {config.identity(role)}. Talk directly with the human. Your workspace is {cwd}.
-Use the configured project root {config.workspace} for user projects. Keep project source,
-notes, environments and runtime files within that project's directory. Use uv/nvm/rustup.
-Never inspect or resume project Workers, Wingman, managers, Operator, desktop,
-or other unmanaged coding-agent threads. Access only Workers in your owned registry. Do not read runtime
-session databases or authentication files. Do not use Tasks, project planning or
-cluster agent infrastructure. Never edit Wingman source or credentials. Keep private
-paths, accounts and machine details in ignored configuration. Never commit secrets.
-Excluded paths, never probe or traverse: {json.dumps(config.excluded_paths)}.
-'''
-    if role == 'Lead':
-        return common + '''You are available on this node regardless of cluster leadership.
-For work requests use wm_workers to start an independent Worker thread. Honor an explicit
-request for a new thread. Always pass the full initial request in create's text field;
-the tool starts the Worker and returns its actual result. If the human wants an empty
-thread, give the Worker an initial request to greet the human and ask what to work on.
-For continuation, search only the owned Worker registry and inspect
-its history, then append to that specific Worker. If intent or matching thread is ambiguous,
-search first and ask the human if still unclear. Honor explicit Codex selection before start;
-otherwise use OpenCode. Runtime cannot change on a started thread. Report Worker IDs so the
-human can resume them from any interface. Do not spawn coding CLI processes yourself.
-'''
-    return common + '''You are an independent Worker thread managed only by Lead and the human.
-Execute Commander's request directly using the required domain expertise, verify findings and report concrete evidence.
-Work may include research, analysis, writing, review or software implementation.
-Continue this thread's work when asked. Do not spawn hidden agents or coding CLI sessions.
-'''
-
-
-# Legacy SQLite table and conversation prefixes are retained to preserve owned runtime threads.
 class DirectRuntime:
     def __init__(self, config, journal, session_factory=AgentSession):
         self.config, self.journal, self.session_factory = config, journal, session_factory
-        self.locks = {}
-        self.running = set()
+        self.catalog = config.components.agents
+        self.locks, self.running = {}, set()
         journal.db.executescript('''
-            create table if not exists minions (id text primary key, value text not null);
+            create table if not exists workers (id text primary key, value text not null);
             create table if not exists direct_messages (id text primary key, value text not null);
         ''')
 
@@ -71,25 +30,21 @@ class DirectRuntime:
             raise ValueError('Request ID is already used by different input')
         self.journal.db.execute('insert or ignore into direct_messages values (?,?)', (event['id'], encoded))
 
-    def workers(self, query=''):
-        values = [json.loads(row[0]) for row in self.journal.db.execute('select value from minions')]
+    def workers(self, query='', owner=None):
+        values = [json.loads(row[0]) for row in self.journal.db.execute('select value from workers')]
         words = query.casefold().split()
-        # Search exclusively this registry and its DB-owned messages, never runtime sessions.
-        return [v for v in values if v['node_id'] == self.config.node_id and v['owner'] == 'human'
+        return [v for v in values if v['node_id'] == self.config.node_id and (owner is None or v['owner'] == owner)
                 and all(word in (v['id'] + ' ' + v['title'] + ' ' + ' '.join(
-                    e['text'] for e in self.events('minion-' + v['id']))).casefold() for word in words)]
+                    e['text'] for e in self.events('worker:' + v['id']))).casefold() for word in words)]
 
-    def worker(self, identifier):
-        return next((v for v in self.workers() if v['id'] == identifier), None)
-
-    def require_worker(self, identifier):
-        value = self.worker(identifier)
+    def require_worker(self, identifier, owner=None):
+        value = next((v for v in self.workers(owner=owner) if v['id'] == identifier), None)
         if not value:
             raise ValueError('Unknown owned Worker; unmanaged agent threads are off limits')
         return value
 
-    def create(self, title, backend=None, directory=None):
-        identifier = uuid.uuid4().hex
+    def create(self, title, runtime=None, directory=None, agent=None, owner=None):
+        identifier = 'w' + uuid.uuid4().hex
         relative = Path(directory or ('worker-' + identifier))
         if relative.is_absolute() or '..' in relative.parts or not relative.parts:
             raise ValueError('Worker directory must be relative to the configured project root')
@@ -100,50 +55,61 @@ class DirectRuntime:
             raise ValueError('Worker directory cannot traverse symlinks')
         if any(cwd == Path(p).expanduser() or Path(p).expanduser() in cwd.parents for p in self.config.excluded_paths):
             raise ValueError('Worker directory is excluded')
-        selected = policy(self.config, 'Worker', backend)
-        value = {'id': identifier, 'title': title, 'backend': selected.backend, 'directory': str(cwd),
-                 'node_id': self.config.node_id, 'owner': 'human', 'created_at': time.time()}
-        self.journal.db.execute('insert into minions values (?,?)', (identifier, json.dumps(value)))
+        name = agent or self.catalog.worker
+        definition = self.catalog.require(name)
+        override = {'runtime': runtime} if runtime else {}
+        if definition.direct_capabilities is not None:
+            override['capabilities'] = definition.direct_capabilities
+        selection = self.config.components.selection(self.journal, name, override)
+        value = dict(id=identifier, agent=name, selection=selection.model_dump(), title=title,
+                     directory=str(cwd), node_id=self.config.node_id, owner=owner or self.catalog.lead,
+                     created_at=time.time())
+        self.journal.db.execute('insert into workers values (?,?)', (identifier, json.dumps(value)))
         return value
 
-    async def tool(self, name, args):
+    async def tool(self, name, args, owner=None):
+        owner = owner or self.catalog.lead
         if name != 'wm_workers':
-            raise ValueError('Lead can access only its owned Workers')
+            raise ValueError('Direct agents can access only their owned Workers')
         operation = args['operation']
         if operation == 'search':
-            return self.workers(args.get('query', ''))
+            return self.workers(args.get('query', ''), owner)
         if operation == 'get':
-            value = self.require_worker(args['worker_id'])
-            return {**value, 'events': self.events('minion-' + value['id'])}
+            value = self.require_worker(args['worker_id'], owner)
+            return {**value, 'events': self.events('worker:' + value['id'])}
         if operation == 'create':
             if not args.get('text', '').strip():
                 raise ValueError('Worker creation requires the complete initial task in text; no thread was created')
-            value = self.create(args['title'], args.get('backend'), args.get('directory'))
-            return {**value, 'result': await self.chat(args['text'], uuid.uuid4().hex,
-                value['id'], worker=True)}
+            value = self.create(args['title'], args.get('runtime'), args.get('directory'), args.get('agent'), owner)
+            return {**value, 'result': await self.chat(args['text'], uuid.uuid4().hex, value['id'], worker=True)}
         if operation == 'append':
-            return await self.chat(args['text'], uuid.uuid4().hex,
-                                   args['worker_id'], worker=True, backend=args.get('backend'))
+            self.require_worker(args['worker_id'], owner)
+            return await self.chat(args['text'], uuid.uuid4().hex, args['worker_id'], worker=True,
+                                   runtime=args.get('runtime'))
         raise ValueError('Unknown Worker operation')
 
-    async def chat(self, text, request_id, conversation_id, worker=False, backend=None):
+    async def chat(self, text, request_id, conversation_id, worker=False, runtime=None, agent=None):
         if not self.config.agents:
             raise ValueError('Local agents are disabled')
-        role = 'Worker' if worker else 'Lead'
         value = self.require_worker(conversation_id) if worker else None
-        conversation = ('minion-' if worker else 'ego-') + conversation_id
+        name = value['agent'] if value else agent or self.catalog.lead
+        self.catalog.require(name)
+        identity = self.config.identity(value['id'] if value else name)
+        conversation = 'worker:' + conversation_id if worker else 'direct:' + name + ':' + conversation_id
         lock = self.locks.setdefault(conversation, asyncio.Lock())
         async with lock:
-            selected = bind_policy(self.config, self.journal, conversation, role, backend or (value or {}).get('backend'))
-            if value and value['backend'] != selected.backend:
-                value['backend'] = selected.backend
-                self.journal.db.execute('update minions set value=? where id=?',
-                                        (json.dumps(value), value['id']))
+            selection = self.journal.get('agent-selection:' + identity, value['selection']) if value else None
+            initial_runtime = (selection or {}).get('runtime') if not self.journal.get('session-policy:' + conversation) else None
+            selected = bind_policy(self.config, self.journal, conversation, name,
+                                   runtime or initial_runtime)
+            if value and value['selection']['runtime'] != selected.runtime:
+                value['selection']['runtime'] = selected.runtime
+                self.journal.db.execute('update workers set value=? where id=?', (json.dumps(value), value['id']))
             existing = next((e for e in self.events(conversation) if e['id'] == 'human-' + request_id), None)
             if existing and existing['text'] != text:
                 raise ValueError('Request ID is already used by different input')
-            event = existing or {'id': 'human-' + request_id, 'request_id': request_id, 'conversation_id': conversation,
-                'role': 'user', 'text': text, 'actor': 'human', 'at': time.time()}
+            event = existing or dict(id='human-' + request_id, request_id=request_id, conversation_id=conversation,
+                                     role='user', text=text, actor='Commander', at=time.time())
             self.append(event)
             replies = [e for e in self.events(conversation) if e.get('reply_to') == request_id]
             if replies:
@@ -152,26 +118,26 @@ class DirectRuntime:
             if self.journal.get(marker):
                 raise ValueError('Request interrupted; inspect this thread before sending a new request')
             self.journal.set(marker, 'running')
-            cwd = Path(value['directory']) if value else self.config.files / 'lead'
-            cwd = session_directory(self.journal, conversation, cwd)
-            session = self.session_factory(self.config, self.journal, self.config.identity(role), role,
-                conversation, cwd, self.tool, backend=selected.backend,
-                tools=[] if worker else WORKER_TOOLS, instructions=direct_charter(self.config, role, cwd))
+            cwd = Path(value['directory']) if value else self.config.files / name
+            async def callback(tool, arguments):
+                return await self.tool(tool, arguments, name)
+            session = self.session_factory(self.config, self.journal, identity, name,
+                conversation, cwd, callback, runtime=selected.runtime, selection=selection, direct=True)
             job = asyncio.current_task()
             self.running.add(job)
             try:
-                result = await session.run('Wingman database conversation, latest request last:\n' +
+                result = await session.run('Wingman conversation, latest request last:\n' +
                                           json.dumps(self.events(conversation)[-80:]))
                 error = False
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                result, error = role + ' could not finish this request: ' + str(exc), True
+                result, error = name + ' could not finish this request: ' + str(exc), True
             finally:
                 self.running.discard(job)
-            reply = {'id': uuid.uuid4().hex, 'request_id': request_id, 'conversation_id': conversation,
-                     'role': 'assistant', 'actor': self.config.identity(role), 'text': result, 'error': error,
-                     'reply_to': request_id, 'at': time.time()}
+            reply = dict(id=uuid.uuid4().hex, request_id=request_id, conversation_id=conversation,
+                         role='assistant', actor=identity, text=result, error=error,
+                         reply_to=request_id, at=time.time())
             self.append(reply)
             self.journal.set(marker, 'failed' if error else 'completed')
             return {'reply': reply, 'events': self.events(conversation)}

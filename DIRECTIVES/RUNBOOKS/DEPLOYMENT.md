@@ -29,10 +29,11 @@ Before moving runtime storage, preserve the working-directory binding for each
 owned runtime thread. OpenCode associates sessions with their original directory;
 copying its data directory does not relocate sessions. Existing sessions retain
 their bound working directory while new sessions use the new configuration.
-For legacy threads without bindings, back up the node journal and recover the
-original directory for that exact owned session from its runtime metadata before
-resuming. Do not replace session IDs, erase history, or retry failed user turns
-automatically as part of a storage move.
+Do not replace session IDs, erase history, or retry failed user turns automatically
+as part of a storage move. This four-pillar version has no compatibility layer
+for older role/configuration/session layouts. Keep older deployment state backed
+up and use a fresh node journal and runtime directory when upgrading from those
+layouts. Formation's existing schema migration remains independent.
 
 ## Verification and packaging
 
