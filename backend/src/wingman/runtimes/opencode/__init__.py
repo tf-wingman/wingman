@@ -3,14 +3,15 @@ import asyncio
 import json
 import os
 
-from wingman.agents.codex import Codex
-from wingman.agents.mcp import ToolBridge
+from wingman.runtimes.process import JsonRpcProcess
+from wingman.capabilities.mcp import ToolBridge
 from wingman.private_config import read_secrets
 
 
-class OpenCode(Codex):
-    def __init__(self, config, on_event, on_request):
-        super().__init__(config, on_event, on_request)
+class OpenCode(JsonRpcProcess):
+    def __init__(self, config, on_step, callback):
+        super().__init__(config, self.event, self.request)
+        self.on_step, self.callback = on_step, callback
         self.bridge = None
         self.session_id = None
         self.text = []
@@ -40,33 +41,26 @@ class OpenCode(Codex):
     async def write(self, msg):
         await super().write({'jsonrpc': '2.0', **msg})
 
-    async def respond(self, message):
+    async def request(self, message):
         if message['method'] == 'session/request_permission':
-            # Headless execution follows configured permissions. Never grant a denied action.
-            await self.write({'id': message['id'], 'result': {'outcome': {'outcome': 'cancelled'}}})
+            return {'outcome': {'outcome': 'cancelled'}}
+        raise RuntimeError('Unsupported ACP request: ' + message['method'])
+
+    async def event(self, message):
+        if message.get('method') != 'session/update':
             return
-        await super().respond(message)
+        update = message['params']['update']
+        kind = update.get('sessionUpdate')
+        if kind == 'agent_message_chunk' and update.get('content', {}).get('type') == 'text':
+            self.text.append(update['content']['text'])
+        if kind == 'tool_call_update' and update.get('status') in {'completed', 'failed'}:
+            await self.on_step({'id': update.get('toolCallId'), 'type': 'toolCall',
+                                'status': update['status']})
 
-    async def read(self):
-        original = self.on_event
-        async def event(message):
-            if message.get('method') == 'session/update':
-                update = message['params']['update']
-                kind = update.get('sessionUpdate')
-                if kind == 'agent_message_chunk' and update.get('content', {}).get('type') == 'text':
-                    self.text.append(update['content']['text'])
-                if kind == 'tool_call_update' and update.get('status') in {'completed', 'failed'}:
-                    await original({'method': 'item/completed', 'params': {'item': {
-                        'id': update.get('toolCallId'), 'type': 'toolCall', 'status': update['status']}}})
-            else:
-                await original(message)
-        self.on_event = event
-        await super().read()
-
-    async def run(self, cwd, prior, prompt, instructions, tools, callback, model, effort, save):
+    async def run(self, cwd, prior, prompt, instructions, tools, callback, model, effort, save, mcp_servers=()):
         self.bridge = ToolBridge(tools, callback)
         server = await self.bridge.start()
-        params = {'cwd': str(cwd), 'mcpServers': [server] if tools else []}
+        params = {'cwd': str(cwd), 'mcpServers': ([server] if tools else []) + list(mcp_servers)}
         if prior:
             response = await self.rpc('session/resume', {**params, 'sessionId': prior})
             self.session_id = prior

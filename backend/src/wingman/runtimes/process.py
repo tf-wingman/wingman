@@ -1,16 +1,13 @@
-"""Owned, bidirectional Codex app-server JSONL transport."""
+"""Owned JSON-RPC subprocess transport, independent of a coding engine."""
 import asyncio
 import contextlib
 import json
 import os
-from pathlib import Path
 import signal
-import tomllib
 import uuid
-from wingman.private_config import read_secrets
 
 
-class Codex:
+class JsonRpcProcess:
     def __init__(self, config, on_event, on_request):
         self.config, self.on_event, self.on_request = config, on_event, on_request
         self.proc = None
@@ -20,42 +17,10 @@ class Codex:
         self.reader_task = None
         self.stderr_task = None
 
-    async def start(self):
-        # Runtime-only overrides keep this organization independent of desktop MCP sessions.
-        # Never rewrite the user's Codex configuration or copy credentials.
-        args = [self.config.codex_bin, 'app-server', '--listen', 'stdio://']
-        path = self.config.codex_home / 'config.toml'
-        if path.exists():
-            conf = tomllib.loads(path.read_text())
-            for name in conf.get('mcp_servers', {}):
-                args += ['-c', f'mcp_servers.{name}.enabled=false']
-            for name in conf.get('plugins', {}):
-                args += ['-c', f'plugins.{name}.enabled=false']
-        args += ['-c', 'web_search="live"']
-        env = {**os.environ, 'CODEX_HOME': str(self.config.codex_home), 'TMPDIR': str(self.config.tmp)}
-        private = read_secrets(self.config.secret_file)
-        if private.get('OPENAI_API_KEY'):
-            # Use a process-only provider key without copying desktop authentication.
-            env['OPENAI_API_KEY'] = private['OPENAI_API_KEY']
-            args += ['-c', 'model_provider="wingman-api"',
-                     '-c', 'model_providers.wingman-api.name="Wingman API"',
-                     '-c', 'model_providers.wingman-api.base_url="https://api.openai.com/v1"',
-                     '-c', 'model_providers.wingman-api.wire_api="responses"',
-                     '-c', 'model_providers.wingman-api.env_key="OPENAI_API_KEY"']
-        cwd = self.config.files
-        self.proc = await asyncio.create_subprocess_exec(*args, cwd=cwd, env=env,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            limit=32 * 1024 * 1024, start_new_session=True)
-        self.reader_task = asyncio.create_task(self.read())
-        self.stderr_task = asyncio.create_task(self.drain_stderr())
-        await self.rpc('initialize', {'clientInfo': {'name': 'wingman', 'title': 'Wingman', 'version': '0.2.0'},
-                                      'capabilities': {'experimentalApi': True}})
-        await self.write({'method': 'initialized', 'params': {}})
-
     async def write(self, msg):
         async with self.write_lock:
             if not self.proc or self.proc.returncode is not None:
-                raise RuntimeError('Codex runtime is offline')
+                raise RuntimeError('Agent runtime is offline')
             self.proc.stdin.write((json.dumps(msg) + '\n').encode())
             await self.proc.stdin.drain()
 
@@ -102,7 +67,7 @@ class Codex:
         finally:
             for future in list(self.pending.values()):
                 if not future.done():
-                    future.set_exception(RuntimeError('Codex connection closed; outcome unknown'))
+                    future.set_exception(RuntimeError('Agent connection closed; outcome unknown'))
             await self.on_event({'method': 'wingman/runtimeExited', 'params': {}})
 
     async def drain_stderr(self):

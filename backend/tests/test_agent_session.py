@@ -10,10 +10,11 @@ from support import config_for
 from wingman.clients.tasks import TaskClient
 
 
-class Transport:
+from wingman.runtimes.codex import Codex
+
+
+class Transport(Codex):
     calls = []
-    def __init__(self, config, event, request):
-        self.event, self.request = event, request
     async def start(self):
         pass
     async def rpc(self, method, params):
@@ -47,7 +48,7 @@ async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_pat
             assert 'wm_cluster is optional' in params['developerInstructions']
         assert Transport.calls[-2][0] == 'thread/resume'
         assert journal.get('thread:conversation-1') == 'durable-thread'
-        response = await session.request({'method': 'item/tool/call', 'params': {'tool': 'wm_cluster', 'arguments': '{}'}})
+        response = await session.transport.request({'method': 'item/tool/call', 'params': {'tool': 'wm_cluster', 'arguments': '{}'}})
         assert json.loads(response['contentItems'][0]['text'])['actor'] == 'Wingman@node-a'
     finally:
         journal.close()
@@ -55,7 +56,7 @@ async def test_session_resumes_owned_local_thread_and_returns_final_text(tmp_pat
 
 @pytest.mark.asyncio
 async def test_opencode_gets_project_root_on_new_and_resumed_butler_turns(tmp_path):
-    from wingman.agents.opencode import OpenCode
+    from wingman.runtimes.opencode import OpenCode
     config = config_for(tmp_path)
     journal = Journal(config.database)
     calls = []
@@ -108,7 +109,7 @@ async def test_task_client_retries_only_version_conflicts():
 @pytest.mark.asyncio
 @pytest.mark.parametrize('backend', ['codex', 'opencode'])
 async def test_thread_directory_survives_runtime_directory_change(tmp_path, backend):
-    from wingman.agents.opencode import OpenCode
+    from wingman.runtimes.opencode import OpenCode
     config = config_for(tmp_path)
     journal = Journal(config.database)
     old = config.files / 'original-coordinator'
@@ -181,7 +182,7 @@ async def test_missing_bound_directory_is_not_silently_recreated(tmp_path):
 @pytest.mark.parametrize('fails', [False, True])
 async def test_opencode_resume_saves_binding_only_after_success_and_never_replaces_history(tmp_path, fails):
     from unittest.mock import AsyncMock
-    from wingman.agents.opencode import OpenCode
+    from wingman.runtimes.opencode import OpenCode
     config = config_for(tmp_path)
     client = OpenCode(config, AsyncMock(), AsyncMock())
     client.rpc = AsyncMock(side_effect=RuntimeError('session belongs to another cwd') if fails else

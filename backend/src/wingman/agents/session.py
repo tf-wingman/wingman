@@ -4,8 +4,7 @@ import json
 import time
 from pathlib import Path
 
-from wingman.agents.codex import Codex
-from wingman.agents.opencode import OpenCode
+from wingman.runtimes import RUNTIMES
 from wingman.agents.policy import bind_policy
 from wingman.agents.roles import TASK_ROLES
 
@@ -179,50 +178,17 @@ class AgentSession:
         self.cwd = session_directory(journal, session_key, cwd)
         self.callback, self.on_step = callback, on_step
         self.policy = bind_policy(config, journal, session_key, role, backend)
-        self.transport = (transport or (OpenCode if self.policy.backend == 'opencode' else Codex))(
-            config, self.event, self.request)
+        self.transport = (transport or RUNTIMES[self.policy.backend])(config, self.step, callback)
         self.tools = TOOLS if tools is None else tools
         self.instructions = instructions
-        self.done = None
-        self.messages = []
-        self.turn_id = None
 
-    async def event(self, message):
-        method, params = message.get('method'), message.get('params', {})
-        if method == 'item/completed':
-            item = params['item']
-            self.journal.set('activity:' + self.identity,
-                             {'kind': item.get('type'), 'at': time.time(), 'actor': self.identity})
-            if item.get('type') == 'agentMessage':
-                self.messages.append(item)
-            if self.on_step:
-                await self.on_step(item)
-        elif method == 'turn/completed' and self.done and not self.done.done():
-            self.done.set_result(params['turn'])
-        elif method == 'wingman/runtimeExited' and self.done and not self.done.done():
-            self.done.set_exception(RuntimeError('Local agent transport exited; inspect work before retry'))
-
-    async def request(self, message):
-        params = message.get('params', {})
-        if message['method'] == 'item/tool/call':
-            try:
-                arguments = params['arguments']
-                if isinstance(arguments, str):
-                    arguments = json.loads(arguments)
-                value = await self.callback(params['tool'], arguments)
-                return {'success': True, 'contentItems': [{'type': 'inputText', 'text': json.dumps(value)}]}
-            except Exception as exc:
-                return {'success': False, 'contentItems': [{'type': 'inputText', 'text': str(exc)}]}
-        if 'requestApproval' in message['method']:
-            return {'decision': 'decline'}
-        if message['method'] == 'item/tool/requestUserInput':
-            return {'answers': {item['id']: {'answers': ['Ask the human in web chat; mark blocked and yield.']}
-                                for item in params.get('questions', [])}}
-        raise RuntimeError('Unsupported agent request: ' + message['method'])
+    async def step(self, item):
+        self.journal.set('activity:' + self.identity,
+                         {'kind': item.get('type'), 'at': time.time(), 'actor': self.identity})
+        if self.on_step:
+            await self.on_step(item)
 
     def save_thread(self, identifier):
-        # Associate the directory with this exact ID before exposing the ID.
-        # A stale binding for another thread must never redirect a new session.
         self.journal.set('thread-directory:' + self.session_key,
                          {'thread_id': identifier, 'cwd': str(self.cwd)})
         self.journal.set('thread:' + self.session_key, identifier)
@@ -238,28 +204,8 @@ class AgentSession:
             instructions = self.instructions or charter(self.identity, self.role, self.cwd,
                                                         self.config.task_url, self.config.excluded_paths,
                                                         project_root=self.config.workspace)
-            prior = self.journal.get('thread:' + self.session_key)
-            if isinstance(self.transport, OpenCode):
-                return await self.transport.run(self.cwd, prior, prompt, instructions, self.tools,
-                    self.callback, self.policy.model, self.policy.effort,
-                    self.save_thread)
-            self.done = asyncio.get_running_loop().create_future()
-            params = {'cwd': str(self.cwd), 'approvalPolicy': 'never', 'sandbox': 'danger-full-access',
-                      'developerInstructions': instructions, 'model': self.policy.model}
-            if prior:
-                response = await self.transport.rpc('thread/resume', {**params, 'threadId': prior, 'excludeTurns': True})
-            else:
-                response = await self.transport.rpc('thread/start', {**params, 'dynamicTools': self.tools})
-            thread_id = response['thread']['id']
-            self.save_thread(thread_id)
-            response = await self.transport.rpc('turn/start', {'threadId': thread_id,
-                'effort': self.policy.effort, 'input': [{'type': 'text', 'text': prompt}]})
-            self.turn_id = response['turn']['id']
-            turn = await asyncio.wait_for(self.done, timeout=3600)
-            if turn['status'] != 'completed':
-                raise RuntimeError('Agent turn did not complete: ' + str(turn.get('error') or turn['status']))
-            finals = [message['text'] for message in self.messages if message.get('phase') == 'final_answer']
-            texts = finals or [message['text'] for message in self.messages]
-            return '\n\n'.join(texts).strip() or 'The agent completed its turn without a text response.'
+            return await self.transport.run(self.cwd, self.journal.get('thread:' + self.session_key),
+                prompt, instructions, self.tools, self.callback, self.policy.model, self.policy.effort,
+                self.save_thread)
         finally:
             await self.transport.close()

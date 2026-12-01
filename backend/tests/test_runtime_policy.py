@@ -2,7 +2,7 @@ import pytest
 import httpx
 from support import config_for
 from wingman.agents.policy import policy, bind_policy
-from wingman.agents.mcp import ToolBridge
+from wingman.capabilities.mcp import ToolBridge
 from wingman.persistence.journal import Journal
 
 
