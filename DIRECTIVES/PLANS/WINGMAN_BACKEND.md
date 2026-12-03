@@ -7,10 +7,6 @@ cover the node-local agent runtime, shared knowledge, project coordination
 through Tasks (Formation), and durable file storage and retrieval. The
 [module boundaries](../SPECS/WINGMAN.md#module-boundaries) define ownership.
 
-The [cluster architecture review](CLUSTER_ARCHITECTURE_REVIEW.md) proposes
-a finer split of Formation and four shared factory capabilities. It records
-the research evidence, failure cases and scale assumptions for discussion.
-
 An invocation carries a prompt, context, and attachment references. Wingman
 executes the invocation and exposes provider turn events.
 

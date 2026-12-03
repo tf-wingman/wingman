@@ -6,6 +6,7 @@ directives.
 
 - [Backend plan](DIRECTIVES/PLANS/WINGMAN_BACKEND.md)
 - [Wingman specification](DIRECTIVES/SPECS/WINGMAN.md)
+- [Open design drafts](DIRECTIVES/DRAFTS/README.md)
 
 ## Run the backend locally
 
