@@ -15,7 +15,7 @@ outcome. Task acceptance belongs to that separate product.
 
 ## First cut
 
-1. Establish `DIRECTIVES/PLANS/`, `DIRECTIVES/SPECS/`, and one installable
+1. **Foundation.** Establish `DIRECTIVES/PLANS/`, `DIRECTIVES/SPECS/`, and one installable
    Python component under `backend/`. Add a FastAPI entry point, explicit
    local configuration, and SQLite startup verification.
 2. Define the provider-neutral turn and attachment boundaries. Implement
@@ -24,35 +24,39 @@ outcome. Task acceptance belongs to that separate product.
 3. Define agent identity and instructions. Bind each conversation to its
    agent, provider session, and working directory. Add memory persistence and
    retrieval once the scope and extraction policy are agreed.
-4. Implement Telegram and Discord text and attachment adapters. Bind
-   bot and conversation routes to agent IDs in configuration. Verify that a
-   reply leaves through the original route and an attachment cannot escape
-   its allocated workspace.
-5. Prove Discord voice separately. Confirm join, receive, send, and disconnect
-   against a test room before choosing how audio becomes an agent turn.
-6. Reserve the tool and MCP module for a later increment.
+4. Reserve the tool and MCP module for a later increment.
+5. Return to Telegram and Discord after the communication design discussion.
+   Keep each platform in its own subpackage and settle what belongs in a
+   shared input and output contract before implementing either adapter.
 
 ## Decisions to discuss
 
-- **Conversation ownership.** Start with one session per agent and platform
-  conversation. A Discord thread would have independent context. Decide whether
-  a named agent should intentionally share context across Telegram and Discord.
 - **Learning.** Decide whether agents save durable memories on explicit request
   first or whether every completed turn can propose a memory for approval.
-- **Voice interaction.** Decide between push-to-talk or explicit activation
-  and a continuous two-way call. The choice affects interruption, latency, and
-  what audio Wingman handles.
 - **Provider control.** Use the documented Codex app-server and OpenCode ACP
   stdio interfaces. Claude Code's documented bidirectional CLI interface is
   print mode with streaming JSON. Confirm its session and interrupt behavior
   on an installed version before implementing support. Keep protocol details
   at the connector boundary.
 
+## Communication discussion
+
+Telegram and Discord are planned. Leave the bot and channel configuration,
+message and attachment behavior, conversation sharing, and Discord voice
+interaction open. Possible questions include whether a route gets its own
+history, how people activate an agent in a group, and whether voice runs in
+discrete turns or as a conversation. Record decisions here before implementing
+the adapters.
+
+Discord documents a DAVE requirement for live voice. Verify two-way audio
+with the selected library when the design reaches that point.
+https://docs.discord.com/developers/topics/voice-connections
+
 ## Verification
 
-Run backend tests with temporary SQLite files and simulated provider and chat
-events. Test credentials and a dedicated room are required for the live chat
-and voice checks. Exercise each installed CLI with a disposable working
-directory before recording live provider support. Start with one process
-and SQLite. Reconsider Redis when a measured workflow needs cross-process
-event delivery.
+Run the foundation tests with temporary SQLite files. Exercise each installed
+CLI with a disposable working directory before recording live provider
+support. Use simulated protocol frames for connector regression tests. Add
+live chat and voice checks after the adapter scope is agreed. Start with one
+process and SQLite. Reconsider Redis when a measured workflow needs
+cross-process event delivery.

@@ -34,19 +34,10 @@ objects and CLI protocol messages stay in their respective adapters.
 
 ## Communication
 
-Configuration binds a Telegram bot or a Discord bot and guild to a named
-Wingman agent. Stable platform IDs identify bots and routes. Display names
-make the config readable. Bot credentials are referenced by name and supplied
-from the execution environment. A reply uses the route that received the
-message, including its topic or thread when present.
-
-Both adapters handle text and attachments. The common message contract carries
-the sender, conversation, prompt text, and file references. Each adapter owns
-its platform limits and delivery behavior. Discord voice adds a separate
-transport for receiving and sending audio in an authorized voice channel.
-Discord requires DAVE encryption for voice calls. The implementation must
-prove two-way audio and disconnection with the selected library.
-https://docs.discord.com/developers/topics/voice-connections
+Telegram and Discord are planned as independently configurable adapters for
+connecting Wingman agents to those platforms. The design discussion will
+settle their routing and conversation model, attachment behavior, and Discord
+voice interaction. See the [communication discussion](../PLANS/WINGMAN_BACKEND.md#communication-discussion).
 
 ## Coding agent control
 
@@ -75,10 +66,10 @@ credentials live outside the repository. The first backend verifies its
 configured SQLite database at startup and exposes `GET /health`. Add schema
 when the harness introduces its first durable record.
 
-Conversation history and learned memories are distinct records. Conversation
-history belongs to its authorized route or an explicitly shared conversation.
-Learned memory belongs to an agent under its configured policy and carries a
-source reference. The plan tracks the initial memory and voice policies.
+Conversation history and learned memories are distinct concepts. Learned
+memory belongs to an agent under its configured policy and carries a source
+reference. The plan tracks the initial memory policy and the scope of
+conversation history.
 
 The first backend foundation provides service configuration and health.
 Agent turns, chat adapters, memory extraction, and voice remain planned.
