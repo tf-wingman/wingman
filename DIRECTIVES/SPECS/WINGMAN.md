@@ -22,7 +22,7 @@ and acceptance. Wingman turn outcomes describe the CLI execution only.
 
 | Module | Owns |
 | --- | --- |
-| `communication/` | Platform connections, inbound and outbound messages and files, agent routing, and Discord voice transport. Telegram and Discord live in separate subpackages. |
+| `communication/` | Platform accounts, direct message I/O, attachments, and routing to the addressed agent. Each chat platform has its own adapter. |
 | `coding_agents/` | CLI sessions and turns, provider event translation, and process lifecycle. Codex, OpenCode, and Claude Code live in separate subpackages. |
 | `tools/` | Reserved for the tool and MCP registry and its policies. |
 | `harness/` | Agent identity and instructions, conversation ownership, and memory storage, retrieval, and extraction. |
@@ -34,10 +34,32 @@ objects and CLI protocol messages stay in their respective adapters.
 
 ## Communication
 
-Telegram and Discord are planned as independently configurable adapters for
-connecting Wingman agents to those platforms. The design discussion will
-settle their routing and conversation model, attachment behavior, and Discord
-voice interaction. See the [communication discussion](../PLANS/WINGMAN_BACKEND.md#communication-discussion).
+These rules apply to Telegram, Discord, and every future chat platform.
+
+- **Who users can reach.** Only agents whose role includes talking to users
+  and coordinating other agents can receive direct messages (DMs) from users.
+  The coordinator engages other agents on the user's behalf.
+- **Whom the user is addressing.** Each exposed agent has its own account on
+  each platform where it is available. Each account represents exactly one
+  agent. The choice of bot or full account is an adapter implementation detail.
+- **Where conversations happen.** The initial scope is one-to-one DMs.
+  Group chats and shared channels are outside that scope.
+- **What carries across platforms.** A user and an agent have one DM
+  conversation across all their platforms. Every turn uses the same ordered
+  history and working context, including prior user messages, agent replies,
+  and references to files they discussed. Switching platforms continues
+  that conversation. Conversations with a different user or a different
+  agent stay separate.
+
+Think of a manager speaking to the same employee through different DM apps.
+If the manager sends a draft on Telegram and the employee identifies two
+issues, the manager can open Discord and ask “How would you fix the second
+one?” The agent can answer from the draft and its earlier reply without
+asking the manager to resend either.
+
+How Wingman recognizes the same user across platforms and which messages
+appear in each app are open design decisions. See the
+[communication discussion](../PLANS/WINGMAN_BACKEND.md#communication-discussion).
 
 ## Coding agent control
 
@@ -68,8 +90,8 @@ when the harness introduces its first durable record.
 
 Conversation history and learned memories are distinct concepts. Learned
 memory belongs to an agent under its configured policy and carries a source
-reference. The plan tracks the initial memory policy and the scope of
-conversation history.
+reference. Cross-platform DM continuity is part of conversation history
+and works independently of any memory extraction policy.
 
 The first backend foundation provides service configuration and health.
 Agent turns, chat adapters, memory extraction, and voice remain planned.

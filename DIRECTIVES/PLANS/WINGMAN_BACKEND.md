@@ -45,16 +45,30 @@ outcome. Task acceptance belongs to that separate product.
 
 ## Communication discussion
 
-Telegram and Discord are planned. Leave the bot and channel configuration,
-message and attachment behavior, conversation sharing, and Discord voice
-interaction open. Possible questions include whether a route gets its own
-history, how people activate an agent in a group, and whether voice runs in
-discrete turns or as a conversation. Record decisions here before implementing
-the adapters.
+The [communication spec](../SPECS/WINGMAN.md#communication) establishes
+DM-only access to user-facing coordinators, dedicated platform accounts, and
+one conversation per user and agent across platforms.
 
-Discord documents a DAVE requirement for live voice. Verify two-way audio
-with the selected library when the design reaches that point.
-https://docs.discord.com/developers/topics/voice-connections
+One option is for the harness to keep a single ordered history for the user
+and agent. The receiving account identifies the agent.
+The adapter supplies the sender's platform ID and the originating DM. Once
+Wingman resolves the sender to a known user, a message from either app
+continues the same conversation. Keep the origin on each message so Wingman
+can deliver a reply to the appropriate DM.
+
+- **Transcript visibility.** Should each app show only the exchange that took
+  place there, mirror the full conversation, or offer a recap on request?
+  Each option gives the agent the same working context.
+- **User identity.** One simple starting point is for the operator to map
+  each user's platform IDs in configuration. A pairing flow is another
+  option. Matching display names alone cannot establish that two accounts
+  belong to the same person.
+- **Overlapping messages.** If a Discord follow-up arrives while the agent is
+  answering on Telegram, one option is to run the follow-up after the current
+  turn so it can use the completed reply.
+
+Account type, attachment handling, and voice interaction remain open. Revisit
+Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 
 ## Verification
 
