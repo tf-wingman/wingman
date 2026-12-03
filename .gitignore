@@ -1,0 +1,15 @@
+__pycache__/
+.pytest_cache/
+.venv/
+.venv-*/
+*.egg-info/
+/backend/dist/
+/backend/storage/
+/backend/config/*.toml
+!/backend/config/example.toml
+.env
+.env.*
+.secret*
+*.db
+*.db-*
+*.sqlite*

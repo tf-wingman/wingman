@@ -15,9 +15,9 @@ outcome. Task acceptance belongs to that separate product.
 
 ## First cut
 
-1. **Foundation.** Establish `DIRECTIVES/PLANS/`, `DIRECTIVES/SPECS/`, and one installable
-   Python component under `backend/`. Add a FastAPI entry point, explicit
-   local configuration, and SQLite startup verification.
+1. **Foundation implemented.** The repo has a single installable Python
+   component under `backend/`, a FastAPI entry point, explicit local TOML
+   configuration, and SQLite startup verification.
 2. Define the provider-neutral turn and attachment boundaries. Implement
    Codex first and validate start, stream, cancel, resume, and process failure.
    Add OpenCode and Claude Code independently against the same contract.
@@ -31,6 +31,10 @@ outcome. Task acceptance belongs to that separate product.
 
 ## Decisions to discuss
 
+- **Agent descriptions.** One option is a stable agent ID and provider
+  settings in TOML, with a path to a Markdown instruction file. Decide
+  whether an instruction edit takes effect on the next turn or only in a new
+  conversation.
 - **Learning.** Decide whether agents save durable memories on explicit request
   first or whether every completed turn can propose a memory for approval.
 - **Provider control.** Use the documented Codex app-server and OpenCode ACP
