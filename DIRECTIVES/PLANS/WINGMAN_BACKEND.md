@@ -50,17 +50,16 @@ DM-only access to user-facing coordinators, dedicated platform accounts, and
 one conversation per user and agent across platforms.
 
 One option is for the harness to keep a single ordered history for the user
-and agent. The receiving account identifies the agent.
-The adapter supplies the sender's platform ID and the originating DM. Once
-Wingman resolves the sender to a known user, a message from either app
+and agent. The receiving account identifies the agent. Each node uses the
+same user-configured mapping of Discord and Telegram usernames. The adapter
+supplies the sender's platform, username, and originating DM. Once Wingman
+resolves the sender to the configured user, a message from either app
 continues the same conversation. Keep the originating DM with each user
 message for direct replies. Track the user's most recent inbound DM within
 that conversation to route agent-initiated messages.
 
-- **User identity.** One simple starting point is for the operator to map
-  each user's platform IDs in configuration. A pairing flow is another
-  option. Decide what an unlinked sender can access. A matching display
-  name alone cannot establish ownership of an existing conversation.
+- **Username changes.** Decide how to handle a renamed or reassigned
+  username so that private history stays with its original user.
 - **When a direct reply ends.** A user asks for a review on Telegram, gets
   “I’m working on it,” then messages the coordinator on Discord. Is the
   finished review the answer to the Telegram request or a new follow-up?
@@ -83,6 +82,11 @@ Account type, attachment handling, and voice interaction remain open. Revisit
 Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 
 ## Verification
+
+Test two disconnected nodes with distinct agent chat accounts and the same
+user entry. Give the user different Discord and Telegram usernames. Each
+node should resolve both usernames to the same Wingman user using its local
+configuration.
 
 For chat routing, simulate a user sending a file on Telegram and then asking
 about it on Discord before the Telegram reply is ready. Deliver the pending

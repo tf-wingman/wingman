@@ -39,6 +39,13 @@ These rules apply to Telegram, Discord, and every future chat platform.
 - **Who users can reach.** Only agents whose role includes talking to users
   and coordinating other agents can receive direct messages (DMs) from users.
   The coordinator engages other agents on the user's behalf.
+- **How Wingman recognizes the user.** Each user must configure their own
+  Discord username and Telegram username together under their Wingman user
+  entry in the backend TOML file on every node in the cluster. Every node
+  must have the same mapping. The two usernames can differ. During a
+  network partition or a cluster split, a node may run its own Discord,
+  Telegram, or other chat accounts. Its local configuration lets it
+  recognize the user without contacting another node.
 - **Whom the user is addressing.** Each exposed agent has its own account on
   each platform where it is available. Each account represents exactly one
   agent. The choice of bot or full account is an adapter implementation detail.
@@ -65,9 +72,8 @@ The Telegram exchange stays visible in Telegram. Switching apps does not
 repost earlier messages or files. A later reminder also goes to Discord
 if that is still where the manager last messaged the agent.
 
-How Wingman recognizes the same user across platforms is an open design
-decision. See the
-[communication discussion](../PLANS/WINGMAN_BACKEND.md#communication-discussion).
+The [communication discussion](../PLANS/WINGMAN_BACKEND.md#communication-discussion)
+tracks the remaining decisions about DM handling.
 
 ## Coding agent control
 
