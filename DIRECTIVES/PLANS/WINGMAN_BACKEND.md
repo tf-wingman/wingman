@@ -42,9 +42,11 @@ outcome. Task acceptance belongs to that separate product.
 - **Voice interaction.** Decide between push-to-talk or explicit activation
   and a continuous two-way call. The choice affects interruption, latency, and
   what audio Wingman handles.
-- **Provider control.** Verify each CLI's programmatic interface and version
-  before implementing its connector. Keep provider session IDs and protocol
-  details at the connector boundary.
+- **Provider control.** Use the documented Codex app-server and OpenCode ACP
+  stdio interfaces. Claude Code's documented bidirectional CLI interface is
+  print mode with streaming JSON. Confirm its session and interrupt behavior
+  on an installed version before implementing support. Keep protocol details
+  at the connector boundary.
 
 ## Verification
 
