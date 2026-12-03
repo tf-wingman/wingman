@@ -57,6 +57,9 @@ These rules apply to Telegram, Discord, and every future chat platform.
   and references to files they discussed. Switching platforms continues
   that conversation. Conversations with a different user or a different
   agent stay separate.
+- **Message order.** The node handling a conversation processes incoming
+  messages in the order it receives them across platforms. If the user sends
+  the same text twice, both messages are processed in their arrival order.
 - **Direct replies.** The agent replies in the DM where the user sent the
   message, even if the user switches platforms before the reply is ready.
 - **Agent-initiated messages.** For a follow-up, a scheduled reminder, or

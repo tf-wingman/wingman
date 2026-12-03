@@ -66,10 +66,6 @@ that conversation to route agent-initiated messages.
   One option is to keep the requested answer on Telegram even after an
   acknowledgment, and route later reminders and additional feedback to the
   most recently used DM.
-- **Overlapping messages.** If a Discord follow-up arrives while the agent is
-  answering on Telegram, one option is to process user messages in the order
-  Wingman accepts them. A second delivery of the same incoming message would
-  neither start a new turn nor change the user's most recent DM.
 - **Unavailable destination.** What happens to a reminder before the first
   DM, or to a reply when the chosen DM is unreachable? One option is to keep
   it pending. Decide when to retry and whether the destination can change.
@@ -87,6 +83,10 @@ Test two disconnected nodes with distinct agent chat accounts and the same
 user entry. Give the user different Discord and Telegram usernames. Each
 node should resolve both usernames to the same Wingman user using its local
 configuration.
+
+Send identical text from the same user on Telegram and then Discord. Verify
+that the node processes both messages in arrival order and records Discord
+as the most recently used DM for that conversation.
 
 For chat routing, simulate a user sending a file on Telegram and then asking
 about it on Discord before the Telegram reply is ready. Deliver the pending
