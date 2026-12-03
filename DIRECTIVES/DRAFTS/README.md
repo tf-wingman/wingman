@@ -15,3 +15,5 @@ last idea is resolved, delete the draft and remove links to it.
 
 - [Cluster architecture review](CLUSTER_ARCHITECTURE_REVIEW.md) explores
   how to split Formation and which capabilities a large Wingman cluster needs.
+- [Coordinators and project managers](COORDINATORS_AND_PROJECT_MANAGERS.md)
+  explores how user requests become project work and who owns each handoff.
