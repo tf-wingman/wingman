@@ -58,6 +58,12 @@ continues the same conversation. Keep the originating DM with each user
 message for direct replies. Track the user's most recent inbound DM within
 that conversation to route agent-initiated messages.
 
+- **Coordinator ownership during a split.** Does each coordinator receive
+  all its DMs on one node, or can two disconnected nodes answer as the same
+  agent? With one owner, Telegram and Discord feed the same local history
+  and last-used DM. If both nodes answer as that agent during a partition,
+  each sees only its own arrivals until they reconnect. Decide which model
+  applies before designing cross-node conversation storage.
 - **Username changes.** Decide how to handle a renamed or reassigned
   username so that private history stays with its original user.
 - **When a direct reply ends.** A user asks for a review on Telegram, gets
