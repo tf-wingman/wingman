@@ -5,11 +5,10 @@
 Build Wingman as a backend-only monorepo in `main/`. Wingman makes configured
 agents available for work such as software development, contract review, and
 financial review. Each agent combines a coding CLI with its own instructions,
-working context, memory policy, and future tool and MCP configuration.
+working context, and memory policy.
 
-An invocation carries a prompt, attachment references, context, and tool-use
-instructions. Wingman executes the invocation and exposes provider turn
-events.
+An invocation carries a prompt, context, and attachment references. Wingman
+executes the invocation and exposes provider turn events.
 
 ## First cut
 
@@ -22,8 +21,7 @@ events.
 3. Define agent identity and instructions. Bind each conversation to its
    agent, provider session, and working directory. Add memory persistence and
    retrieval once the scope and extraction policy are agreed.
-4. Reserve the tool and MCP module for a later increment.
-5. Use the agreed Telegram and Discord DM rules to build the text and file
+4. Use the agreed Telegram and Discord DM rules to build the text and file
    adapters. Keep each platform in its own subpackage and share the interface
    that passes messages and attachment references to the harness.
 

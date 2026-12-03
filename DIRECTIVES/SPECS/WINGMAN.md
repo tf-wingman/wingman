@@ -9,10 +9,9 @@ use case.
 ## Agent invocation
 
 A Wingman agent has a stable ID, a display name, a coding-agent connector,
-instructions, a memory policy, and references to its tool and MCP choices. A
-work request provides a prompt, context, attachment references, and tool-use
-instructions. The harness resolves the agent's configuration and invokes a
-coding CLI through its connector.
+instructions, and a memory policy. A work request provides a prompt,
+context, and attachment references. The harness resolves the agent's
+configuration and invokes a coding CLI through its connector.
 
 Wingman owns conversation routing and CLI turn execution. Formation is a
 separate planned product for managing project data and tickets.
@@ -35,7 +34,6 @@ conversation regardless of where an agent carries out the requested work.
 | --- | --- |
 | `communication/` | Platform accounts, direct message I/O, attachments, and routing to the addressed agent. Each chat platform has its own adapter. |
 | `coding_agents/` | CLI sessions and turns, provider event translation, and process lifecycle. Codex, OpenCode, and Claude Code live in separate subpackages. |
-| `tools/` | Reserved for the tool and MCP registry and its policies. |
 | `harness/` | Agent identity and instructions, conversation ownership, and memory storage, retrieval, and extraction. |
 
 The application composes the modules. Communication adapters resolve a route
