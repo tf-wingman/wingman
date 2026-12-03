@@ -20,8 +20,9 @@ is responsible for resolving it.
 | Participant | Proposed responsibility |
 | --- | --- |
 | Coordinator | Understand the user's request, answer an inquiry, or use Formation to create a project, add a ticket, or update an existing ticket. Handle communication with the user for the project. |
-| Project manager | Own delivery of the agreed project outcome. Break it into tickets, set dependencies, request workers or specialists, and resolve exceptions within the project's authority. A named replacement can take over from the project and ticket records. |
-| Specialist or worker | Take a ticket, ask questions on it, and return evidence for its definition of done. A specialist's deliverable may itself be a brief or acceptance criteria for another ticket. |
+| Project manager | Own delivery of the agreed project outcome. The project manager alone recruits every specialist and worker on the project. Break the work into tickets, set dependencies, and resolve exceptions within the project's authority. A named replacement can take over from the project and ticket records. |
+| Specialist (domain expert) | Research questions, answer workers on their tickets, and prepare briefs or acceptance criteria for work that needs domain expertise. |
+| Worker | Take a ticket, ask questions on it, and return evidence for its definition of done. |
 | Reviewer | Decide whether a particular version of a deliverable satisfies the agreed criteria. A worker submitting a result and a reviewer accepting it are separate actions. |
 
 ## Where a real project can get stuck
@@ -30,13 +31,6 @@ is responsible for resolving it.
 the billing rule after Engineering starts, the coordinator records the
 change. The project manager identifies which implementation and review
 tickets need the new rule. Earlier reviews stay tied to the version checked.
-
-**Recruitment needs a limit and an outcome.** A project manager can publish
-a ticket requesting a capability, a deliverable, and an allocation. An
-eligible agent claims it through Formation. If no specialist is available,
-the request stays visible with an owner who can wait, change the plan, or
-escalate. Creating additional agents or letting specialists recruit further
-would require delegated capacity and spending authority.
 
 **A project feed is useful even when the manager is asleep.** Suppose a
 frontend ticket depends on an accepted backend API contract. Record that
