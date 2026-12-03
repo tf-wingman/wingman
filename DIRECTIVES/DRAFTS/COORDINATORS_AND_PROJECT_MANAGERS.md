@@ -1,42 +1,29 @@
 # Coordinators, project managers, and ticket handoffs
 
-The user chooses the roles of their coordinators. Product Development,
-Accounting, and Legal could each have a coordinator the user can reach.
-Several coordinators may contribute to the same project. This draft explores
-who can commit work, who carries it out, and who owes the user an answer.
+A project is a large, self-contained unit of work with an end-to-end outcome.
+The user can configure several coordinators across the cluster. Each project
+has one user-facing coordinator and one project manager responsible for delivery.
+
+For a billing launch, the user works with the project's Product Development
+coordinator. The project manager recruits Legal to review the billing terms
+and Engineering to implement the feature. Both contribute through tickets
+in the same project. The coordinator reports the outcome to the user.
 
 ## Who owns which decision?
 
 | Participant | Proposed responsibility |
 | --- | --- |
-| Coordinator | Understand the request, answer an inquiry, or use Formation to create a project, add a ticket, or propose a change to existing work. Keep track of the answer owed to the user. |
+| Coordinator | Understand the user's request, answer an inquiry, or use Formation to create a project, add a ticket, or update an existing ticket. Handle communication with the user for the project. |
 | Project manager | Own delivery of the agreed project outcome. Break it into tickets, set dependencies, request workers or specialists, and resolve exceptions within the project's authority. A named replacement can take over from the project and ticket records. |
 | Specialist or worker | Take a ticket, ask questions on it, and return evidence for its definition of done. A specialist's deliverable may itself be a brief or acceptance criteria for another ticket. |
 | Reviewer | Decide whether a particular version of a deliverable satisfies the agreed criteria. A worker submitting a result and a reviewer accepting it are separate actions. |
 
-These roles fit the existing agent harness and Formation. A small project
-might let its coordinator also act as project manager. Start with one
-accountable manager per project. On handover, record the new owner so a
-returning former manager cannot issue conflicting staffing decisions.
-
 ## Where a real project can get stuck
 
-**Several coordinators can hear different parts of one request.** Product
-asks for a billing launch while Accounting is already working on it. Both
-can find the same project if authorized. A common project ID and an explicit
-link from each request to its ticket let both coordinators follow it. If
-two projects plausibly fit, ask the user which one they mean. If two
-projects were already opened for the same outcome, let their owners link
-the duplicate to the continuing project and preserve both requests. A
-status inquiry can be answered from the records without creating work.
-
-**An edit can change a promise already being delivered.** Suppose Accounting
-asks to change the rounding rule after Engineering starts. Record who
-requested the change and which ticket revision it affects. Within delegated
-authority the project manager can revise the brief and identify affected
-work. A conflict between user instructions or a change outside the mandate
-goes back to the user. Keep the earlier submission and its review tied to
-the version they covered.
+**A user can change a ticket while work is underway.** If the user changes
+the billing rule after Engineering starts, the coordinator records the
+change. The project manager identifies which implementation and review
+tickets need the new rule. Earlier reviews stay tied to the version checked.
 
 **Recruitment needs a limit and an outcome.** A project manager can publish
 a ticket requesting a capability, a deliverable, and an allocation. An
@@ -59,14 +46,12 @@ an escalation destination if it goes unanswered. Other listeners can
 contribute evidence. The project manager can find outstanding questions
 after a restart even if nobody received the original notification.
 
-**Someone must also own the human reply.** The coordinator that received a
-request would own its answer unless responsibility is handed over explicitly.
-Two coordinators can owe answers to two distinct requests about one ticket.
-For unsolicited project updates, designate one coordinator per user and
-project to avoid duplicate DMs. Keep direct replies and later follow-ups
-on their respective routes under the [communication spec](../SPECS/WINGMAN.md#communication).
-Share the authorized ticket context and file versions with the team. The
-user's private DM history stays scoped to that user and coordinator.
+**A specialist may need an answer from the user.** The specialist records
+the question on its ticket. The project's coordinator asks the user and
+records the answer on that ticket so work can resume. The team's shared
+context includes the relevant answer and file versions. The private DM
+history stays with the user and coordinator. Direct replies and follow-ups
+use the routes in the [communication spec](../SPECS/WINGMAN.md#communication).
 
 ## Shared records when a node disconnects
 
@@ -82,11 +67,3 @@ reconnect, submit each pending operation with its original identity and
 expected revision. A transport retry can then recover the original result.
 Two separately sent user messages still count as two messages. Conflicting
 edits return to the responsible agent for a decision.
-
-## First decision to settle
-
-When a coordinator receives a clear instruction that changes a project
-already underway, which changes can it commit immediately? A starting
-point is to allow routine additions within the project's mandate, give the
-project manager authority over sequencing and staffing, and ask the user
-to resolve incompatible outcomes or approve an expanded mandate.
