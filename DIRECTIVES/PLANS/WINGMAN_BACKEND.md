@@ -2,10 +2,10 @@
 
 ## Goal
 
-Build Wingman as a backend-only monorepo in `main/`. Wingman makes configured
-agents available for work such as software development, contract review, and
-financial review. Each agent combines a coding CLI with its own instructions,
-working context, and memory policy.
+Plan the Wingman backend in one monorepo under `main/`. Its seven pillars
+cover the node-local agent runtime, shared knowledge, project coordination
+through Tasks (Formation), and durable file storage and retrieval. The
+[module boundaries](../SPECS/WINGMAN.md#module-boundaries) define ownership.
 
 An invocation carries a prompt, context, and attachment references. Wingman
 executes the invocation and exposes provider turn events.
@@ -18,43 +18,35 @@ executes the invocation and exposes provider turn events.
 2. Define the provider-neutral turn and attachment boundaries. Implement
    Codex first and validate start, stream, cancel, resume, and process failure.
    Add OpenCode and Claude Code independently against the same contract.
-3. Define agent identity and instructions. Bind each conversation to its
-   agent, provider session, and working directory. Add memory persistence and
-   retrieval once the scope and extraction policy are agreed.
+3. Define agent identity and instructions. Specify how Conversations supplies
+   context to the harness and how the harness binds a turn to a provider
+   session and workspace. Define contribution and recall against Hive Memory.
 4. Use the agreed Telegram and Discord DM rules to build the text and file
    adapters. Keep each platform in its own subpackage and share the interface
    that passes messages and attachment references to the harness.
+5. Define how Files accepts uploads, issues stable references, and indexes
+   documents for future searches. Specify how a chat and a Formation ticket
+   refer to the same stored file.
+6. Define the Formation ticket lifecycle and how coordinators and workers
+   submit, take, and update work. Leave the queue or publish/subscribe
+   implementation open.
+
+## Deployment
+
+On one PC, the runtime, Formation, and Files can run together. In a cluster,
+each agent node runs its own runtime. Deployment can place Formation on a
+primary and standby, and point nodes to the same Files catalog and storage.
+The promotion policy and file availability during a split remain design
+questions. These deployment roles use the same Wingman monorepo.
 
 ## Decisions to discuss
-
-### Proposed module boundaries
-
-The [current spec](../SPECS/WINGMAN.md#module-boundaries) groups conversation
-history and learned memory under the harness. An alternative is six Python
-modules in the same backend process on each node.
-
-| Module | Responsibility |
-| --- | --- |
-| Communication adapters | Receive DMs and files, identify the platform account and sender, send replies to the selected DM, and report the delivery outcome. |
-| Conversations | Own the ordered history for a user and agent, the originating DM for each message, the last-used DM, and the record of which replies were delivered. |
-| Agent harness | Resolve the agent definition and instructions, assemble context for a turn, and invoke the configured connector in the chosen workspace. |
-| Coding-agent connectors | Control CLI processes and provider sessions, translate protocol events, and report the outcome of each turn. |
-| Memory | Store and retrieve learned information, record its source, and enforce who can recall it. |
-| Files | Store received and generated files, issue stable references, and resolve those references for an authorized conversation or turn. |
-
-For example, if a CLI finishes a review before Discord disconnects, the
-conversation can retain the answer and its file reference. The adapter can
-retry delivery without asking the harness to repeat the review. Memory
-extraction can be disabled and the conversation will still have the answer.
-
-### Agent and provider decisions
 
 - **Agent descriptions.** One option is a stable agent ID and provider
   settings in TOML, with a path to a Markdown instruction file. Decide
   whether an instruction edit takes effect on the next turn or only in a new
   conversation.
-- **Learning.** Decide whether agents save durable memories on explicit request
-  first or whether every completed turn can propose a memory for approval.
+- **Learning.** Decide how observations enter Hive Memory and how tentative
+  dictionary entries become confirmed or are corrected.
 - **Provider control.** Use the documented Codex app-server and OpenCode ACP
   stdio interfaces. Claude Code's documented bidirectional CLI interface is
   print mode with streaming JSON. Confirm its session and interrupt behavior
@@ -102,6 +94,11 @@ Account type, attachment handling, and voice interaction remain open. Revisit
 Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 
 ## Verification
+
+Trace a document through the planned single-node and two-node deployments.
+A user uploads it, a coordinator references it on a Formation ticket, and
+a worker retrieves the same document. Verify that an authorized user can
+later find the indexed file without knowing the original DM or ticket.
 
 Test two disconnected nodes with distinct agent chat accounts and the same
 user entry. Give the user different Discord and Telegram usernames. Each

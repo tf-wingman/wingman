@@ -1,20 +1,16 @@
 # Wingman
 
-Wingman runs a collection of named agents for work such as software
-development, contract review, and financial review. The first monorepo
-component is the Python backend. FastAPI serves the local service. SQLite
-stores Wingman-owned state. Add Redis only for a demonstrated cross-process
-use case.
+Wingman is a self-hosted agent factory that can run on one PC or pool
+several nodes. The Wingman monorepo in `main/` owns the agent runtime,
+Tasks (Formation), and Files. The backend uses Python, FastAPI, and SQLite.
+Deployment determines which components run on each node.
 
 ## Agent invocation
 
-A Wingman agent has a stable ID, a display name, a coding-agent connector,
-instructions, and a memory policy. A work request provides a prompt,
-context, and attachment references. The harness resolves the agent's
-configuration and invokes a coding CLI through its connector.
-
-Wingman owns conversation routing and CLI turn execution. Formation is a
-separate planned product for managing project data and tickets.
+A Wingman agent has a stable ID, a display name, instructions, and a
+coding-agent connector. The harness assembles a turn from the request,
+conversation context, relevant hive knowledge, and file references. It
+invokes the configured coding CLI through its connector.
 
 ## Node coordinators
 
@@ -32,14 +28,18 @@ conversation regardless of where an agent carries out the requested work.
 
 | Module | Owns |
 | --- | --- |
-| `communication/` | Platform accounts, direct message I/O, attachments, and routing to the addressed agent. Each chat platform has its own adapter. |
-| `coding_agents/` | CLI sessions and turns, provider event translation, and process lifecycle. Codex, OpenCode, and Claude Code live in separate subpackages. |
-| `harness/` | Agent identity and instructions, conversation ownership, and memory storage, retrieval, and extraction. |
+| Communication adapters | Platform accounts and DM transport. Each adapter receives messages and uploads, delivers replies and files to the selected DM, and reports delivery outcomes. |
+| Conversations | The authoritative exchange for each user–agent pair, including ordered messages, file references, reply destinations, and delivery status. Supplies conversation context to authorized callers. |
+| Agent harness | Agent identity, instructions, workspace, and context assembly for each turn. Invokes the configured coding-agent connector. |
+| Coding-agent connectors | CLI sessions, turns, streaming, interruptions, and process outcomes. Each provider has its own adapter behind a common interface. |
+| Hive Memory | Shared knowledge that agents contribute and recall across the cluster, with evidence and context for each learning. Includes a user dictionary for vocabulary, expressions, and tentative interpretations. |
+| Tasks (Formation) | Project data, tickets, scheduling, and coordination across agents. Coordinators create tickets with context, file references, and a definition of done. Agents take tickets and record questions, milestones, and results on them. |
+| Files | Durable storage and retrieval of every user upload and of agent outputs saved for future work. Stores file contents on disk or in S3, maintains stable references, and indexes stored files for discovery independently of the original chat or ticket. |
 
-The application composes the modules. Communication adapters resolve a route
-and hand the message to the harness. The harness calls a connector using
-provider-neutral input. The connector returns typed turn events. Platform API
-objects and CLI protocol messages stay in their respective adapters.
+For example, a coordinator can attach a file received on Telegram to a
+Formation ticket. A worker on another node can retrieve that file by its
+reference. Conversations retains the DM exchange, Formation records progress
+on the ticket, and Files keeps the document available for future work.
 
 ## Communication
 
@@ -110,13 +110,14 @@ https://code.claude.com/docs/en/cli-reference
 
 The service takes an explicit TOML file. Deployment configuration and raw
 credentials live outside the repository. The first backend verifies its
-configured SQLite database at startup and exposes `GET /health`. Add schema
-when the harness introduces its first durable record.
+configured SQLite database at startup and exposes `GET /health`.
 
-Conversation history and learned memories are distinct concepts. Learned
-memory belongs to an agent under its configured policy and carries a source
-reference. Cross-platform DM continuity is part of conversation history
-and works independently of any memory extraction policy.
+Knowledge belongs to the hive. An agent can recall what another agent
+learned, along with the source and context needed to judge where it applies.
+A dictionary entry can distinguish the user's stated meaning from an agent's
+tentative interpretation. The originating DM history stays scoped to the
+user and coordinator. Cross-platform DM continuity works independently of
+memory extraction.
 
 The first backend foundation provides service configuration and health.
 Agent turns, chat adapters, memory extraction, and voice remain planned.
