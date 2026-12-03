@@ -46,11 +46,10 @@ can follow the change in a summary. An incompatible contract revision or
 a dependency that will miss the release date warrants a decision from the
 manager. Replaying a notification must not create a second assignment.
 
-**Someone must owe the next answer.** A milestone can be informational.
-A blocking question needs an addressee, an open or answered state, and
-an escalation destination if it goes unanswered. Other listeners can
-contribute evidence. The project manager can find outstanding questions
-after a restart even if nobody received the original notification.
+**Specialists answer workers' questions on the ticket.** For example, an
+engineer implementing billing asks which rounding rule applies. The project's
+accounting specialist picks up the question, checks the billing policy, and
+posts the rule and its source on the same ticket so the engineer can proceed.
 
 **A specialist may need an answer from the user.** The specialist records
 the question on its ticket. The project's coordinator asks the user and
