@@ -9,6 +9,12 @@ coordinator. The project manager recruits Legal to review the billing terms
 and Engineering to implement the feature. Both contribute through tickets
 in the same project. The coordinator reports the outcome to the user.
 
+The user decides how to divide work across their factory. They can give two
+teams separate projects with the same goal, for example to try two approaches
+to billing. Each team works through its own project's coordinator, manager,
+and tickets. If the teams duplicate effort or their changes clash, the user
+is responsible for resolving it.
+
 ## Who owns which decision?
 
 | Participant | Proposed responsibility |
