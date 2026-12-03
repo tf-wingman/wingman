@@ -58,12 +58,14 @@ continues the same conversation. Keep the originating DM with each user
 message for direct replies. Track the user's most recent inbound DM within
 that conversation to route agent-initiated messages.
 
-- **Coordinator ownership during a split.** Does each coordinator receive
-  all its DMs on one node, or can two disconnected nodes answer as the same
-  agent? With one owner, Telegram and Discord feed the same local history
-  and last-used DM. If both nodes answer as that agent during a partition,
-  each sees only its own arrivals until they reconnect. Decide which model
-  applies before designing cross-node conversation storage.
+- **Remote coordination authority.** If the master coordinator is granted
+  access to a worker on another node, can it interrupt a turn the local
+  coordinator started? One option is for the master to request work and
+  receive feedback while the local node arbitrates conflicting requests.
+- **Returning remote feedback.** If a worker finishes while its node is
+  disconnected from the requesting coordinator, one option is to retain
+  the feedback for that coordinator to relay after reconnection. This
+  preserves the user's conversation and its delivery rules.
 - **Username changes.** Decide how to handle a renamed or reassigned
   username so that private history stays with its original user.
 - **When a direct reply ends.** A user asks for a review on Telegram, gets
@@ -88,7 +90,8 @@ Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 Test two disconnected nodes with distinct agent chat accounts and the same
 user entry. Give the user different Discord and Telegram usernames. Each
 node should resolve both usernames to the same Wingman user using its local
-configuration.
+configuration. Message one coordinator on Telegram and the other on Discord.
+Verify each keeps its own history and last-used DM through reconnection.
 
 Send identical text from the same user on Telegram and then Discord. Verify
 that the node processes both messages in arrival order and records Discord

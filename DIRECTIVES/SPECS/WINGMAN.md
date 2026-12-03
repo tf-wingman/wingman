@@ -18,6 +18,18 @@ Wingman owns conversation routing and CLI turn execution. A separate task
 product owns task intake, assignment, scheduling, status, completion reporting,
 and acceptance. Wingman turn outcomes describe the CLI execution only.
 
+## Node coordinators
+
+Each node runs its own coordinators. Each coordinator is a distinct agent
+with its own chat accounts. Its conversation history and last-used DM are
+specific to each user who talks to it. Local conversations can continue
+when the node loses contact with the rest of the cluster.
+
+A coordinator on the master node may also be granted permission to manage
+and coordinate agents on other nodes. Those nodes keep their own
+coordinators. A user's DM to one coordinator belongs to that conversation
+regardless of where an agent carries out the requested work.
+
 ## Module boundaries
 
 | Module | Owns |
