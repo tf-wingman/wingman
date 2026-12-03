@@ -23,9 +23,9 @@ events.
    agent, provider session, and working directory. Add memory persistence and
    retrieval once the scope and extraction policy are agreed.
 4. Reserve the tool and MCP module for a later increment.
-5. Return to Telegram and Discord after the communication design discussion.
-   Keep each platform in its own subpackage and settle what belongs in a
-   shared input and output contract before implementing either adapter.
+5. Use the agreed Telegram and Discord DM rules to build the text and file
+   adapters. Keep each platform in its own subpackage and share the interface
+   that passes messages and attachment references to the harness.
 
 ## Decisions to discuss
 
@@ -56,8 +56,14 @@ continues the same conversation. Keep the originating DM with each user
 message for direct replies. Track the user's most recent inbound DM within
 that conversation to route agent-initiated messages.
 
-- **Username changes.** Decide how to handle a renamed or reassigned
-  username so that private history stays with its original user.
+### Nonblocking follow-ups
+
+The current DM spec is sufficient to begin adapter work. Revisit these cases
+as the relevant behavior is implemented.
+
+- **Unknown or changed usernames.** Decide how to handle an unrecognized
+  sender or a renamed or reassigned username so that private history stays
+  with its original user.
 - **When a direct reply ends.** A user asks for a review on Telegram, gets
   “I’m working on it,” then messages the coordinator on Discord. Is the
   finished review the answer to the Telegram request or a new follow-up?
@@ -96,6 +102,6 @@ should arrive in Discord and use the file without reposting it.
 Run the foundation tests with temporary SQLite files. Exercise each installed
 CLI with a disposable working directory before recording live provider
 support. Use simulated protocol frames for connector regression tests. Add
-live chat and voice checks after the adapter scope is agreed. Start with one
-process and SQLite. Reconsider Redis when a measured workflow needs
-cross-process event delivery.
+live DM checks as each adapter is implemented. Voice checks can follow if
+voice enters scope. Start with one process and SQLite. Reconsider Redis
+when a measured workflow needs cross-process event delivery.
