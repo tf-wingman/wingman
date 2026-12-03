@@ -27,6 +27,28 @@ executes the invocation and exposes provider turn events.
 
 ## Decisions to discuss
 
+### Proposed module boundaries
+
+The [current spec](../SPECS/WINGMAN.md#module-boundaries) groups conversation
+history and learned memory under the harness. An alternative is six Python
+modules in the same backend process on each node.
+
+| Module | Responsibility |
+| --- | --- |
+| Communication adapters | Receive DMs and files, identify the platform account and sender, send replies to the selected DM, and report the delivery outcome. |
+| Conversations | Own the ordered history for a user and agent, the originating DM for each message, the last-used DM, and the record of which replies were delivered. |
+| Agent harness | Resolve the agent definition and instructions, assemble context for a turn, and invoke the configured connector in the chosen workspace. |
+| Coding-agent connectors | Control CLI processes and provider sessions, translate protocol events, and report the outcome of each turn. |
+| Memory | Store and retrieve learned information, record its source, and enforce who can recall it. |
+| Files | Store received and generated files, issue stable references, and resolve those references for an authorized conversation or turn. |
+
+For example, if a CLI finishes a review before Discord disconnects, the
+conversation can retain the answer and its file reference. The adapter can
+retry delivery without asking the harness to repeat the review. Memory
+extraction can be disabled and the conversation will still have the answer.
+
+### Agent and provider decisions
+
 - **Agent descriptions.** One option is a stable agent ID and provider
   settings in TOML, with a path to a Markdown instruction file. Decide
   whether an instruction edit takes effect on the next turn or only in a new
@@ -45,8 +67,8 @@ The [communication spec](../SPECS/WINGMAN.md#communication) establishes
 DM-only access to user-facing coordinators, dedicated platform accounts, and
 one conversation per user and agent across platforms.
 
-One option is for the harness to keep a single ordered history for the user
-and agent. The receiving account identifies the agent. Each node uses the
+Keep a single ordered history for the user and agent. The receiving account
+identifies the agent. Each node uses the
 same user-configured mapping of Discord and Telegram usernames. The adapter
 supplies the sender's platform, username, and originating DM. Once Wingman
 resolves the sender to the configured user, a message from either app
