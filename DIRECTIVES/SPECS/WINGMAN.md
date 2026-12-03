@@ -50,15 +50,23 @@ These rules apply to Telegram, Discord, and every future chat platform.
   and references to files they discussed. Switching platforms continues
   that conversation. Conversations with a different user or a different
   agent stay separate.
+- **Direct replies.** The agent replies in the DM where the user sent the
+  message, even if the user switches platforms before the reply is ready.
+- **Agent-initiated messages.** For a follow-up, a scheduled reminder, or
+  feedback relayed from another agent, use the DM where the user most
+  recently messaged this agent as of send time. Only an incoming user
+  message changes that destination.
 
 Think of a manager speaking to the same employee through different DM apps.
 If the manager sends a draft on Telegram and the employee identifies two
 issues, the manager can open Discord and ask “How would you fix the second
-one?” The agent can answer from the draft and its earlier reply without
-asking the manager to resend either.
+one?” The agent answers in Discord using the draft and its earlier reply.
+The Telegram exchange stays visible in Telegram. Switching apps does not
+repost earlier messages or files. A later reminder also goes to Discord
+if that is still where the manager last messaged the agent.
 
-How Wingman recognizes the same user across platforms and which messages
-appear in each app are open design decisions. See the
+How Wingman recognizes the same user across platforms is an open design
+decision. See the
 [communication discussion](../PLANS/WINGMAN_BACKEND.md#communication-discussion).
 
 ## Coding agent control

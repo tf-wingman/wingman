@@ -53,12 +53,10 @@ One option is for the harness to keep a single ordered history for the user
 and agent. The receiving account identifies the agent.
 The adapter supplies the sender's platform ID and the originating DM. Once
 Wingman resolves the sender to a known user, a message from either app
-continues the same conversation. Keep the origin on each message so Wingman
-can deliver a reply to the appropriate DM.
+continues the same conversation. Keep the originating DM with each user
+message for direct replies. Track the user's most recent inbound DM within
+that conversation to route agent-initiated messages.
 
-- **Transcript visibility.** Should each app show only the exchange that took
-  place there, mirror the full conversation, or offer a recap on request?
-  Each option gives the agent the same working context.
 - **User identity.** One simple starting point is for the operator to map
   each user's platform IDs in configuration. A pairing flow is another
   option. Matching display names alone cannot establish that two accounts
@@ -71,6 +69,12 @@ Account type, attachment handling, and voice interaction remain open. Revisit
 Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 
 ## Verification
+
+For chat routing, simulate a user sending a file on Telegram and then asking
+about it on Discord before the Telegram reply is ready. Deliver the pending
+reply to Telegram. Immediately trigger a reminder and verify it goes to
+Discord, the user's last inbound DM. The reply to the Discord question
+should arrive in Discord and use the file without reposting it.
 
 Run the foundation tests with temporary SQLite files. Exercise each installed
 CLI with a disposable working directory before recording live provider
