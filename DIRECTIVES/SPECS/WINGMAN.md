@@ -14,9 +14,28 @@ work request provides a prompt, context, attachment references, and tool-use
 instructions. The harness resolves the agent's configuration and invokes a
 coding CLI through its connector.
 
-Wingman owns conversation routing and CLI turn execution. A separate task
-product owns task intake, assignment, scheduling, status, completion reporting,
-and acceptance. Wingman turn outcomes describe the CLI execution only.
+Wingman owns conversation routing and CLI turn execution. A turn outcome
+describes what happened in the CLI. Formation owns project work and its
+acceptance.
+
+## Project coordination through Formation
+
+Formation is a planned, separate product that centrally manages project
+information, data, and tickets for the cluster. A project can be a software
+build, an audit, or any other body of work the cluster undertakes.
+
+A coordinator requests project work by creating a Formation ticket with the
+request, relevant files and context, and a definition of done. A cluster
+agent takes the ticket and works on it. The agent posts questions, feedback,
+milestones, and results on that same ticket. Interested agents and
+coordinators can listen for updates and act on them. All project assignments
+go through this ticket pipeline, including work carried out on another node.
+
+Formation owns the real-time ticket pipeline, including assignment,
+scheduling, and update delivery. Its messaging model remains open. For
+urgent interruptions, a coordinator can request a hard stop of an agent
+through a separate mechanism. Formation defines that mechanism and its
+authority rules.
 
 ## Node coordinators
 
@@ -25,10 +44,10 @@ with its own chat accounts. Its conversation history and last-used DM are
 specific to each user who talks to it. Local conversations can continue
 when the node loses contact with the rest of the cluster.
 
-A coordinator on the master node may also be granted permission to manage
-and coordinate agents on other nodes. Those nodes keep their own
-coordinators. A user's DM to one coordinator belongs to that conversation
-regardless of where an agent carries out the requested work.
+A coordinator on the master node may also be granted permission to
+coordinate project work across nodes through Formation. Those nodes keep
+their own coordinators. A user's DM to one coordinator belongs to that
+conversation regardless of where an agent carries out the requested work.
 
 ## Module boundaries
 
@@ -50,7 +69,7 @@ These rules apply to Telegram, Discord, and every future chat platform.
 
 - **Who users can reach.** Only agents whose role includes talking to users
   and coordinating other agents can receive direct messages (DMs) from users.
-  The coordinator engages other agents on the user's behalf.
+  The coordinator can create Formation tickets on the user's behalf.
 - **How Wingman recognizes the user.** Each user must configure their own
   Discord username and Telegram username together under their Wingman user
   entry in the backend TOML file on every node in the cluster. Every node
