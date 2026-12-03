@@ -59,11 +59,25 @@ that conversation to route agent-initiated messages.
 
 - **User identity.** One simple starting point is for the operator to map
   each user's platform IDs in configuration. A pairing flow is another
-  option. Matching display names alone cannot establish that two accounts
-  belong to the same person.
+  option. Decide what an unlinked sender can access. A matching display
+  name alone cannot establish ownership of an existing conversation.
+- **When a direct reply ends.** A user asks for a review on Telegram, gets
+  “I’m working on it,” then messages the coordinator on Discord. Is the
+  finished review the answer to the Telegram request or a new follow-up?
+  One option is to keep the requested answer on Telegram even after an
+  acknowledgment, and route later reminders and additional feedback to the
+  most recently used DM.
 - **Overlapping messages.** If a Discord follow-up arrives while the agent is
-  answering on Telegram, one option is to run the follow-up after the current
-  turn so it can use the completed reply.
+  answering on Telegram, one option is to process user messages in the order
+  Wingman accepts them. A second delivery of the same incoming message would
+  neither start a new turn nor change the user's most recent DM.
+- **Unavailable destination.** What happens to a reminder before the first
+  DM, or to a reply when the chosen DM is unreachable? One option is to keep
+  it pending. Decide when to retry and whether the destination can change.
+- **History and files over time.** If a CLI session restarts or runs out of
+  context, what must Wingman restore from the shared history? If a user
+  later edits a message, deletes a file, or its platform download link
+  expires, decide what the agent can still quote or reopen.
 
 Account type, attachment handling, and voice interaction remain open. Revisit
 Discord voice rooms separately if the scope expands beyond one-to-one DMs.
