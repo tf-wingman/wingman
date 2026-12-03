@@ -9,9 +9,7 @@ working context, memory policy, and future tool and MCP configuration.
 
 An invocation carries a prompt, attachment references, context, and tool-use
 instructions. Wingman executes the invocation and exposes provider turn
-events. Formation owns project data, ticket intake, assignment, scheduling,
-status updates, completion reporting, and acceptance. Its ticket pipeline
-and separate hard-stop mechanism will be designed in the Formation project.
+events.
 
 ## First cut
 
@@ -58,11 +56,6 @@ continues the same conversation. Keep the originating DM with each user
 message for direct replies. Track the user's most recent inbound DM within
 that conversation to route agent-initiated messages.
 
-- **Ticket updates in DMs.** If several coordinators observe a Formation
-  ticket, which one relays a question to the user? One option is for the
-  coordinator that opened the ticket to handle that exchange. Decide which
-  updates warrant a DM and how to associate the user's answer with the right
-  ticket when several questions are open in the same conversation.
 - **Username changes.** Decide how to handle a renamed or reassigned
   username so that private history stays with its original user.
 - **When a direct reply ends.** A user asks for a review on Telegram, gets
