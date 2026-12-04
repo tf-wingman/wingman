@@ -27,10 +27,23 @@ is responsible for resolving it.
 
 ## Where a real project can get stuck
 
-**A user can change a ticket while work is underway.** If the user changes
-the billing rule after Engineering starts, the coordinator records the
-change. The project manager identifies which implementation and review
-tickets need the new rule. Earlier reviews stay tied to the version checked.
+**Changing the brief during execution.** Suppose the user clarifies invoice
+rounding over three messages. The coordinator records the clarifications in
+the [ticket history](../SPECS/WINGMAN.md#formation-ticket-history). The PM
+could combine them into one amendment that cites those entries, states the
+new rule, and gives a worked example for the worker and reviewer. Routine
+comments and milestones leave the effective brief revision unchanged.
+
+Queue the amendment by ID for the affected worker. Steer its active turn
+when the connector supports it, or supply the amendment on the next turn.
+Keep pending delivery recoverable across a restart and reuse the amendment
+ID on retries. A worker's submission identifies the brief revision it
+actually applied and the output version it produced.
+
+At acceptance, check that the submission and review cover the same brief
+and output and that the brief is still current. If the worker submitted
+just before the rounding amendment arrived, preserve its submission against
+the old brief and request the work or verification needed for the new one.
 
 **A project feed is useful even when the manager is asleep.** Suppose a
 frontend ticket depends on an accepted backend API contract. Record that
