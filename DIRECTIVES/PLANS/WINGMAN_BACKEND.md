@@ -103,6 +103,11 @@ that delivery advances the task for review. Exercise hard-stop signals
 from authorized and unauthorized agents. Verify that only the authorized
 signal stops the work and that a queued retry respects the stop.
 
+Trace an [assignee handoff](../SPECS/WINGMAN.md#replacing-an-assignee)
+with a review underway. Starting the review leaves the assignee running.
+The replacement begins on the linked successor after the prior assignee
+has stopped. The review continues against its submitted version.
+
 Trace a document through the planned single-node and two-node deployments.
 A user uploads it, a coordinator references it on a Formation task, and
 a worker retrieves the same document. Verify that an authorized user can

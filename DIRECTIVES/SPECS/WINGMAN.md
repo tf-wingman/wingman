@@ -91,6 +91,18 @@ made. When work resumes, append a resumption entry and continue the same
 phase with the same agent. Pauses can recur. A retry must respect any
 hard stop still in force. Terminal tasks stay closed.
 
+### Replacing an assignee
+
+To hand unfinished work to a different assignee, create a successor task
+linked to the original. The original task keeps its assignee and history.
+Before the successor starts, an authorized agent must hard-stop any prior
+assignee still executing that work and confirm execution has stopped.
+Earlier assignees cannot resume that work after the handoff.
+
+This rule applies only to agents executing the work as assignees. Assigning
+or starting a tester or reviewer does not trigger a hard stop. An assignee
+handoff leaves any tester or reviewer working on its review.
+
 ## Communication
 
 These rules apply to Telegram, Discord, and every future chat platform.
