@@ -41,6 +41,19 @@ Formation ticket. A worker on another node can retrieve that file by its
 reference. Conversations retains the DM exchange, Formation records progress
 on the ticket, and Files keeps the document available for future work.
 
+## Formation ticket history
+
+Every change to a task (ticket) is append-only. Formation gives the ticket
+a stable ID and records its creation and each subsequent change as an
+immutable entry in that ticket's history. This includes changes to the brief,
+definition of done, assignment, status, comments, file references, and review
+decisions. To correct an earlier entry, append a correction that identifies
+the entry it supersedes. Its original content remains readable.
+
+Formation records the author and order of each entry. The current ticket
+view reflects the accumulated changes. An earlier revision shows what the
+ticket said at that point in its history.
+
 ## Communication
 
 These rules apply to Telegram, Discord, and every future chat platform.
