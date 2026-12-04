@@ -26,10 +26,10 @@ executes the invocation and exposes provider turn events.
    adapters. Keep each platform in its own subpackage and share the interface
    that passes messages and attachment references to the harness.
 5. Define how Files accepts uploads, issues stable references, and indexes
-   documents for future searches. Specify how a chat and a Formation ticket
+   documents for future searches. Specify how a chat and a Formation task
    refer to the same stored file.
-6. Define the Formation ticket lifecycle and how coordinators and workers
-   submit, take, and update work. Leave the queue or publish/subscribe
+6. Define the forward-only Formation task statuses and how the fixed
+   participants receive work and append changes. Leave the queue or publish/subscribe
    implementation open.
 
 ## Deployment
@@ -97,9 +97,9 @@ Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 ## Verification
 
 Trace a document through the planned single-node and two-node deployments.
-A user uploads it, a coordinator references it on a Formation ticket, and
+A user uploads it, a coordinator references it on a Formation task, and
 a worker retrieves the same document. Verify that an authorized user can
-later find the indexed file without knowing the original DM or ticket.
+later find the indexed file without knowing the original DM or task.
 
 Test two disconnected nodes with distinct agent chat accounts and the same
 user entry. Give the user different Discord and Telegram usernames. Each

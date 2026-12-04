@@ -39,26 +39,39 @@ conversation regardless of where an agent carries out the requested work.
 | Agent harness | Agent templates, spawned instance identities, workspaces, and context assembly for each turn. Invokes the configured coding-agent connector. |
 | Coding-agent connectors | CLI sessions, turns, streaming, interruptions, and process outcomes. Each provider has its own adapter behind a common interface. |
 | Hive Memory | Shared knowledge that agents contribute and recall across the cluster, with evidence and context for each learning. Includes a user dictionary for vocabulary, expressions, and tentative interpretations. |
-| Tasks (Formation) | Project data, tickets, scheduling, and coordination across agents. Coordinators create tickets with context, file references, and a definition of done. Agents take tickets and record questions, milestones, and results on them. |
-| Files | Durable storage and retrieval of every user upload and of agent outputs saved for future work. Stores file contents on disk or in S3, maintains stable references, and indexes stored files for discovery independently of the original chat or ticket. |
+| Tasks (Formation) | Project data, tasks, scheduling, and coordination across agents. Coordinators create tasks. Assigned agents append questions, milestones, and results to them. |
+| Files | Durable storage and retrieval of every user upload and of agent outputs saved for future work. Stores file contents on disk or in S3, maintains stable references, and indexes stored files for discovery independently of the original chat or task. |
 
 For example, a coordinator can attach a file received on Telegram to a
-Formation ticket. A worker on another node can retrieve that file by its
+Formation task. A worker on another node can retrieve that file by its
 reference. Conversations retains the DM exchange, Formation records progress
-on the ticket, and Files keeps the document available for future work.
+on the task, and Files keeps the document available for future work.
 
-## Formation ticket history
+## Formation task history
 
-Every change to a task (ticket) is append-only. Formation gives the ticket
-a stable ID and records its creation and each subsequent change as an
-immutable entry in that ticket's history. This includes changes to the brief,
-definition of done, assignment, status, comments, file references, and review
-decisions. To correct an earlier entry, append a correction that identifies
-the entry it supersedes. Its original content remains readable.
+**Task** is the Wingman term for a unit of assigned project work. Its
+initial brief contains a title, a description, and attachments. Send those
+three fields to the assignee. The description gives the relevant context
+and definition of done. Formation uses metadata such as project, participants,
+and creation time for routing, attribution, and tracking.
 
-Formation records the author and order of each entry. The current ticket
+At creation each task has one creator, one assignee, and optionally one
+tester. These roles reference specific agent instances. All three choices
+are fixed for the life of the task, including an omitted tester.
+
+Formation gives the task a stable ID and appends creation and every
+subsequent change to its history. Tasks and history entries cannot be
+deleted or edited in place. Append corrections, amendments, status changes,
+comments, file references, and test results. A correction identifies the
+entry it supersedes and preserves the original.
+
+Formation records the author and order of each entry. The current task
 view reflects the accumulated changes. An earlier revision shows what the
-ticket said at that point in its history.
+task said at that point in its history.
+
+The lifecycle moves forward only. A terminal status is final. To continue
+work that would require reopening a task, create a new task and include
+the earlier task ID in its related-task metadata array.
 
 ## Communication
 

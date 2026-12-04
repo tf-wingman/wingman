@@ -13,40 +13,40 @@ the agreed baseline.
 A pillar should own a decision that callers can rely on, the durable facts
 needed to make it, and the rules for changing those facts. A useful test is
 to stop one module and ask what another can still truthfully report. A dead
-worker can still own a ticket until its claim is revoked. A healthy worker
+worker can remain the recorded assignee after its execution lease expires. A healthy worker
 can produce unacceptable work. An accepted report can still be awaiting
 delivery. Each statement has a different source of truth.
 
 Creating a network service for every such distinction on a laptop would
 add failure modes. Collocating modules is cheap. Repairing two writers
-that disagree about who owns a ticket is expensive. Specify the writer and
+that disagree about who owns a task is expensive. Specify the writer and
 its invariant before choosing storage, transport, or deployment.
 
 ## Split Formation into five pillars
 
 | Pillar | Decision and authoritative state | Why it deserves a boundary |
 | --- | --- | --- |
-| **Projects** | What outcome is commissioned, by whom, and under which version of the brief? Owns project identity, scope revisions, milestones, and references to deliverables. | A campaign can change scope while thousands of tickets exist. Record the change once and let affected tickets explicitly adopt the revised brief. |
-| **Tickets** | What unit of work is requested, what blocks it, and who currently has the right to act on it? Owns the ticket revision, definition of done, dependency conditions, questions, progress, and current claim generation. | A manual claim, an agent pulling a ticket, and an automated dispatch must pass the same eligibility and ownership checks. A worker can be replaced without changing the identity of the work. |
-| **Workflows** | Which steps belong to a repeatable process and what happens next? Owns versioned definitions, workflow instances, branches, joins, and durable waits for answers, deadlines, or reviews. | A quarterly audit can pause for days and resume on a different worker. A one-off ticket can run directly. A workflow requests tickets and consumes their outcomes through the same interface as a coordinator. |
-| **Scheduling & Admission** | Of the eligible requests, which should start next, at what time, and within whose allocation? Owns schedules, due occurrences, priorities, fair sharing, backpressure, and expiring admission offers. | An urgent small project should get a turn even when a large campaign creates a million ready items. A scheduling offer expires. Tickets remains the authority that commits its claim. |
-| **Review & Acceptance** | What exact output was checked, against which criteria, and who accepted or rejected it? Owns evidence references, reviewer decisions, exceptions, and invalidation against a new revision. | Passing a software build, reconciling a set of accounts, and approving campaign copy require different evidence. All need a decision tied to an identifiable result. The same ticket can survive several failed attempts and review rounds. |
+| **Projects** | What outcome is commissioned, by whom, and under which version of the brief? Owns project identity, scope revisions, milestones, and references to deliverables. | A campaign can change scope while thousands of tasks exist. Record the change once and let affected tasks explicitly adopt the revised brief. |
+| **Tasks** | What unit of work is requested, what blocks it, and who currently has the right to act on it? Owns the task revision, definition of done, dependency conditions, questions, progress, and current claim generation. | Every dispatch must match the fixed assignee. An execution lease can expire and a run can retry under the same agent identity. Replacing that agent requires a linked new task. |
+| **Workflows** | Which steps belong to a repeatable process and what happens next? Owns versioned definitions, workflow instances, branches, joins, and durable waits for answers, deadlines, or reviews. | A quarterly audit can pause for days and resume on a different worker. A one-off task can run directly. A workflow requests tasks and consumes their outcomes through the same interface as a coordinator. |
+| **Scheduling & Admission** | Of the eligible requests, which should start next, at what time, and within whose allocation? Owns schedules, due occurrences, priorities, fair sharing, backpressure, and expiring admission offers. | An urgent small project should get a turn even when a large campaign creates a million ready items. A scheduling offer expires. Tasks remains the authority that commits its claim. |
+| **Review & Acceptance** | What exact output was checked, against which criteria, and who accepted or rejected it? Owns evidence references, reviewer decisions, exceptions, and invalidation against a new revision. | Passing a software build, reconciling a set of accounts, and approving campaign copy require different evidence. All need a decision tied to an identifiable result. Retryable attempts can be recorded while the task is active. Further work after a terminal outcome gets a linked new task. |
 
 Four ownership rules matter at the interfaces:
 
-1. Tickets owns the executable dependency checks. Workflows owns its branching
-   rules and requests changes through Tickets. A ready list, dashboard, or
-   notification can be stale. Tickets rechecks the relevant revisions and
+1. Tasks owns the executable dependency checks. Workflows owns its branching
+   rules and requests changes through Tasks. A ready list, dashboard, or
+   notification can be stale. Tasks rechecks the relevant revisions and
    prerequisites when granting the claim.
 2. Scheduling owns the clock. A workflow records why it is waiting and
    requests a wake-up with a stable occurrence ID. A timer merely wakes
    the workflow to recheck its state. A late timer after cancellation has
    no authority to reopen work.
-3. Review owns the decision. Tickets applies it only if the ticket criteria
+3. Review owns the decision. Tasks applies it only if the task criteria
    and submitted artifact revision still match. A workflow waiting for
    accepted children advances only on those decisions. A child exiting,
    failing, or being cancelled has its own outcome.
-4. Work travels through Formation tickets. A broadcast can wake observers
+4. Work travels through Formation tasks. A broadcast can wake observers
    and a queue can wake a claimant. Neither mechanism grants ownership.
    Direct human DMs and node-local coordinators keep their existing roles.
 
@@ -70,10 +70,10 @@ placement addresses infrastructure capacity and health.
 | --- | --- |
 | **Communication adapters** | Report transport outcomes to Conversations. A slow chat platform can delay a reply without tying up an execution slot or rerunning a completed turn. |
 | **Conversations** | Maintain order per user–coordinator pair, originating DM, last-used DM, and delivery record. Distinct messages with identical text remain distinct. A transport retry of one recorded operation retains its operation ID. |
-| **Agent harness** | Own the durable agent definition, instruction revision and turn assembly. Record the effective definition on the run. One million registered identities, live sessions and active model calls are three different capacity measures. |
+| **Agent harness** | Own reusable templates, instance identities, instruction revisions and turn assembly. Record the effective definition on the run. One million registered identities, live sessions and active model calls are three different capacity measures. |
 | **Coding-agent connectors** | Report provider capabilities and the observed outcome of start, resume, stream and interrupt. An unknown launch outcome must be representable. Keep provider tokens and protocol details at this boundary. |
 | **Hive Memory** | Keep shared learnings, provenance, applicability and tentative user vocabulary. Retrieve a bounded set relevant to the current principal, project and turn. Shard the index and propagate corrections to derived entries. Preserve source restrictions when extracting or reindexing knowledge. A DM transcript stays in Conversations. |
-| **Files** | Store and index uploads and generated documents. Give submitted evidence an immutable version reference. Transfer file bytes directly between authorized storage and workers. Pass small references through tickets and events. Files can serve a document before its search index catches up. |
+| **Files** | Store and index uploads and generated documents. Give submitted evidence an immutable version reference. Transfer file bytes directly between authorized storage and workers. Pass small references through tasks and events. Files can serve a document before its search index catches up. |
 
 ### Shared infrastructure and later splits
 
@@ -90,7 +90,7 @@ placement addresses infrastructure capacity and health.
   A crash after submission can leave the outcome unknown. If the destination
   supports neither idempotency nor lookup, quarantine the operation for
   human reconciliation. Repeating an uncertain action can cause harm even
-  when every internal ticket write is correctly fenced. Enforce this at the
+  when every internal task write is correctly fenced. Enforce this at the
   credential and execution boundary so a CLI cannot bypass it. Promote this
   to a separate **External Actions** pillar when Wingman takes responsibility
   for real external commitments.
@@ -110,11 +110,11 @@ placement addresses infrastructure capacity and health.
 Consider an audit campaign that must reconcile 10,000 account groups.
 
 1. Projects records the scope revision. Workflows records the input
-   snapshot and creates bounded batches of child tickets. Each names an
+   snapshot and creates bounded batches of child tasks. Each names an
    input version, expected output, and review requirement. It can resume
    fan-out with the same child keys after a restart.
-2. A worker requests eligible work. Scheduling obtains a budget reservation
-   and a compatible placement offer. Tickets makes a conditional claim
+2. The assignee requests its eligible work. Scheduling obtains a budget reservation
+   and a compatible placement offer. Tasks makes a conditional claim
    against the current revision and records a new claim generation and
    dispatch intent together. Grant the launch only for a valid offer.
    Release unused reservations on conflict or expiry. Independent services
@@ -123,7 +123,7 @@ Consider an audit campaign that must reconcile 10,000 account groups.
    validates resources, and starts the connector. Suppose it loses the link
    immediately afterward. The coordinator records an uncertain attempt.
    On reconnect the supervisor can report whether that ID launched. A
-   replacement may work on a new generation while the old process still
+   new attempt for the same assignee may run while the old process still
    exists. Every authoritative progress or completion write checks the
    generation. An old attempt may preserve evidence for inspection.
 4. The worker submits file versions and reconciliation totals. Review
@@ -151,9 +151,9 @@ are illustrative assumptions, not benchmark results.
 | Each active agent consumes 512 MiB of resident memory | 500 GiB per host at 1,000 agents, before operating system, workspaces or caches | Advertise measured capacity and apply admission limits. Waiting for human review can release compute. Provider quotas and rate limits may bind first. |
 
 **Deployment shape.** Start with one local authority and SQLite. For multiple
-hosts, keep authoritative ticket claims behind a shared service. At larger
+hosts, keep authoritative task claims behind a shared service. At larger
 scale, divide the fleet into *cells*, each with a bounded set of nodes, work
-partitions, schedulers, and a replicated write authority. Route each ticket
+partitions, schedulers, and a replicated write authority. Route each task
 to one owning partition. Use project locality by default and subdivide a
 very large campaign by work package. Partitioning solely by project would
 put its entire fan-out on one writer.
@@ -206,11 +206,11 @@ This review did not run candidates or establish production capacity.
 
 | Research finding | Design implication |
 | --- | --- |
-| Beads has conditional claims and leases, but the named-claim and ready-selection paths differ. Beads Viewer computes recommended work from a snapshot. Backlog.md's edit locks protect edits. | Tickets must apply the same eligibility and ownership predicate across all writers, including direct claims and administrative entry points. [Beads](../../../research/task-management/beads/assessment/ASSESSMENT.md), [Beads Viewer](../../../research/task-management/beads-viewer/assessment/ASSESSMENT.md), [Backlog.md](../../../research/task-management/backlog-md/assessment/ASSESSMENT.md). |
-| Agent Swarm's assessment found stronger recovery and execution fencing in workflows than in ordinary ticket updates. Its local workflow recovery code reconstructs branch decisions and waits. SuperPlane distinguishes work orders, workflow traversals, runner tasks and fleet admission. | Workflows warrants its own state. Ticket writes still require generation checks even when workflow recovery is sound. [Agent Swarm task study](../../../research/task-management/agent-swarm/assessment/ASSESSMENT.md), [SuperPlane](../../../research/superplane/assessment/ASSESSMENT.md). |
+| Beads has conditional claims and leases, but the named-claim and ready-selection paths differ. Beads Viewer computes recommended work from a snapshot. Backlog.md's edit locks protect edits. | Tasks must apply the same eligibility and ownership predicate across all writers, including direct claims and administrative entry points. [Beads](../../../research/task-management/beads/assessment/ASSESSMENT.md), [Beads Viewer](../../../research/task-management/beads-viewer/assessment/ASSESSMENT.md), [Backlog.md](../../../research/task-management/backlog-md/assessment/ASSESSMENT.md). |
+| Agent Swarm's assessment found stronger recovery and execution fencing in workflows than in ordinary ticket updates. Its local workflow recovery code reconstructs branch decisions and waits. SuperPlane distinguishes work orders, workflow traversals, runner tasks and fleet admission. | Workflows warrants its own state. Task writes still require generation checks even when workflow recovery is sound. [Agent Swarm task study](../../../research/task-management/agent-swarm/assessment/ASSESSMENT.md), [SuperPlane](../../../research/superplane/assessment/ASSESSMENT.md). |
 | OpenRig's durable seat survives a change of occupant. Scion separates the coordinating Hub from brokers that provision and reconcile remote runs. AX distinguishes workspace records from the execution substrate's observed state. | Agent identity, placement and actual execution have different lifetimes. A node supervisor must be able to report what actually ran. [OpenRig](../../../research/openrig/assessment/ASSESSMENT.md), [Scion](../../../research/scion/assessment/ASSESSMENT.md), [AX](../../../research/ax/assessment/ASSESSMENT.md). |
-| Paperclip's native path versions completion contracts and supports an optional review bound to an output revision or hash. Ralph Orchestrator distinguishes a closed prerequisite from a failed terminal task. gstack preserves findings and identifies the reviewed tree. | Ticket closure, parent completion, reviewer independence and accepted evidence need distinct rules. The same rule can bind an audit to a dataset revision. [Paperclip task study](../../../research/task-management/paperclip/assessment/ASSESSMENT.md), [Ralph Orchestrator](../../../research/ralph-orchestrator/assessment/ASSESSMENT.md), [gstack](../../../research/gstack/assessment/ASSESSMENT.md). |
-| Rust Agent Mail has ordered delivery and replayable receipts. Hcom imports cross-machine messages into node-local stores. Agent Deck's Telegram bridge distinguishes a timeout after acceptance from an unaccepted send. T3 Code persists command receipts and queued effects. | Notifications can be replayed while a ticket retains one writer. Status messages, accepted work and external effects each need their own evidence. [Rust Agent Mail](../../../research/task-management/agent-mail-rust/assessment/ASSESSMENT.md), [Hcom](../../../research/hcom/assessment/ASSESSMENT.md), [Agent Deck](../../../research/agent-deck/assessment/ASSESSMENT.md), [T3 Code](../../../research/t3code/assessment/ASSESSMENT.md). |
+| Paperclip's native path versions completion contracts and supports an optional review bound to an output revision or hash. Ralph Orchestrator distinguishes a closed prerequisite from a failed terminal task. gstack preserves findings and identifies the reviewed tree. | Task closure, parent completion, reviewer independence and accepted evidence need distinct rules. The same rule can bind an audit to a dataset revision. [Paperclip task study](../../../research/task-management/paperclip/assessment/ASSESSMENT.md), [Ralph Orchestrator](../../../research/ralph-orchestrator/assessment/ASSESSMENT.md), [gstack](../../../research/gstack/assessment/ASSESSMENT.md). |
+| Rust Agent Mail has ordered delivery and replayable receipts. Hcom imports cross-machine messages into node-local stores. Agent Deck's Telegram bridge distinguishes a timeout after acceptance from an unaccepted send. T3 Code persists command receipts and queued effects. | Notifications can be replayed while a task retains one writer. Status messages, accepted work and external effects each need their own evidence. [Rust Agent Mail](../../../research/task-management/agent-mail-rust/assessment/ASSESSMENT.md), [Hcom](../../../research/hcom/assessment/ASSESSMENT.md), [Agent Deck](../../../research/agent-deck/assessment/ASSESSMENT.md), [T3 Code](../../../research/t3code/assessment/ASSESSMENT.md). |
 | Nasiko distinguishes the calling agent from the user on whose behalf it acts and attributes provider use. Paperclip has budget admission and spend accounting. | Delegation needs an accountable principal. A scheduler's concurrency limit cannot enforce a monetary budget across several providers and nodes. [Nasiko](../../../research/nasiko/assessment/ASSESSMENT.md), [Paperclip](../../../research/paperclip/assessment/ASSESSMENT.md). |
 
 | Direct source check at the local revision | Evidence |
@@ -226,12 +226,12 @@ This review did not run candidates or establish production capacity.
 
 | Stage | What to exercise | Evidence that warrants the next change |
 | --- | --- | --- |
-| **One PC** | Keep logical owners in one deployable backend. Run one project, a coordinator, a worker and a reviewer through a ticket with a versioned input and accepted output. Crash after file submission and after answer generation. | Reopen the same ticket, identify exactly what ran and what was approved, and deliver the stored answer without repeating the work. |
-| **Two to ten nodes** | Introduce node supervision and placement, project permissions, scoped spending limits and authority failover. Disconnect the winning worker, issue a stop, reassign eligible work, and deliver a late result. | Prove one valid claim, rejection of stale mutations, correct treatment of an uncertain effect, and continuous local DMs. Restore from backup and retrieve the precise reviewed file. |
+| **One PC** | Keep logical owners in one deployable backend. Run one project, a coordinator, a worker and a reviewer through a task with a versioned input and accepted output. Crash after file submission and after answer generation. | Read the task history, identify exactly what ran and what was approved, and deliver the stored answer without repeating the work. |
+| **Two to ten nodes** | Introduce node supervision and placement, project permissions, scoped spending limits and authority failover. Disconnect the assignee, stop its attempt, create a linked task for a replacement agent, and deliver a late result from the old attempt. | Prove one valid claim, rejection of stale mutations, correct treatment of an uncertain effect, and continuous local DMs. Restore from backup and retrieve the precise reviewed file. |
 | **One busy cell** | Load-test mixed projects, unavailable providers, slow reviewers and a hot parent with many children. Measure queue age by project, claim latency, orphaned runs, unconfirmed stops, budget exposure and output bandwidth. | Split bottlenecks using measurements. We need a measured safe concurrency per node and per cell before promising a cluster size. |
 | **Many cells** | Add partition ownership transfer, local admission allowances, aggregate reporting, independent upgrades and rehearsed disaster recovery. Test an entire cell loss while others are busy. | Healthy cells keep serving. Rejoining cells cannot issue stale grants or accept obsolete results. Financial or other irreversible destinations pass an uncertain-outcome recovery drill before receiving real authority. |
 
 The next design decision is the claim-to-acceptance contract. Write it for
-one ticket, two competing workers, one disconnected attempt and one changed
+one task, two competing attempts by its assignee, one disconnect and one changed
 output revision. That exercise can establish the module interfaces on a
 laptop before the fleet exists.
