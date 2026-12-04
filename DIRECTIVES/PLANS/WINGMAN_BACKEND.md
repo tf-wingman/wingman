@@ -28,7 +28,9 @@ executes the invocation and exposes provider turn events.
 5. Define how Files accepts uploads, issues stable references, and indexes
    documents for future searches. Specify how a chat and a Formation task
    refer to the same stored file.
-6. Apply the [task stop and pause rules](../SPECS/WINGMAN.md#stopping-and-pausing-task-work).
+6. Pass the [task payload](../SPECS/WINGMAN.md#formation-task-history) from
+   Formation to the assignee's harness for prompt assembly. Apply the
+   [task stop and pause rules](../SPECS/WINGMAN.md#stopping-and-pausing-task-work).
    Settle the remaining forward-only lifecycle statuses and how fixed
    participants receive work and append changes. Leave the queue or
    publish/subscribe implementation open.
@@ -109,9 +111,11 @@ The replacement begins on the linked successor after the prior assignee
 has stopped. The review continues against its submitted version.
 
 Trace a document through the planned single-node and two-node deployments.
-A user uploads it, a coordinator references it on a Formation task, and
-a worker retrieves the same document. Verify that an authorized user can
-later find the indexed file without knowing the original DM or task.
+A user uploads it and a coordinator references its version in
+`payload.attachments`. Check that the harness builds the assignee's prompt
+from the title, description, and attachment references, with routing metadata
+outside the payload. Verify that the worker retrieves that version and that
+an authorized user can later find the file without knowing the original DM or task.
 
 Test two disconnected nodes with distinct agent chat accounts and the same
 user entry. Give the user different Discord and Telegram usernames. Each

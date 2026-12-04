@@ -50,10 +50,15 @@ on the task, and Files keeps the document available for future work.
 ## Formation task history
 
 **Task** is the Wingman term for a unit of assigned project work. Its
-initial brief contains a title, a description, and attachments. Send those
-three fields to the assignee. The description gives the relevant context
-and definition of done. Formation uses metadata such as project, participants,
-and creation time for routing, attribution, and tracking.
+`payload` contains exactly three fields.
+
+- `title` names the work.
+- `description` gives the request, relevant context, and definition of done.
+- `attachments` is an ordered list of file-version references and can be empty.
+
+Formation sends the task payload to the assignee's harness, which uses
+these three fields to build the prompt. Project, participant, and timestamp
+metadata stay outside the payload for routing, attribution, and tracking.
 
 At creation each task has one creator, one assignee, and optionally one
 tester. These roles reference specific agent instances. All three choices
