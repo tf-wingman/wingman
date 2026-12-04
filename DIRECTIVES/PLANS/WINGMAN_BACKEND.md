@@ -28,9 +28,10 @@ executes the invocation and exposes provider turn events.
 5. Define how Files accepts uploads, issues stable references, and indexes
    documents for future searches. Specify how a chat and a Formation task
    refer to the same stored file.
-6. Define the forward-only Formation task statuses and how the fixed
-   participants receive work and append changes. Leave the queue or publish/subscribe
-   implementation open.
+6. Apply the [task stop and pause rules](../SPECS/WINGMAN.md#stopping-and-pausing-task-work).
+   Settle the remaining forward-only lifecycle statuses and how fixed
+   participants receive work and append changes. Leave the queue or
+   publish/subscribe implementation open.
 
 ## Deployment
 
@@ -95,6 +96,12 @@ Account type, attachment handling, and voice interaction remain open. Revisit
 Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 
 ## Verification
+
+Trace one task through a model timeout, resumption, and delivery by the
+same assignee. Check that the timeout produces Paused with a reason and
+that delivery advances the task for review. Exercise hard-stop signals
+from authorized and unauthorized agents. Verify that only the authorized
+signal stops the work and that a queued retry respects the stop.
 
 Trace a document through the planned single-node and two-node deployments.
 A user uploads it, a coordinator references it on a Formation task, and

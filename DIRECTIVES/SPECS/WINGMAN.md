@@ -73,6 +73,24 @@ The lifecycle moves forward only. A terminal status is final. To continue
 work that would require reopening a task, create a new task and include
 the earlier task ID in its related-task metadata array.
 
+### Stopping and pausing task work
+
+An agent finishes its assigned work itself. To stop that agent before it
+finishes, another agent with authority over the work must send it a hard-stop
+signal. Record who issued the signal and when the targeted work actually
+stopped. When the agent finishes its work, its result advances to the next
+lifecycle step, including testing if applicable.
+
+Whenever work stops before it is finished, Formation sets the task status
+to **Paused** and appends the reason and the phase reached. This covers a
+model timeout, a cybersecurity flag that halts execution, waiting for a
+follow-up answer, a blocker, or a hard stop that took effect.
+
+Paused is nonterminal and preserves the assignment and progress already
+made. When work resumes, append a resumption entry and continue the same
+phase with the same agent. Pauses can recur. A retry must respect any
+hard stop still in force. Terminal tasks stay closed.
+
 ## Communication
 
 These rules apply to Telegram, Discord, and every future chat platform.
