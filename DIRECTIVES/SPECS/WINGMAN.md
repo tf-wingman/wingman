@@ -49,8 +49,8 @@ on the task, and Files keeps the document available for future work.
 
 ## Formation task history
 
-**Task** is the Wingman term for a unit of assigned project work. Its
-`payload` contains exactly three fields.
+**Task** is the Wingman term for a unit of assigned project work. At
+creation, its `payload` contains exactly three fields.
 
 - `title` names the work.
 - `description` gives the request, relevant context, and definition of done.
@@ -70,9 +70,20 @@ deleted or edited in place. Append corrections, amendments, status changes,
 comments, file references, and test results. A correction identifies the
 entry it supersedes and preserves the original.
 
-Formation records the author and order of each entry. The current task
-view reflects the accumulated changes. An earlier revision shows what the
-task said at that point in its history.
+Formation records the author and order of each entry. After creation,
+every entry appended by someone other than the task's assignee carries
+its own **comment payload** for the assignee's harness. This entry's
+`payload` contains exactly two fields.
+
+- `comment` holds the author's text.
+- `attachments` is an ordered list of file-version references and can be empty.
+
+The harness receives each comment payload as follow-up input in task
+history order. The assignee's own entries remain in the history and do
+not trigger delivery back to that assignee under this rule.
+
+The current task view reflects the accumulated changes. An earlier
+revision shows what the task said at that point in its history.
 
 The lifecycle moves forward only. A terminal status is final. To continue
 work that would require reopening a task, create a new task and include

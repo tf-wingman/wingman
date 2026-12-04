@@ -10,7 +10,7 @@ statuses, and acceptance policy below are proposals for discussion.
 
 | Purpose | Fields | Use |
 | --- | --- | --- |
-| Task payload (3) | `payload.title`, `payload.description`, `payload.attachments` | The harness uses these fields to build the assignee's prompt. |
+| Initial task payload (3) | `payload.title`, `payload.description`, `payload.attachments` | The harness uses these fields to build the assignee's prompt. |
 | Identification and routing (3) | `task_id`, `project_id`, `created_at` | Formation supplies the task ID and creation time. The project locates the task on its board. |
 | Attribution and delivery (3) | `creator_agent_id`, `assignee_agent_id`, `tester_agent_id` | Bind the roles to agent instances at creation. Use null when the task has no tester. |
 | Related work (1) | `related_task_ids` | An array of task IDs, initially empty for a standalone task. A successor points back to its predecessor. A link by itself implies no scheduling dependency. |
@@ -19,7 +19,8 @@ The board also shows an eleventh field, `status`, derived from the history.
 The creator does not supply it. Comments, answers, amendments, submissions,
 test evidence, and decisions are entries with an author and an order. The
 harness can use the task ID to post a result while keeping routing metadata
-outside the payload.
+outside the payload. Later non-assignee entries carry `payload.comment`
+and `payload.attachments` on each entry.
 
 ## Lifecycle with Paused
 

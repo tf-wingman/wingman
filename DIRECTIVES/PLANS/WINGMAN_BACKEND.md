@@ -28,8 +28,10 @@ executes the invocation and exposes provider turn events.
 5. Define how Files accepts uploads, issues stable references, and indexes
    documents for future searches. Specify how a chat and a Formation task
    refer to the same stored file.
-6. Pass the [task payload](../SPECS/WINGMAN.md#formation-task-history) from
-   Formation to the assignee's harness for prompt assembly. Apply the
+6. Pass the [initial task payload](../SPECS/WINGMAN.md#formation-task-history)
+   from Formation to the assignee's harness for prompt assembly. For each
+   later entry, compare the author ID with the fixed assignee ID and deliver
+   each non-assignee comment payload as follow-up input. Apply the
    [task stop and pause rules](../SPECS/WINGMAN.md#stopping-and-pausing-task-work).
    Settle the remaining forward-only lifecycle statuses and how fixed
    participants receive work and append changes. Leave the queue or
@@ -116,6 +118,11 @@ A user uploads it and a coordinator references its version in
 from the title, description, and attachment references, with routing metadata
 outside the payload. Verify that the worker retrieves that version and that
 an authorized user can later find the file without knowing the original DM or task.
+
+Have the assignee append a question, a specialist answer with a file, and
+the tester add a text-only comment. Verify all three entries retain their
+authors. The harness should receive the two follow-ups in order, the first
+with the referenced file version and the second with an empty attachment list.
 
 Test two disconnected nodes with distinct agent chat accounts and the same
 user entry. Give the user different Discord and Telegram usernames. Each
