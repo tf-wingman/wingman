@@ -18,7 +18,8 @@ executes the invocation and exposes provider turn events.
 2. Define the provider-neutral turn and attachment boundaries. Implement
    Codex first and validate start, stream, cancel, resume, and process failure.
    Add OpenCode and Claude Code independently against the same contract.
-3. Define agent identity and instructions. Specify how Conversations supplies
+3. Define how the harness spawns an agent from a template and records its
+   instance identity. Specify how Conversations supplies
    context to the harness and how the harness binds a turn to a provider
    session and workspace. Define contribution and recall against Hive Memory.
 4. Use the agreed Telegram and Discord DM rules to build the text and file
@@ -41,8 +42,8 @@ questions. These deployment roles use the same Wingman monorepo.
 
 ## Decisions to discuss
 
-- **Agent descriptions.** One option is a stable agent ID and provider
-  settings in TOML, with a path to a Markdown instruction file. Decide
+- **Agent templates.** One option is a template ID and provider settings
+  in TOML, with a path to a Markdown instruction file. Decide
   whether an instruction edit takes effect on the next turn or only in a new
   conversation.
 - **Learning.** Decide how observations enter Hive Memory and how tentative

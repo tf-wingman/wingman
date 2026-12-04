@@ -7,10 +7,16 @@ Deployment determines which components run on each node.
 
 ## Agent invocation
 
-A Wingman agent has a stable ID, a display name, instructions, and a
-coding-agent connector. The harness assembles a turn from the request,
-conversation context, relevant hive knowledge, and file references. It
-invokes the configured coding CLI through its connector.
+An agent template is a reusable definition of a role, instructions, and
+coding-agent configuration. The harness spawns transient agent instances
+from templates. Each instance has its own stable agent ID and display name.
+Two agents spawned from the same template have distinct identities.
+
+The harness assembles each turn from the request, conversation context,
+relevant hive knowledge, and file references, then invokes the coding CLI.
+A provider process can stop while its agent ID remains on record for
+attribution. A fresh instance receives a new ID even if it uses the same
+template.
 
 ## Node coordinators
 
@@ -30,7 +36,7 @@ conversation regardless of where an agent carries out the requested work.
 | --- | --- |
 | Communication adapters | Platform accounts and DM transport. Each adapter receives messages and uploads, delivers replies and files to the selected DM, and reports delivery outcomes. |
 | Conversations | The authoritative exchange for each user–agent pair, including ordered messages, file references, reply destinations, and delivery status. Supplies conversation context to authorized callers. |
-| Agent harness | Agent identity, instructions, workspace, and context assembly for each turn. Invokes the configured coding-agent connector. |
+| Agent harness | Agent templates, spawned instance identities, workspaces, and context assembly for each turn. Invokes the configured coding-agent connector. |
 | Coding-agent connectors | CLI sessions, turns, streaming, interruptions, and process outcomes. Each provider has its own adapter behind a common interface. |
 | Hive Memory | Shared knowledge that agents contribute and recall across the cluster, with evidence and context for each learning. Includes a user dictionary for vocabulary, expressions, and tentative interpretations. |
 | Tasks (Formation) | Project data, tickets, scheduling, and coordination across agents. Coordinators create tickets with context, file references, and a definition of done. Agents take tickets and record questions, milestones, and results on them. |
