@@ -100,11 +100,11 @@ export function Shell({
           ))}
         </nav>
         <div className="rail-footer">
-          <NavLink to="/config">
+          <NavLink to="/config" aria-label="Config">
             <Settings2 size={18} />
             <span>Config</span>
           </NavLink>
-          <NavLink to="/commander">
+          <NavLink to="/commander" aria-label="Commander">
             <UserRound size={18} />
             <span>Commander</span>
           </NavLink>
