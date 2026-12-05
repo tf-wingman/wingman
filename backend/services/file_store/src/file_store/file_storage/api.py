@@ -13,6 +13,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import Field, model_validator
+from wingman_wire.database import fingerprint
 from wingman_wire.errors import ApiError
 from wingman_wire.http import representation
 from wingman_wire.models import CommanderView, Hash, Page, WireModel
@@ -203,7 +204,8 @@ def configure(app: FastAPI):
             body = await Snapshots(db).page(
                 connection, query, rows, cursor=filters.cursor, limit=filters.limit
             )
-        return representation(request, body)
+        tag = fingerprint([query, filters.limit, filters.cursor, rows])
+        return representation(request, body, etag=f'"{tag}"')
 
     @router.get("/files/{hash}", response_model=FileDetail)
     async def detail(hash: Hash, request: Request, filename: str | None = None):
@@ -239,7 +241,8 @@ def configure(app: FastAPI):
             body = await Snapshots(db).page(
                 connection, {"names_for": hash}, rows, cursor=cursor, limit=limit
             )
-        return representation(request, body)
+        tag = fingerprint([hash, limit, cursor, rows])
+        return representation(request, body, etag=f'"{tag}"')
 
     @router.get("/files/{hash}/preview", response_model=PreviewResult)
     async def file_preview(

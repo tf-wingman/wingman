@@ -56,6 +56,11 @@ def test_upload_download_preview_and_config(api):
     detail = client.get(f"/api/v1/files/{hash}").json()
     assert detail["alias_count"] == 0
     assert detail["display_name"] == hash
+    listing = client.get("/api/v1/files")
+    assert (
+        client.get("/api/v1/files", headers={"If-None-Match": listing.headers["etag"]}).status_code
+        == 304
+    )
     preview = client.get(f"/api/v1/files/{hash}/preview").json()
     assert preview["truncated"]
     assert preview["text"].encode() == data[:32]
