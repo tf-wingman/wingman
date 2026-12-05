@@ -141,7 +141,8 @@ Exercise explicit cancellation while active or stopped, and expiry of the
 current cutoff. Verify that Cancelled is final and late worker results
 cannot advance the task.
 
-Verify that normal role handoffs never start overlapping work. Separately,
+For each ordinary handoff, verify that Formation records the outgoing
+turn’s outcome and ends that turn before the next worker starts. Separately,
 trace an [assignee replacement](../SPECS/WINGMAN.md#replacing-an-assignee)
 and check that work on the linked successor begins after the prior assignee stops.
 
