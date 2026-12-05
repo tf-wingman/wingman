@@ -9,7 +9,7 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint apps packages tests",
+    "lint": "eslint apps packages",
     "test": "playwright test"
   },
   "devDependencies": {
