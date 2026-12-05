@@ -1,18 +1,48 @@
 # Glossary
 
-- **Project Wingman** — The agentic factory product.
-- **Wingman** — Product shorthand or the cluster administrator group and its agent.
-- **Commander** — The cluster's sole human user.
-- **Wingman Cluster** — One Commander's deployment of nodes.
-- **Wingman Node / Node** — One deployment per `username@hostname`.
-- **Agent Group** — An agent's responsibility in the cluster.
-- **Coordinator** — Node administrator.
-- **Project Manager** — Formation project custodian.
-- **Specialist** — Domain expert assisting a Project Manager.
-- **Drone** — Task worker.
-- **Agent Template** — Reusable instructions and default model settings.
-- **Wingman Agent / Agent Instance** — A cluster-managed agent created from a template.
-- **Conversation** — One instance's ordered history.
-- **Hive Memory** — Knowledge distilled from agent Conversations.
-- **Formation** — Project records, tasks, and scheduling.
-- **Task Role** — An instance's assignment on one task.
+## Product and cluster
+
+- **Project Wingman** — The self-hosted product the Commander uses to run a fleet of agents for coding, research, audits, and other work.
+- **Commander** — The sole human user who deploys, manages, and uses a Wingman Cluster.
+- **Wingman Cluster** — One Commander's deployment of a Main node and any Secondary nodes, sharing Formation and Files.
+- **Wingman Node / Node** — A member of the cluster identified by `username@hostname`, with its own agent runtime and Coordinator.
+- **Main node** — The cluster's designated primary node, where the Wingman agent usually runs.
+- **Secondary node** — Any additional node in the cluster. It runs its own agents and uses the same shared services as Main.
+- **Pillar** — A Wingman module with its own responsibility, such as storing files or scheduling task work.
+
+## Agents and groups
+
+- **Wingman Agent / Agent Instance** — An individual agent created from a template, with its own stable ID, coding-tool thread, and Conversation.
+- **Agent Template** — Reusable instructions, default model, and default reasoning effort used to create agent instances.
+- **Agent Group** — The cluster responsibility assigned to an agent instance. Each instance belongs to exactly one group.
+- **Wingman** — Short name for Project Wingman. As an agent group, Wingman has one member who administers the entire cluster and serves as the Commander's usual contact.
+- **Coordinator** — Agent group with one member per node who administers that node and handles the Commander's node-specific requests.
+- **Project Manager** — Agent group with one member per Formation project who tracks its tasks, documents, notes, and status.
+- **Specialist** — Agent group whose members help a Project Manager research a domain, clarify scope, and prepare tasks.
+- **Drone** — Agent group whose members perform task work. Only Drones can serve as Assignee, Tester, or Fixer.
+
+## Agent runtime and shared records
+
+- **Agent harness** — The pillar that creates agent instances, manages their workspaces, and assembles the instructions and input for each turn.
+- **Coding-agent connector** — A module that controls a specific coding tool through Wingman's common interface for threads, turns, results, and interruptions.
+- **Coding-tool thread** — The thread one agent instance uses in its coding tool for its lifetime. The process can restart on that same thread.
+- **Communication adapter** — The Wingman module for one chat platform. It sends and receives DM text and files and reports delivery outcomes.
+- **Conversation** — One agent instance's ordered history. For a chat-facing agent, it includes the Commander's messages, the agent's replies, and file references across all its DMs.
+- **Hive Memory** — The pillar that shares knowledge distilled from agent Conversations, including where each learning came from and where it applies.
+- **Shared dictionary** — The part of Hive Memory that records the Commander's vocabulary and expressions, distinguishing stated meanings from tentative interpretations.
+- **Files** — The pillar that stores immutable files and retrieves them by content hash. Identical bytes share one stored file.
+- **Attachment** — A reference to a stored file that carries its content hash and the filename used when it was attached.
+
+## Projects and tasks
+
+- **Formation** — The pillar that records projects and tasks, schedules task work, and pushes updates and handoffs to the assigned agents.
+- **Project** — A named unit of work in Formation with a workspace directory and one Project Manager.
+- **Task** — A unit of assigned project work in Formation. Its payload, updates, and outcomes form one append-only history.
+- **Task Role** — An immutable assignment of an agent instance to a particular task as Creator, Assignee, Tester, or Fixer.
+- **Creator** — The required task role held by the agent that creates the task.
+- **Assignee** — The required task role held by the Drone that performs the initial work and decides the outcome when there is no Tester.
+- **Tester** — The task role that checks a submission and either marks the task Done or sends findings to the Fixer.
+- **Fixer** — The task role that addresses the Tester's findings and submits corrections for retesting, or declares the task unachievable. Tester and Fixer are assigned together.
+- **Task payload** — The title, description, and attachments Formation sends to the Assignee for the initial work.
+- **Appendage payload** — The comment text and attachments appended to a task for an update or handoff.
+- **Handoff** — The point when one task role submits output, findings, or a fix for the next role to act on.
