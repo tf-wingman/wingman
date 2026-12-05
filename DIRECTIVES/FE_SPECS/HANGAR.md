@@ -14,7 +14,7 @@ Open Nodes to answer “Which host needs attention?” Select a host to see its 
 
 Add accepts SSH identity, port, an operator-configured SSH identity reference and the node's Hangar HTTPS base URL. The connected Hangar performs the SSH preflight on the Commander's behalf. Display the host key fingerprint for first-use confirmation, installed Wingman identity, API compatibility and cluster membership before committing. A missing installation, changed key, mismatched API identity or unreachable runtime yields a specific failure with the draft intact. Recheck on commit. Show success once membership is recorded. Node health then follows timestamped observations.
 
-Remove shows the exact identity, hosted instances and any blocking references. Main is protected. A Secondary with live work or hosted active registrations must be drained through existing administration before removal. A successful removal retires membership and preserves inspectable history. Both actions concern already deployed hosts. Runtime status flows over Hangar HTTPS. The browser never opens an SSH connection.
+Remove shows the exact identity, hosted instances and any blocking references. Main is protected. A Secondary with live work or other live registrations must be drained before removal. Include retirement of its idle Coordinator in the confirmation. A successful removal retires membership and preserves inspectable history. Both actions concern already deployed hosts. Runtime status flows over Hangar HTTPS. The browser never opens an SSH connection.
 
 ### Catalog rules
 
