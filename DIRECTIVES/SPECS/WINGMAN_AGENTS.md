@@ -42,7 +42,7 @@ harness prepares the turn using that input, the instance's instructions,
 relevant Conversation entries, and Hive Memory. It sends the prompt and
 attachment references to the instance's coding-tool thread.
 
-An agent working on a project can consult the [Project Library and Shared Library](FORMATION.md#document-libraries)
+An agent working on a project can consult the [Project Library and Shared Library](FORMATION_PROJECTS.md#document-libraries)
 indexes and select documents for its turn.
 
 ## Coding agent control

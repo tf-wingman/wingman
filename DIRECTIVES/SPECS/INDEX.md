@@ -1,14 +1,20 @@
-# Wingman specifications
+# Project Wingman specifications
+
+## Project
 
 | Specification | Covers |
 | --- | --- |
+| [Project overview](PROJECT.md) | Product scope, cluster deployment, Commander responsibilities, and architectural pillars. |
+| [Codebase](CODEBASE.md) | Service boundaries, data ownership, and task delivery between services. |
+| [Database](DATABASE.md) | Shared PostgreSQL database, service-owned schemas, design conventions, and migrations. |
 | [Glossary](GLOSSARY.md) | Product terminology. |
-| [Wingman](WINGMAN.md) | Product, cluster, deployment, and the [seven architectural pillars](WINGMAN.md#architectural-pillars). |
-| [Codebase](CODEBASE.md) | Wingman, Formation, and Files service boundaries, data ownership, deployment, and task delivery. |
-| [Database](DATABASE.md) | Shared PostgreSQL database, service-owned schemas, data conventions, and migrations. |
-| [Agents](AGENT.md) | Agent groups, templates, instance identity, coding-tool execution, and design guidance for transient agents. |
-| [Conversations and chat adapters](CONVERSATIONS.md) | Conversation history and cross-platform DM routing. |
-| [Hive Memory](HIVE_MEMORY.md) | Shared knowledge and the Commander's dictionary. |
-| [Files](FILES.md) | Immutable attachments and retrieval by content hash. |
-| [Formation](FORMATION.md) | Projects, the Project Library and Shared Library, task payloads, scheduling, and dispatch. |
-| [Formation task lifecycle](FORMATION_TASK_LIFECYCLE.md) · [diagram](FORMATION_TASK_LIFECYCLE.html) | Task roles, serial handoffs, interruptions, and outcomes. |
+
+## Services
+
+Each service page indexes its specifications. The `_API.md` files are reserved for API payloads.
+
+| Service | Owns |
+| --- | --- |
+| [Wingman](WINGMAN.md) | Agent execution, Conversations, chat adapters, and Hive Memory. |
+| [Formation](FORMATION.md) | Projects, document libraries, Tasks, scheduling, and dispatch. |
+| [Files](FILES.md) | Immutable file storage and retrieval by content hash. |

@@ -41,11 +41,11 @@ write to those records is a last resort when no viable alternative exists.
 
 9. **History and lineage.** Snapshots preserve accepted inputs. Derived records identify their sources, and corrections identify who or what supplied them. Current state is distinct from append-only events and ledgers.
 
-   Formation's Task history is append-only. Corrections append entries and identify what they supersede. The current Task state reflects that history. [Formation task history](FORMATION.md#formation-task-history)
+   Formation's Task history is append-only. Corrections append entries and identify what they supersede. The current Task state reflects that history. [Formation task history](FORMATION_TASKS.md)
 
 10. **Quantities and units.** Monetary amounts use integer minor units with an explicit currency. Fractional balances use fixed-precision `numeric` with an explicit unit or scale.
 
-11. **File identity and storage.** Files keeps immutable objects on disk or in S3. Each attachment retains its original filename and references the stored object by content hash. PostgreSQL records each file’s identity, location, checksum, size, and lifecycle. Original availability and derivative readiness are independent states. [Files](FILES.md#file-storage)
+11. **File identity and storage.** Files keeps immutable objects on disk or in S3. Each attachment retains its original filename and references the stored object by content hash. PostgreSQL records each file’s identity, location, checksum, size, and lifecycle. Original availability and derivative readiness are independent states. [Files](FILES_STORAGE.md)
 
 12. **Transactions and retries.** Related state changes commit atomically. An idempotency key identifies one request within the scope of an actor and operation. Retrying with the same key and contents preserves the original effect. Reusing the key with different request contents is invalid. Conditional claims or expiring leases govern ownership when workers compete for the same work.
 

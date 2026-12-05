@@ -28,6 +28,6 @@ schemas, named for the service or a domain within it. [Database spec](DATABASE.m
    Formation API on the agent's behalf. Formation appends the update to Task
    history and dispatches any resulting handoff.
 
-See the [Conversation and Task history rules](CONVERSATIONS.md#conversation-and-task-history),
-[Formation dispatch rules](FORMATION.md#formation-task-history), and
-[Files storage contract](FILES.md#file-storage).
+See the [Conversation and Task history rules](WINGMAN_CONVERSATIONS.md#conversation-and-task-history),
+[Formation dispatch rules](FORMATION_TASKS.md), and
+[Files storage contract](FILES_STORAGE.md).
