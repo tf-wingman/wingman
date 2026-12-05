@@ -1,4 +1,6 @@
-# Designing for transient agents
+# Project Wingman design guide
+
+## Designing for transient agents
 
 An agent runs when it has work. The coding tool runs the agent loop with
 the model. The harness supplies instructions and tools. The instance's
