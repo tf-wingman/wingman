@@ -201,6 +201,14 @@ class Catalog:
 
     @staticmethod
     def _metric(code, value, unit, observed_at, day=None):
+        filters = {}
+        if code == "available_originals":
+            filters["availability"] = "available"
+        if day is not None:
+            filters["stored_from"] = datetime.combine(day, datetime.min.time(), UTC).isoformat()
+            filters["stored_until"] = datetime.combine(
+                day + timedelta(days=1), datetime.min.time(), UTC
+            ).isoformat()
         return {
             "code": code,
             "value": value,
@@ -213,5 +221,5 @@ class Catalog:
             else None,
             "reporting_count": None,
             "eligible_count": None,
-            "drill_down": {"route": "/files"},
+            "drill_down": {"route": "/files", "query": filters},
         }

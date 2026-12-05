@@ -92,6 +92,11 @@ def test_upload_download_preview_and_config(api):
         "available_originals": 1,
     }
     assert len(metrics["daily"]) == 7
+    available = next(item for item in metrics["metrics"] if item["code"] == "available_originals")
+    assert available["drill_down"]["query"] == {"availability": "available"}
+    newest_day = metrics["daily"][-1]["metrics"][0]
+    matching_day = client.get("/api/v1/files", params=newest_day["drill_down"]["query"]).json()
+    assert len(matching_day["items"]) == newest_day["value"]
     schema = client.get("/api/v1/openapi.json").json()
     Draft202012Validator(schema | {"$ref": "#/components/schemas/CommanderView"}).validate(metrics)
     assert not list(app.state.staging.iterdir())
