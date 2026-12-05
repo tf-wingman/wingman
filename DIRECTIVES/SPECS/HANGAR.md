@@ -14,4 +14,6 @@ provides cluster-wide Shared Memory.
 - [Chat Adapter](HANGAR_CHAT_ADAPTER.md) — Platform accounts, DM transport, attachment transfer, and delivery outcomes. Telegram Adapter and Discord Adapter are platform-specific submodules.
 - [Shared Memory](HANGAR_SHARED_MEMORY.md) — Shared learnings and the Commander's dictionary.
 
+The [built-in agent catalog](HANGAR_AGENTS.md) lists the templates available to each group.
+
 [Hangar API payloads](HANGAR_API.md)

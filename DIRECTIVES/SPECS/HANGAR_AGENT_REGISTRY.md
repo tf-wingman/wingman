@@ -22,7 +22,7 @@ access. Agent authentication and permission enforcement are outside current scop
 
 ## Agent templates
 
-Agent Registry creates instances from built-in or Commander-provided templates.
+Agent Registry creates instances from [built-in templates](HANGAR_AGENTS.md) or Commander-provided templates.
 A template defines instructions, a default model, and a default reasoning
 effort. It can include skill setup instructions.
 
