@@ -173,16 +173,20 @@ roles, including pending handoffs, under the
 
 ### Replacing an assignee
 
-To hand unfinished work to a different assignee, Formation creates a successor
-task linked to the original. Include what changed, work already done, outputs
-produced, and what remains. The original task keeps its assignee and history.
-Before the successor starts, an authorized agent must hard-stop any prior
-assignee still executing that work and confirm execution has stopped.
-Earlier assignees cannot resume that work after the handoff.
+Replacing the Assignee on unfinished work requires a linked successor task.
+On an authorized replacement, Formation hard-stops the entire original task,
+including an active Tester or Fixer, and suppresses pending handoffs, resumes,
+and retries. It records **Cancelled** with the replacement as the reason.
+The original role assignments and work history are permanent.
 
-This replacement rule applies to work executing in the assignee role.
-Ordinary handoffs to a tester or fixer happen when the preceding role
-yields. Replacing an assignee leaves an ongoing review with its tester.
+Once any active turn is confirmed stopped, work can begin on the successor.
+It starts at **Created** with a new set of workers. A new Assignee takes over,
+with a new Tester and Fixer if the successor calls for testing. The usual
+role presets still apply.
+The successor's description summarizes what changed, completed and partial work,
+test results, open findings, fixes attempted, and what remains. Its attachments reference
+the relevant outputs. For example, if the original task stops during Fixing,
+the new Assignee receives the findings and the partial fix recorded so far.
 
 ## Communication
 

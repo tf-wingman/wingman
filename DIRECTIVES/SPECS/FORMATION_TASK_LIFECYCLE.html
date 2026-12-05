@@ -98,7 +98,7 @@
   </header>
   <main>
     <h1>Task lifecycle</h1>
-    <p class="intro">Each task follows one status at a time. Each worker’s outcome ends its turn before the next worker starts. When a task has a Tester, each correction returns to Testing for a new verdict.</p>
+    <p class="intro">Each task has one status at a time. Its Assignee, Tester, and Fixer assignments are fixed at creation. Each worker’s outcome ends its turn before the next worker starts. On a tested task, every correction returns to Testing.</p>
     <section id="workflow" aria-labelledby="workflow-title">
       <div class="figure-head">
         <h2 id="workflow-title">Work and handoffs</h2>
@@ -181,6 +181,11 @@
         <p class="trigger">User explicitly cancels any nonterminal task</p>
         <span class="direction" aria-hidden="true">→</span><h3>Cancelled</h3><span class="direction" aria-hidden="true">→</span>
         <p class="effect">Terminal. Stop active work and suppress pending turns and retries.</p>
+      </div>
+      <div class="interrupt">
+        <p class="trigger">Assignee replacement hard-stops the entire task, including active testing or fixing, and suppresses pending turns and retries</p>
+        <span class="direction" aria-hidden="true">→</span><h3>Original task · Cancelled</h3><span class="direction" aria-hidden="true">→</span>
+        <p class="effect"><strong>Linked successor · Created.</strong> Once any active turn is confirmed stopped, the new Assignee takes over with the recorded outputs, test findings, and partial fixes. If testing is required, the successor has a new Tester and Fixer.</p>
       </div>
       <div class="interrupt">
         <p class="trigger">A provider safety setting stops the agent's turn</p>

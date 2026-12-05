@@ -96,6 +96,7 @@ flowchart LR
     stopped -->|Current stop reaches cutoff| cancelled([Cancelled])
 
     openTask["Any nonterminal status"] -->|User explicitly cancels| cancelled
+    openTask -->|Authorized assignee replacement stops all roles| cancelled
     phase -->|Provider safety setting stops the turn| blocked([Blocked])
 ```
 
@@ -106,7 +107,13 @@ flowchart LR
 | Workflow outcome | Failed | Terminal. The Assignee or Fixer explicitly judged the task unachievable and recorded the reason. |
 | Provider safety stop | Blocked | Terminal. A provider safety setting stops the agent's turn. Formation marks the whole task Blocked, stops all work on it, and suppresses pending turns and retries. |
 | User interruption | Stopped by User | The user ordered work to stop immediately. Hold all turns and retries. The user or an agent with authority over the work can resume the task before the cancellation cutoff. The user can cancel it explicitly. |
-| User interruption | Cancelled | Terminal. An explicit user cancellation immediately stops active work and suppresses pending turns and retries. Formation also cancels a task still held in Stopped by User when its cutoff expires. |
+| Task cancellation | Cancelled | Terminal for all roles. Applies on explicit user cancellation, expiry of the current user stop, or authorized Assignee replacement. Formation hard-stops any active turn and suppresses pending handoffs, resumes, and retries. |
+
+[Assignee replacement](WINGMAN.md#replacing-an-assignee) cancels the original
+task from any nonterminal status, including Testing or Fixing. Once any active
+turn is confirmed stopped, a linked successor starts at **Created** with a new
+Assignee and, optionally, a new Tester and Fixer together. It carries forward
+the original task's work, testing, and fixing progress.
 
 A coding agent can choose Paused during In Progress, Testing, or Fixing.
 If it asks a question and can keep working, its current phase continues.
