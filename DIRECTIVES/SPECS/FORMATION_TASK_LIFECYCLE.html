@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Formation task lifecycle · Wingman</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f7f7f2;
+      --ink: #172825;
+      --muted: #4b605a;
+      --line: #bdc9bf;
+      --accent: #00624d;
+      --tint: #e4f3e9;
+      --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+      font: 16px/1.5 "Instrument Sans", system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    body { max-width: 1440px; margin: auto; padding: 0 clamp(16px, 5vw, 72px) 56px; }
+    .masthead {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--line);
+    }
+    .brand { font-weight: 750; letter-spacing: -.03em; }
+    .brand span { margin-left: .7em; padding-left: .8em; border-left: 1px solid var(--line); font-weight: 450; }
+    nav { display: flex; gap: 20px; font-size: .875rem; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    h1, h2, p, figure { margin: 0; }
+    h1 { margin-top: 28px; font-size: clamp(2.6rem, 5.5vw, 4.7rem); line-height: 1.1; letter-spacing: -.065em; }
+    .intro { margin: 8px 0 32px; max-width: 68ch; color: var(--muted); }
+    h2 { font-size: clamp(1.35rem, 2.2vw, 1.8rem); line-height: 1.2; letter-spacing: -.045em; }
+    .figure-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    .legend { display: flex; align-items: center; gap: 7px; font: .8rem var(--mono); color: var(--accent); }
+    .legend::before { content: ""; width: 24px; border-top: 3px solid; }
+    .canvas {
+      margin-top: 12px; background: #fff; border: 1px solid var(--line);
+      border-top: 2px solid var(--ink); border-radius: 2px;
+    }
+    .diagram { display: block; width: 100%; height: auto; }
+    .diagram text { fill: var(--ink); font-family: "Instrument Sans", system-ui, sans-serif; }
+    .diagram .role, .diagram .subhead { font: 700 10px var(--mono); letter-spacing: 1px; fill: var(--muted); }
+    .diagram .name { font-size: 17px; font-weight: 670; }
+    .diagram .label { font-size: 14px; fill: var(--muted); }
+    .diagram .decision { font-size: 14px; font-weight: 600; }
+    .node rect { fill: white; stroke: #6d8179; stroke-width: 1.4; }
+    .cycle rect { fill: var(--tint); stroke: var(--accent); }
+    .cycle .role, .cycle .name, .diagram .cycle-label { fill: var(--accent); }
+    .terminal rect { fill: var(--ink); stroke: var(--ink); }
+    .terminal .name, .terminal .role { fill: white; }
+    .edge, .join { fill: none; stroke: #52665e; stroke-width: 1.7; }
+    .edge { marker-end: url(#arrow); }
+    .loop { stroke: var(--accent); stroke-width: 2.4; marker-end: url(#loop-arrow); }
+    figcaption { border-top: 1px solid var(--line); padding: 10px 16px; color: var(--muted); font-size: .9rem; }
+    .mobile-routes { display: none; }
+    #interruptions { margin-top: 38px; }
+    #interruptions > p { margin: 8px 0 16px; color: var(--muted); }
+    .interrupt { display: grid; grid-template-columns: minmax(170px, 1fr) 22px minmax(170px, .85fr) 22px 2fr;
+      align-items: baseline; gap: 14px; padding: 13px 0; border-top: 1px solid var(--line); }
+    .interrupt:last-child { border-bottom: 1px solid var(--line); }
+    .interrupt h3 { font-size: 1.05rem; margin: 0; }
+    .direction { color: var(--accent); font-family: var(--mono); }
+    .trigger, .effect { color: var(--muted); }
+    @media (max-width: 760px) {
+      .masthead { flex-wrap: wrap; }
+      nav { gap: 12px; }
+      .diagram { display: none; }
+      .mobile-routes { display: block; padding: 4px 16px 12px; }
+      .mobile-routes h3 { margin: 14px 0 3px; font-size: 1rem; }
+      .route { line-height: 1.8; }
+      .route b { white-space: nowrap; font-weight: 600; }
+      .cycle-route { border-left: 3px solid var(--accent); padding-left: 12px; color: var(--accent); }
+      .legend { display: none; }
+      .interrupt { grid-template-columns: 17px 1fr; gap: 3px 5px; }
+      .trigger { grid-column: 1 / -1; }
+      .interrupt .direction:nth-of-type(2) { display: none; }
+      .effect { grid-column: 2; }
+    }
+    @media print {
+      body { max-width: none; padding: 0; }
+      nav { display: none; }
+      .diagram { display: block; }
+      .legend { display: flex; }
+      .mobile-routes { display: none; }
+      .canvas, .interrupt { break-inside: avoid; }
+      #interruptions { margin-top: 18px; }
+      * { print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">Wingman<span>Formation</span></div>
+    <nav aria-label="Diagram sections"><a href="#workflow">Workflow</a><a href="#interruptions">Interruptions</a></nav>
+  </header>
+  <main>
+    <h1>Task lifecycle</h1>
+    <p class="intro">The Assignee starts the work. When a task has a Tester, every submission goes through testing, including each correction from the Fixer.</p>
+    <section id="workflow" aria-labelledby="workflow-title">
+      <div class="figure-head">
+        <h2 id="workflow-title">Work and handoffs</h2>
+        <span class="legend">Testing and fixing loop</span>
+      </div>
+      <figure class="canvas">
+        <svg class="diagram" viewBox="0 0 1100 370" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="map-title map-desc">
+          <title id="map-title">Ordinary task lifecycle</title>
+          <desc id="map-desc">Created goes to In Progress. An Assignee can finish a direct task as Done or submit it to a Tester. Submitted goes to Testing. Testing can go to Test Passed and then Done, or through Findings Submitted, Fixing and Fix Submitted back to Testing. In Progress, Testing and Test Passed can each lead to Failed if the Assignee or Tester declares the task unachievable.</desc>
+          <defs>
+            <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#52665e"/></marker>
+            <marker id="loop-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#00624d"/></marker>
+          </defs>
+          <!-- The direct route bypasses submission and testing. -->
+          <path class="edge" d="M248 85V54Q248 47 255 47H1009Q1016 47 1016 54V82"/>
+          <text class="label" x="632" y="35" text-anchor="middle">No Tester · Assignee completes the task</text>
+          <path class="edge" d="M140 114H176"/>
+          <path class="edge" d="M316 114H364"/>
+          <path class="edge" d="M488 114H548"/>
+          <path class="edge" d="M686 114H752"/>
+          <path class="edge" d="M906 114H961"/>
+          <g class="node" transform="translate(24 85)"><rect width="116" height="58" rx="4"/><text class="role" x="12" y="21">CREATOR</text><text class="name" x="12" y="43">Created</text></g>
+          <g class="node" transform="translate(180 85)"><rect width="136" height="58" rx="4"/><text class="role" x="12" y="21">ASSIGNEE</text><text class="name" x="12" y="43">In Progress</text></g>
+          <g class="node" transform="translate(368 85)"><rect width="120" height="58" rx="4"/><text class="role" x="12" y="21">ASSIGNEE</text><text class="name" x="12" y="43">Submitted</text></g>
+          <g class="node cycle" transform="translate(552 85)"><rect width="134" height="58" rx="4"/><text class="role" x="12" y="21">TESTER</text><text class="name" x="12" y="43">Testing</text></g>
+          <g class="node" transform="translate(756 85)"><rect width="150" height="58" rx="4"/><text class="role" x="12" y="21">TESTER</text><text class="name" x="12" y="43">Test Passed</text></g>
+          <g class="node terminal" transform="translate(965 85)"><rect width="102" height="58" rx="22"/><text class="role" x="51" y="21" text-anchor="middle">TERMINAL</text><text class="name" x="51" y="43" text-anchor="middle">Done</text></g>
+
+          <!-- Each correction returns to the same Testing status. -->
+          <path class="edge loop" d="M655 144V210Q655 216 661 216H752"/>
+          <text class="label cycle-label" x="668" y="204">Issues found</text>
+          <path class="edge loop" d="M849 245V283"/>
+          <path class="edge loop" d="M755 316H716"/>
+          <path class="edge loop" d="M597 286V147"/>
+          <text class="label cycle-label" x="586" y="220" text-anchor="end">Retest</text>
+          <g class="node cycle" transform="translate(756 187)"><rect width="186" height="58" rx="4"/><text class="role" x="12" y="21">TESTER</text><text class="name" x="12" y="43">Findings Submitted</text></g>
+          <g class="node cycle" transform="translate(756 287)"><rect width="186" height="58" rx="4"/><text class="role" x="12" y="21">FIXER</text><text class="name" x="12" y="43">Fixing</text></g>
+          <g class="node cycle" transform="translate(552 287)"><rect width="160" height="58" rx="4"/><text class="role" x="12" y="21">FIXER</text><text class="name" x="12" y="43">Fix Submitted</text></g>
+
+          <!-- Show the three failure edges together, apart from the retest loop. -->
+          <text class="subhead" x="24" y="212">TASK DECLARED UNACHIEVABLE</text>
+          <text class="decision" x="24" y="246">In Progress</text>
+          <text class="decision" x="24" y="278">Testing</text>
+          <text class="decision" x="24" y="310">Test Passed</text>
+          <path class="join" d="M125 241H165V305H125 M125 273H165"/>
+          <path class="edge" d="M165 273H208"/>
+          <g class="node terminal" transform="translate(212 244)"><rect width="110" height="58" rx="22"/><text class="role" x="55" y="21" text-anchor="middle">TERMINAL</text><text class="name" x="55" y="43" text-anchor="middle">Failed</text></g>
+        </svg>
+        <div class="mobile-routes">
+          <h3>Initial work</h3>
+          <p class="route"><b>Created</b> → <b>In Progress</b></p>
+          <h3>Without a Tester</h3>
+          <p class="route"><b>In Progress</b> → <b>Done</b></p>
+          <h3>With a Tester</h3>
+          <p class="route"><b>In Progress</b> → <b>Submitted</b> → <b>Testing</b></p>
+          <div class="cycle-route"><h3>When the Tester finds issues</h3>
+            <p class="route"><b>Testing</b> → <b>Findings Submitted</b> → <b>Fixing</b> → <b>Fix Submitted</b> → <b>Testing</b> ↺</p>
+          </div>
+          <h3>When the Tester passes the output</h3>
+          <p class="route"><b>Testing</b> → <b>Test Passed</b> → <b>Done</b></p>
+          <h3>When the task is unachievable</h3>
+          <p class="route">From <b>In Progress</b>, <b>Testing</b>, or <b>Test Passed</b> → <b>Failed</b></p>
+        </div>
+        <figcaption>Only the Assignee or Tester can declare the task unachievable. After <strong>Test Passed</strong>, reaching <strong>Failed</strong> requires a separate, explicit decision by the Tester.</figcaption>
+      </figure>
+    </section>
+
+    <section id="interruptions" aria-labelledby="interruptions-title">
+      <h2 id="interruptions-title">Interruptions</h2>
+      <p>A recoverable pause interrupts an active turn. A user stop can also hold a handoff between turns.</p>
+      <div class="interrupt">
+        <p class="trigger">Recoverable interruption during In Progress, Testing, or Fixing</p>
+        <span class="direction" aria-hidden="true">→</span><h3>Paused</h3><span class="direction" aria-hidden="true">→</span>
+        <p class="effect">The same agent resumes the same role and phase.</p>
+      </div>
+      <div class="interrupt">
+        <p class="trigger">User orders work to stop</p>
+        <span class="direction" aria-hidden="true">→</span><h3>Stopped by User</h3><span class="direction" aria-hidden="true">→</span>
+        <p class="effect">Resume before the cutoff to restore the prior status, including a pending handoff or an existing pause. Explicit cancellation or expiry of the current stop leads to <strong>Cancelled</strong>.</p>
+      </div>
+      <div class="interrupt">
+        <p class="trigger">User explicitly cancels any nonterminal task</p>
+        <span class="direction" aria-hidden="true">→</span><h3>Cancelled</h3><span class="direction" aria-hidden="true">→</span>
+        <p class="effect">Terminal. Stop active work and suppress pending turns and retries.</p>
+      </div>
+      <div class="interrupt">
+        <p class="trigger">A definitive barrier prevents further progress</p>
+        <span class="direction" aria-hidden="true">→</span><h3>Blocked</h3><span class="direction" aria-hidden="true">→</span>
+        <p class="effect">Terminal. Hard-stop active work and suppress pending turns and retries.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

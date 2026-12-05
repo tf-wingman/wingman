@@ -1,5 +1,7 @@
 # Formation task lifecycle
 
+[Open the standalone HTML lifecycle diagram](FORMATION_TASK_LIFECYCLE.html).
+
 ## Roles at creation
 
 | Role | Required | Responsibility |
