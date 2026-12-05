@@ -12,8 +12,10 @@ coding-agent configuration. The harness spawns transient agent instances
 from templates. Each instance has its own stable agent ID and display name.
 Two agents spawned from the same template have distinct identities.
 
-The harness assembles each turn from the request, conversation context,
-relevant hive knowledge, and file references, then invokes the coding CLI.
+Every Wingman agent, including a coordinator, performs assigned work on a
+Formation task. For a task turn, the harness takes the request, updates,
+and file references from that task and assembles the prompt with the agent's
+instructions and relevant hive knowledge, then invokes the coding CLI.
 A provider process can stop while its agent ID remains on record for
 attribution. A fresh instance receives a new ID even if it uses the same
 template.
@@ -39,15 +41,25 @@ conversation regardless of where an agent carries out the requested work.
 | Agent harness | Agent templates, spawned instance identities, workspaces, and context assembly for each turn. Invokes the configured coding-agent connector. |
 | Coding-agent connectors | CLI sessions, turns, streaming, interruptions, and process outcomes. Each provider has its own adapter behind a common interface. |
 | Hive Memory | Shared knowledge that agents contribute and recall across the cluster, with evidence and context for each learning. Includes a user dictionary for vocabulary, expressions, and tentative interpretations. |
-| Tasks (Formation) | Project data, tasks, scheduling, and coordination across agents. Coordinators create tasks. Assigned agents append questions, milestones, and results to them. |
+| Tasks (Formation) | Project data, task history, scheduling, and the message queue through which agents coordinate work. Routes task updates and handoffs to their consumers. |
 | Files | Durable storage and retrieval of every user upload and of agent outputs saved for future work. Stores file contents on disk or in S3, maintains stable references, and indexes stored files for discovery independently of the original chat or task. |
 
-For example, a coordinator can attach a file received on Telegram to a
-Formation task. A worker on another node can retrieve that file by its
-reference. Conversations retains the DM exchange, Formation records progress
-on the task, and Files keeps the document available for future work.
+For example, a coordinator can create or update a Formation task with the
+user's request and a file received on Telegram. A worker on another node receives
+the request through the task, retrieves the file by reference, and posts
+its result to the task. The coordinator can then relay the result to the
+user. Conversations retains the private DM exchange. The coordinator
+chooses which instructions and file references to include on the task.
 
 ## Formation task history
+
+Agents coordinate by writing to and reading from the relevant task.
+Requests, follow-up questions, answers, progress updates, and outputs are
+recorded there. Formation delivers these entries to the agents following
+the task. Reading an update leaves the current worker in control. When a
+lifecycle transition hands off work, Formation dispatches the next turn
+to the agent assigned to that role. Consuming an entry leaves it available
+in the ordered task history.
 
 **Task** is the Wingman term for a unit of assigned project work. At
 creation, its `payload` contains exactly three fields.
@@ -133,7 +145,7 @@ These rules apply to Telegram, Discord, and every future chat platform.
 - **Where conversations happen.** The initial scope is one-to-one DMs.
   Group chats and shared channels are outside that scope.
 - **What carries across platforms.** A user and an agent have one DM
-  conversation across all their platforms. Every turn uses the same ordered
+  conversation across all their platforms. Every DM turn uses the same ordered
   history and working context, including prior user messages, agent replies,
   and references to files they discussed. Switching platforms continues
   that conversation. Conversations with a different user or a different
@@ -163,9 +175,23 @@ tracks the remaining decisions about DM handling.
 
 The common connector contract covers starting or resuming a session, running
 a turn, streaming results, interrupting, and closing. Each connector exposes
-its supported capabilities. The harness binds a provider session to a
-Wingman conversation and its working directory. Session identity stays intact
-when a resume attempt fails.
+its supported capabilities.
+
+On an agent's first turn on a task, the harness starts a provider session
+in the workspace selected for the task and persists the provider session
+and workspace references under the task ID and agent instance ID. On later
+turns, including after a pause or harness restart, it resumes that binding.
+The acting role is recorded on each turn. An agent holding two roles on
+the same task uses its existing binding when its role changes. A different
+agent starts its own session and receives the handoff from the task history.
+
+For a coordinator speaking to a user, the harness binds the DM session to
+their Wingman conversation and its workspace. A failed DM resume preserves
+that session's identity. Task turns use only the
+binding for that task and agent. If the recorded session or workspace is
+unavailable on resume, the harness preserves the binding and reports the
+failure on the task. It must never substitute the agent's most recent
+session or working directory.
 
 | Connector | Programmatic interface |
 | --- | --- |

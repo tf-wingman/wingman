@@ -19,9 +19,10 @@ executes the invocation and exposes provider turn events.
    Codex first and validate start, stream, cancel, resume, and process failure.
    Add OpenCode and Claude Code independently against the same contract.
 3. Define how the harness spawns an agent from a template and records its
-   instance identity. Specify how Conversations supplies
-   context to the harness and how the harness binds a turn to a provider
-   session and workspace. Define contribution and recall against Hive Memory.
+   instance identity. Persist and restore the provider session and workspace
+   for each task and agent instance. For coordinator DMs, bind the session
+   to the user–coordinator conversation. Define contribution and recall
+   against Hive Memory.
 4. Use the agreed Telegram and Discord DM rules to build the text and file
    adapters. Keep each platform in its own subpackage and share the interface
    that passes messages and attachment references to the harness.
@@ -34,7 +35,8 @@ executes the invocation and exposes provider turn events.
    Implement the [Formation task lifecycle](../SPECS/FORMATION_TASK_LIFECYCLE.md).
    Validate role assignments at creation, offer the suggested presets, and
    dispatch each turn to the agent holding its role. Append each handoff
-   and verdict. Track the active phase for resumption and enforce stops
+   and verdict to the task. Use Formation's message queue for task updates
+   and handoffs. Track the active phase for resumption and enforce stops
    before dispatching the next turn. Choose the cancellation cutoff and
    how to notify Formation when it expires. The delivery mechanism remains open.
 
@@ -101,6 +103,14 @@ Account type, attachment handling, and voice interaction remain open. Revisit
 Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 
 ## Verification
+
+Start a Fixer with no chat account on task A. Pause its turn, let the same
+agent work on task B, and restart the harness. Resume A and verify that the
+Fixer receives A's updates in A's recorded session and workspace. Make A's
+session or workspace unavailable and verify that the failure is reported
+on A without opening B. Repeat with a coordinator that also has a private
+DM session. Verify that its task turns receive only the DM material the
+coordinator put on the task.
 
 Exercise all six valid role arrangements, including a self-testing assignee
 with a separate fixer. Reject a lone tester, a lone fixer, and edits to
