@@ -34,7 +34,7 @@ Task create body fields are `actor,project_id,creator_id,assignee_id,tester_id,f
 | --- | --- | --- |
 | `POST /tasks` | Create body | 201 with `{task_id,entry_id,sequence,status:"created",dispatch_id}`. Atomically accept the roles, history, projection and first dispatch. |
 | `POST /tasks/{id}/entries` | `{actor,kind,role?,start_dispatch_id?,conversation_ref?,payload,links?,amendment?}` | `{task_id,entry_id,sequence,status}`. Appendage payload always contains exactly `comment,attachments`. Validate metadata by entry kind below. Idempotency key protects the original update. |
-| `POST /tasks/{id}/stops`, `POST /tasks/{id}/resumptions`, `POST /tasks/{id}/cancellations` | `{actor,reason,stop_entry_id?}`. Resume a task-wide stop against its current stop ID. | Accepted history entry, resulting status, prior phase, stop request and confirmation times when known, cutoff and pending delivery state. Commander or authorized agent can stop/resume. Explicit cancellation belongs to the Commander. |
+| `POST /tasks/{id}/stops`, `POST /tasks/{id}/resumptions`, `POST /tasks/{id}/cancellations` | Stop/cancel take `{actor,reason}`. Resume takes `{actor,reason,interruption_entry_id}` referencing the current stop or pause. | Return `{task_id,entry_id,status,prior_phase,requested_at,stopped_at,cutoff_at,dispatch_id}` with nulls for inapplicable fields. Commander or authorized agent can stop/resume. Explicit cancellation belongs to the Commander. |
 | `POST /tasks/{id}/replacements` | `{actor,reason,successor}` with fresh worker IDs, successor payload and related IDs | Return `{operation_id,old_task_id,old_status,successor_id,state}`. The project's PM authorizes it. Reserve successor workers and durable takeover input. Cancel old work and hold the successor until confirmation. Replay returns the same successor. |
 | `PUT /tasks/{id}/followers/{agent_id}`, `DELETE /tasks/{id}/followers/{agent_id}` | Agent follows/unfollows by ID | `{task_id,agent_id,following}`. PM can follow project Tasks. Deliver newly accepted updates in order. A Drone can follow only its lifetime Task. |
 | `POST /runtime/thread-losses` • hosting node | `{node_id,agent_id,thread_ref,observed_at,reason}` with stable event key | `{agent_id,task_id?,affected_roles,status?,entry_id?}`. Check which roles can still act, including future fix rounds. Cancel and append an explanatory history comment only if a remaining role is affected. |
@@ -42,6 +42,21 @@ Task create body fields are `actor,project_id,creator_id,assignee_id,tester_id,f
 Entry kinds for comments and corrections are `comment,question,answer,progress,correction,scope_amendment`. A correction identifies `links.supersedes_entry_id`. An answer can identify `links.question_entry_id`. For a scope amendment require the project's PM as actor and `in_progress` as status. Put revised effective fields in the metadata object `amendment:{title?,description?,attachments?}`. Reject a request to change effective scope after submission. A historical comment or correction cannot modify the frozen requirements.
 
 For worker outcomes use `submitted,findings_submitted,fix_submitted,done,failed,paused,provider_safety_stop,execution_error`. Capture a specific acting role, start dispatch and source Conversation entry. A Tester’s Done or findings requires `links.evaluated_submission_id` and a test result in its comment. Fix Submitted requires `links.findings_entry_id`. Assignee or Fixer can declare Failed with a reason. A worker choosing to pause gives the reason and preserves the active phase. A provider safety stop ends the entire Task as Blocked and suppresses every pending execution. Record a timeout or other connector error with its evidence and expose the delivery condition to inspection. The audit leaves the continuation policy for ordinary connector errors open.
+
+A Tester that accepts a correction posts this body to the Task entries route. Its idempotency key identifies this outgoing Conversation entry. The response identifies the new Task history entry. Hangar stores that returned link even if the two services run on different hosts.
+
+```json
+{
+  "actor":{"kind":"agent","id":"019535d9-3df7-79fb-b466-fa907fa17fa0"},
+  "kind":"done","role":"tester",
+  "start_dispatch_id":"019535d9-3df7-79fb-b466-fa907fa17fa1",
+  "conversation_ref":{"conversation_id":"019535d9-3df7-79fb-b466-fa907fa17fa2","entry_id":"019535d9-3df7-79fb-b466-fa907fa17fa3"},
+  "links":{"evaluated_submission_id":"019535d9-3df7-79fb-b466-fa907fa17fa4"},
+  "payload":{"comment":"The corrected opening balance matches all signed ledger entries.","attachments":[]}
+}
+```
+
+Formation checks that the referenced submission is the Fix Submitted entry delivered for this retest and that the acting Tester owns this execution. In one transaction it appends Done, clears the active turn and updates the board projection. On a Paused Task, a resumption referencing the current pause instead queues a new start for the saved worker and phase. That worker's confirmed start restores its working phase. If a task-wide stop had interrupted a pause, releasing the outer stop first restores the original pause.
 
 ## Storage, dispatch and interruptions
 
