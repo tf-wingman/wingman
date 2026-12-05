@@ -3,7 +3,7 @@
 import argparse
 import os
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -44,6 +44,7 @@ def create_service(
     settings: Settings,
     config_path: Path,
     configure: Callable[[FastAPI], None] | None = None,
+    runtime_lifespan=None,
 ) -> FastAPI:
     if settings.service != service:
         raise ValueError("Service does not match deployment configuration")
@@ -57,8 +58,11 @@ def create_service(
             config = ConfigManager(database, settings, config_path)
             app.state.config = config
             await config.initialize()
-            app.state.ready = True
-            yield
+            async with AsyncExitStack() as stack:
+                if runtime_lifespan:
+                    await stack.enter_async_context(runtime_lifespan(app))
+                app.state.ready = True
+                yield
         finally:
             app.state.ready = False
             await database.pool.close()
@@ -76,6 +80,7 @@ def create_service(
     app.state.settings = settings
     app.state.config_path = config_path
     app.state.ready = False
+    app.state.supervisors = []
     install_errors(app)
     app.add_middleware(
         CORSMiddleware,
@@ -108,6 +113,10 @@ def create_service(
     async def ready():
         if not app.state.ready:
             raise ApiError(503, "not_ready", "Service startup is incomplete", retryable=True)
+        if any(task.done() for task in app.state.supervisors):
+            raise ApiError(
+                503, "worker_failed", "A supervised service worker stopped", retryable=True
+            )
         try:
             await app.state.database.check_revision()
         except (RuntimeError, psycopg.Error) as error:
