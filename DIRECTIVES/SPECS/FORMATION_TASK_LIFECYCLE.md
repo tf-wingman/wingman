@@ -41,7 +41,7 @@ and sets the next status. Formation records that outcome before the next
 worker starts. Only a pause, stop, cancellation, or provider safety block
 can interrupt this sequence, as described under [Interruptions and outcomes](#interruptions-and-outcomes).
 Formation initiates each eligible turn by pushing the task input to the
-agent assigned to the role, following the [task delivery rules](WINGMAN.md#formation-task-history).
+agent assigned to the role, following the [task delivery rules](FORMATION.md#formation-task-history).
 
 ```mermaid
 flowchart TD
@@ -64,7 +64,7 @@ flowchart TD
 | --- | --- | --- |
 | Created | Formation recorded the payload and fixed the roles. | In Progress when the Assignee starts. |
 | In Progress | The Assignee is doing the initial work. | Done on success without a Tester, Submitted on delivery with a Tester, or Failed if the Assignee declares the task unachievable. |
-| Submitted | The Assignee delivered an output for the Tester and yielded the turn. The [task scope](WINGMAN.md#task-scope) is now fixed. | Testing when the Tester starts. |
+| Submitted | The Assignee delivered an output for the Tester and yielded the turn. The [task scope](FORMATION.md#task-scope) is now fixed. | Testing when the Tester starts. |
 | Testing | The Tester is checking the submission handed to it for this turn against the task's requirements. | Done if the Tester accepts the submission, or Findings Submitted if the Tester records issues. |
 | Findings Submitted | The Tester recorded one or more findings against that submission and yielded the turn. | Fixing when the Fixer starts. |
 | Fixing | The Fixer is addressing those findings. | Fix Submitted when the Fixer delivers the correction, or Failed if the Fixer declares the task unachievable. |
@@ -77,7 +77,7 @@ the task itself cannot be achieved. The Fixer can record this decision directly
 from **Fixing** with a reason.
 
 Each submission identifies the output being handed over. File attachments
-reference the [stored file](WINGMAN.md#file-storage) by its content hash
+reference the [stored file](FILES.md#file-storage) by its content hash
 and retain the original filename. The Tester's
 **Done** or **Findings Submitted** entry identifies the submission it
 evaluates and records the test result. Every transition appends a new
@@ -109,7 +109,7 @@ flowchart LR
 | User interruption | Stopped by User | The user ordered work to stop immediately. Hold all turns and retries. The user or an agent with authority over the work can resume the task before the cancellation cutoff. The user can cancel it explicitly. |
 | Task cancellation | Cancelled | Terminal for all roles. Applies on explicit user cancellation, expiry of the current user stop, or authorized Assignee replacement. Formation hard-stops any active turn and suppresses pending handoffs, resumes, and retries. |
 
-[Assignee replacement](WINGMAN.md#replacing-an-assignee) cancels the original
+[Assignee replacement](FORMATION.md#replacing-an-assignee) cancels the original
 task from any nonterminal status, including Testing or Fixing. Once any active
 turn is confirmed stopped, a linked successor starts at **Created** with a new
 Assignee and, optionally, a new Tester and Fixer together. It carries forward
@@ -118,7 +118,7 @@ the original task's work, testing, and fixing progress.
 A coding agent can choose Paused during In Progress, Testing, or Fixing.
 If it asks a question and can keep working, its current phase continues.
 The user and authorized agents can also explicitly stop or resume work
-under the [stop and resume rules](WINGMAN.md#stopping-and-pausing-task-work).
+under the [stop and resume rules](FORMATION.md#stopping-and-pausing-task-work).
 
 Blocked permanently ends the original task for every role. Any later
 attempt requires a newly created task and brand-new agent instances for

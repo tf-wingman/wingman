@@ -4,7 +4,7 @@ Wingman runs configurable agents through coding CLIs and connects them to
 communication platforms. The monorepo currently contains the backend and its
 directives.
 
-- [Wingman specification](DIRECTIVES/SPECS/WINGMAN.md)
+- [Wingman specifications](DIRECTIVES/SPECS/INDEX.md)
 - [Formation task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md)
 - [Open design drafts](DIRECTIVES/DRAFTS/README.md)
 

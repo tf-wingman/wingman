@@ -30,13 +30,13 @@ is responsible for resolving it.
 
 **Collecting a scope change while the Assignee works.** Suppose the user
 clarifies invoice rounding over three messages. The coordinator appends each
-clarification to the [task history](../SPECS/WINGMAN.md#formation-task-history) as a comment
+clarification to the [task history](../SPECS/FORMATION.md#formation-task-history) as a comment
 payload. The Assignee receives it. The PM could append a single amendment
 that cites those entries, states the new rule, and gives a worked example
 for the worker and reviewer. Routine
 comments and milestones leave the effective payload revision unchanged.
 
-The [task scope rule](../SPECS/WINGMAN.md#task-scope) determines when that
+The [task scope rule](../SPECS/FORMATION.md#task-scope) determines when that
 amendment can be submitted. The proposed amendment ID could let Formation
 recover delivery to the Assignee across a restart. The submission could
 identify the payload revision applied and the output produced.
@@ -59,7 +59,7 @@ the question on its task. The project's coordinator asks the user and
 records the answer on that task so work can resume. The team's shared
 context includes the relevant answer and file references. The private DM
 history stays with the user and coordinator. Direct replies and follow-ups
-use the routes in the [communication spec](../SPECS/WINGMAN.md#communication).
+use the routes in the [communication spec](../SPECS/CONVERSATIONS.md#communication).
 
 ## Shared records when a node disconnects
 

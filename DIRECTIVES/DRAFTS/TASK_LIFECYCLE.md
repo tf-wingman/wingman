@@ -1,6 +1,6 @@
 # Formation task details
 
-The [task history spec](../SPECS/WINGMAN.md#formation-task-history) defines
+The [task history spec](../SPECS/FORMATION.md#formation-task-history) defines
 the payloads. The [lifecycle spec](../SPECS/FORMATION_TASK_LIFECYCLE.md)
 defines the roles, statuses, and outcomes.
 
