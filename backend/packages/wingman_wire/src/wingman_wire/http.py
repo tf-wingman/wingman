@@ -22,6 +22,7 @@ from wingman_wire.config import ConfigManager
 from wingman_wire.database import Database, fingerprint
 from wingman_wire.errors import ApiError, install_errors
 from wingman_wire.models import ConfigPatch, ConfigResult, ConfigView, ErrorBody, Meta, Service
+from wingman_wire.protocol import FRAME_ADAPTER
 from wingman_wire.settings import Settings, load_settings
 
 
@@ -132,6 +133,12 @@ def create_service(
             else None,
         )
         return representation(request, body)
+
+    if service in ("formation", "hangar"):
+
+        @app.get(f"{settings.api_prefix}/protocol/schema")
+        async def protocol_schema(request: Request):
+            return representation(request, FRAME_ADAPTER.json_schema())
 
     def validate_config_node(node_id):
         if service != "hangar":
