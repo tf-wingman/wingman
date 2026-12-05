@@ -9,7 +9,7 @@
 - **Hangar node / Node** — A member of the cluster identified by `username@hostname`, with its own agent runtime and Coordinator.
 - **Main node** — The cluster's designated primary node, where the Wingman agent usually runs.
 - **Secondary node** — Any additional node in the cluster. It runs its own agents and uses the same shared services as Main.
-- **Pillar** — A Project Wingman module with its own responsibility, such as storing files or scheduling task work.
+- **Module** — A component within a service that owns a distinct responsibility, such as Hangar's agent harness.
 
 ## Agents and groups
 
@@ -24,19 +24,19 @@
 
 ## Agent runtime and shared records
 
-- **Agent harness** — The pillar that creates agent instances, manages their workspaces, and assembles the instructions and input for each turn.
+- **Agent harness** — The Hangar module that creates agent instances, manages their workspaces, and assembles the instructions and input for each turn.
 - **Coding-agent connector** — A module that controls a specific coding tool through Hangar's common interface for threads, turns, results, and interruptions.
 - **Coding-tool thread** — The thread one agent instance uses in its coding tool for its lifetime. The process can restart on that same thread.
-- **Communication adapter** — The Hangar module for one chat platform. It sends and receives DM text and files and reports delivery outcomes.
+- **Communication adapter** — A platform-specific submodule of Hangar's communication adapters. It sends and receives DM text and files and reports delivery outcomes.
 - **Conversation** — Hangar's ordered record of the inputs sent to one agent instance's coding-tool thread and the questions, turn results, and errors it returns. For a chat-facing agent, it also preserves the exchange across its DMs.
-- **Hive Memory** — The pillar that shares knowledge distilled from agent Conversations, including where each learning came from and where it applies.
+- **Hive Memory** — The Hangar module that shares knowledge distilled from agent Conversations, including where each learning came from and where it applies.
 - **Shared dictionary** — The part of Hive Memory that records the Commander's vocabulary and expressions, distinguishing stated meanings from tentative interpretations.
-- **Files** — The pillar that stores immutable files and retrieves them by content hash. Identical bytes share one stored file.
+- **Files** — The service that stores immutable files and retrieves them by content hash. Identical bytes share one stored file.
 - **Attachment** — A reference to a stored file that carries its content hash and the filename used when it was attached.
 
 ## Projects and tasks
 
-- **Formation** — The pillar that records projects and tasks, schedules task work, and pushes updates and handoffs to the assigned agents.
+- **Formation** — The service that records projects and tasks, schedules task work, and pushes updates and handoffs to the assigned agents.
 - **Project** — A named unit of work in Formation with a workspace directory and one Project Manager.
 - **Project Library** — An indexed collection of reference documents for one Formation project.
 - **Shared Library** — Formation's indexed collection of reference documents available to agents across all its projects.
