@@ -2,27 +2,24 @@
 
 ## Formation projects and scheduling
 
-Formation owns shared project data, task scheduling, and coordination across
-agents. Every project requires a name, a workspace directory, and exactly one
-Project Manager. The manager can run on any node and keeps track of the
-project's tasks, documents, notes, and status. Optional project resources
-include a database, a cache, and directories for builds or artifacts.
+Every Formation project has a name, a workspace directory, and exactly one
+[Project Manager](AGENT_GROUPS.md). Optional resources include a database,
+a cache, and build or artifact directories.
 
-When the Commander takes an inquiry to Wingman or a node Coordinator, the
-addressed agent identifies the project and works with its Project Manager.
-The agent harness implements project selection. Specialists can help the
-manager prepare a task. Formation dispatches its working turns to Drones.
+Wingman or the Coordinator receiving the Commander's inquiry identifies
+the relevant project. The agent harness implements project selection.
 
 | Topic | Open specification question |
 | --- | --- |
-| Projects | Which agents create projects or follow them in addition to the assigned Project Manager? |
+| Projects | Which agents can create a project? Who else can follow its work? |
 | Dependencies | What makes a dependent task eligible? What happens if a prerequisite fails or two tasks depend on each other? |
 | Reminders | Who records when a reminder is due or delivered? What happens if Wingman restarts between those events? The [DM routing rules](CONVERSATIONS.md#communication) determine where the user-facing agent sends it. |
 
 ## Formation task history
 
-Agents record requests, questions, answers, progress, and outputs on the
-relevant task. Formation acts as scheduler and message queue. It listens
+All agents coordinate work through Formation tasks, recording requests,
+questions, answers, progress, and outputs on the relevant task.
+Formation acts as scheduler and message queue. It listens
 for changes across all tasks and uses each task's lifecycle and role
 assignments to decide which agent should receive work. Task delivery is
 push-only. Coding agents do not poll Formation or initiate their own turns.
@@ -109,8 +106,9 @@ Once any active turn is confirmed stopped, work can begin on the successor.
 It starts at **Created** with a new set of workers. A new Assignee takes over,
 with a new Tester and Fixer if the successor calls for testing. The usual
 role presets still apply.
-Each new worker starts its own [thread and Conversation](AGENT_INSTANCES.md#agent-invocation).
-The successor's description summarizes what changed, completed and partial work,
-test results, open findings, fixes attempted, and what remains. Its attachments reference
-the relevant outputs. For example, if the original task stops during Fixing,
+Each new worker starts a fresh coding-tool thread and Conversation.
+The new Assignee receives the successor task's payload. Its description
+summarizes what changed, completed and partial work, test results, open
+findings, fixes attempted, and what remains. Its attachments reference the
+relevant outputs. For example, if the original task stops during Fixing,
 the new Assignee receives the findings and the partial fix recorded so far.

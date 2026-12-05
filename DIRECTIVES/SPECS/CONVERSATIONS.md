@@ -2,14 +2,8 @@
 
 ## Conversation
 
-Every Agent Instance has one **Conversation**, its ordered history stored in
-PostgreSQL. This applies to every group, including Drones that never receive a
-DM. The Conversation belongs to exactly one instance and its coding-tool
-thread. It survives the end of a process and remains on record if the thread is
-lost. A new instance starts a new thread and Conversation.
-
-Formation owns the task history that participants share. The harness can
-use relevant entries from the agent's Conversation when preparing a turn.
+Every instance has a Conversation stored in PostgreSQL, even if it has no
+chat account. Formation owns the task history shared among participants.
 
 ## Communication
 
@@ -45,12 +39,8 @@ identifies the addressed Agent Instance.
   recently messaged this agent as of send time. Only an incoming user
   message changes that destination.
 
-If the Commander sends Wingman a draft on Telegram and Wingman identifies
-two issues, the Commander can open Discord and ask “How would you fix the
-second one?” Wingman answers in Discord using the draft and its earlier reply.
-The Telegram exchange stays visible in Telegram. Switching apps does not
-repost earlier messages or files. A later reminder also goes to Discord
-if that is still where the Commander last messaged Wingman.
+Switching platforms does not repost earlier messages or files. For example,
+the Commander can ask on Discord about a draft previously sent on Telegram.
 
 ### Open communication questions
 
