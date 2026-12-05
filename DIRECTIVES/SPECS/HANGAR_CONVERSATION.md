@@ -1,7 +1,7 @@
 # Conversation
 
-Hangar keeps one ordered Conversation in PostgreSQL for each Agent Instance,
-including instances without a chat account. The coding-tool thread executes
+Hangar keeps one ordered, append-only Conversation in PostgreSQL for each Agent
+Instance, including instances without a chat account. The coding-tool thread executes
 the work. A complete mirror of that thread is the upper bound for Conversation
 coverage. The current scope covers these inputs and outcomes.
 

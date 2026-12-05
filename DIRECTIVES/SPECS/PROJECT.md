@@ -4,6 +4,10 @@ Project Wingman is a self-hosted agentic factory for work such as coding,
 research, legal review, and financial audit. Every agent uses a coding tool.
 Examples include Codex, OpenCode, Claude Code, and Antigravity.
 
+Work with agents is append-only. Preserve what an agent received and add
+corrections or new instructions as new messages or Task updates.
+[Conversation](HANGAR_CONVERSATION.md) · [Task](FORMATION_TASK.md)
+
 ## Services
 
 | Service | Responsibility |
