@@ -1,11 +1,14 @@
 # Hive Memory
 
-Knowledge belongs to the hive. An agent can recall what another agent
-learned, along with the source and context needed to judge where it applies.
-A dictionary entry can distinguish the user's stated meaning from an agent's
-tentative interpretation. The originating DM history stays scoped to the
-user and coordinator. Cross-platform DM continuity works independently of
-memory extraction.
+Hive Memory distills knowledge from the Conversations of agents across the
+cluster. Every agent can contribute and recall learnings, including those
+from other agents, with their source and the context in which they apply.
+The underlying Conversation stays with its originating instance.
+
+The shared dictionary records the Commander's vocabulary, expressions, and
+quirks. An entry distinguishes the Commander's stated meaning from an agent's
+tentative interpretation. Cross-platform DM continuity comes directly from
+the agent's Conversation and works independently of extraction into Hive Memory.
 
 How observations enter Hive Memory and how tentative dictionary entries
 are confirmed or corrected remain open.

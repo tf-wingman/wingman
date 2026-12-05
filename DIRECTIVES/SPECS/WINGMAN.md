@@ -18,9 +18,11 @@ Formation service and Files storage. On a single node these components
 can run together. The current scope assumes the cluster stays intact and
 its nodes remain connected.
 
-The initial backend runs in one process with SQLite. Formation's internal
-queue technology is an implementation choice. Redis is an option if a
-measured workload needs cross-process event delivery.
+The current backend foundation runs in one process and checks SQLite at
+startup. The specified store for each Agent Instance's Conversation is
+PostgreSQL. Formation's internal queue technology is an implementation
+choice. Redis is an option if a measured workload needs cross-process
+event delivery.
 
 ## User responsibilities
 
@@ -54,8 +56,8 @@ instructions and files selected for the review. Conversations keeps the DM excha
 The backend is one installable Python component under `backend/`, with a
 FastAPI entry point. The service takes an explicit TOML file. Deployment
 configuration and raw credentials live outside the repository. The backend
-verifies its configured SQLite database at startup and exposes `GET /health`.
+exposes `GET /health`.
 
 The first backend foundation provides service configuration and health.
-Agent turns, chat adapters, and memory extraction are specified for future
-implementation.
+Agent turns, PostgreSQL Conversation storage, chat adapters, and memory
+extraction are specified for future implementation.

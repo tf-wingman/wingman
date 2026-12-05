@@ -1,39 +1,59 @@
 # Agent instances and coding tools
 
+## Agent templates
+
+An Agent Template defines the instructions and default coding-tool settings
+used to start an agent. Project Wingman supplies templates, and the Commander
+can provide their own. For example, a template for a financial auditor could
+instruct the agent to reconcile ledger entries against source documents.
+Each template specifies a default model and reasoning effort.
+
+The harness creates each instance from a template. The template applied at
+initialization is fixed for that instance's lifetime. Edits to the reusable
+template apply to newly created instances. The template format and the
+filename for its instructions remain open.
+
 ## Agent invocation
 
-An agent template is a reusable definition of a role, instructions, and
-coding-agent configuration. The harness spawns transient agent instances
-from templates. Each instance has its own stable agent ID and display name.
-Two agents spawned from the same template have distinct identities.
+Each Agent Instance has a stable ID, a display name, and exactly one
+[Agent Group](AGENT_GROUPS.md). Two instances created from the same
+template have distinct identities. Every fresh instance receives a new ID.
 
-Agents coordinate their work on Formation tasks. Formation pushes a worker
-turn to the harness of the Drone assigned to the active task role.
-The harness combines the task input with the agent's instructions and
-relevant hive knowledge, then invokes the coding CLI.
-A provider process can stop while its agent ID remains on record for
-attribution. A fresh instance receives a new ID even if it uses the same
-template.
+| Part of an instance | Lifetime |
+| --- | --- |
+| Coding tool and thread | At initialization the instance binds to its own thread in one coding tool. Only that instance uses the thread. Loss of the thread ends the instance. |
+| Conversation | The instance has one ordered history in PostgreSQL, paired with its thread. A new instance starts its own Conversation. |
+| Agent Template | The instance keeps the template and instructions it started with. |
+| Model and reasoning effort | Start with the template defaults or override them at initialization. Either setting can change at any time within the bound coding tool's supported options. The thread and instance keep their identities. |
 
-The template format is open. One option is a TOML entry with the template
-ID, provider settings, and a path to a Markdown instruction file. Whether
-edits apply on the next turn or only in a new conversation is undecided.
+Agents run when they have work. A coding-tool process can exit between
+turns. If its thread survives, the same instance can continue when it
+receives input. If the thread is lost, the stored Conversation and agent ID
+remain available as records of the former instance.
 
-### Agent templates
+Formation pushes a task turn to the harness of the Drone assigned to the
+active task role. The harness assembles the turn's context from the
+instance's instructions, the task payload or appendage, relevant
+Conversation history, and Hive Memory. It invokes the coding tool on the
+instance's bound thread.
 
-Built-in and Commander-provided templates can describe a specialty such as
-accounting or backend engineering. Each instance has one [Agent Group](AGENT_GROUPS.md).
-Formation records [Creator, Assignee, Tester, and Fixer](FORMATION_TASK_LIFECYCLE.md#roles-at-creation)
-on individual tasks.
+On [Assignee replacement](FORMATION.md#replacing-an-assignee), the new Drone
+receives the successor task's payload, including relevant progress and output
+references. It starts with a fresh coding-tool thread and a fresh Conversation.
+The old instance's thread and Conversation stay with the old instance.
 
 ## Coding agent control
 
-The common connector contract covers starting or resuming a session, running
+Codex, OpenCode, Claude Code, and Antigravity are examples of coding tools
+on which a Wingman agent can be based, including for non-coding work.
+
+The common connector contract covers starting or resuming a thread, running
 a turn, streaming results, interrupting, and closing. The harness supplies
 the prompt, task context, and attachment references. Each connector exposes
 its supported capabilities, streams provider turn events, and reports process
-failures. Codex is the initial connector. Live support for each provider
-requires verifying its capabilities against the installed CLI.
+failures. Codex is the initial connector. The table lists the planned
+interfaces. Live support for each provider requires verifying its
+capabilities against the installed CLI.
 
 An agent can receive a task turn from Formation without a chat account.
 When Formation dispatches work after a pause or restart, the agent continues
@@ -42,9 +62,10 @@ that work, Wingman reports the failure on the task. For example, a Fixer
 can pause on task A, work on B, and receive an answer on A after a harness
 restart. Formation dispatches it with A's context, files, and answer.
 
-Work from other tasks and private DMs stays separate. A coordinator can
-share relevant instructions and files by adding them to the task. A failed
-attempt to resume a DM preserves the original conversation and its history.
+Formation supplies inputs for the addressed task. Each task keeps its own
+files and updates even if the same Drone also works on another task. An
+agent can share selected instructions and files from a DM by adding them
+to the task. A failed attempt to resume a DM preserves its recorded history.
 
 | Connector | Programmatic interface |
 | --- | --- |

@@ -1,5 +1,18 @@
 # Conversations and chat adapters
 
+## Conversation
+
+Every Agent Instance has one **Conversation**, its ordered history stored in
+PostgreSQL. This applies to every group, including Drones that never receive a
+DM. The Conversation belongs to exactly one instance and its coding-tool
+thread. It survives the end of a process and remains on record if the thread is
+lost. A new instance starts a new thread and Conversation.
+
+Use **context** for the information the harness supplies for a particular
+turn. A task payload, a file reference, a recalled learning, and earlier
+Conversation entries can all contribute to that context. Formation owns the
+task history that participants share.
+
 ## Communication
 
 These rules apply to Telegram, Discord, and every future chat platform.
@@ -46,7 +59,7 @@ if that is still where the Commander last messaged Wingman.
 
 | Situation | What remains open |
 | --- | --- |
-| A coordinator acknowledges a request on Telegram, then the user messages it on Discord. | Does the finished answer still belong to the original request, or is it a follow-up? |
+| A Coordinator acknowledges a request on Telegram, then the user messages it on Discord. | Does the finished answer still belong to the original request, or is it a follow-up? |
 | A reminder is due before the first DM, or the chosen destination is unreachable. | Should the message stay pending? When may delivery retry or use a different destination? |
 | A coding session restarts or runs out of context. | How much of the recorded DM history must the harness restore to the turn? |
 | A platform message is edited, its attachment is deleted, or the download link expires. | What can the agent quote or reopen from that exchange? Attachments already stored in Files follow the [immutable storage rules](FILES.md#file-storage). |

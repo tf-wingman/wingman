@@ -108,6 +108,7 @@ Once any active turn is confirmed stopped, work can begin on the successor.
 It starts at **Created** with a new set of workers. A new Assignee takes over,
 with a new Tester and Fixer if the successor calls for testing. The usual
 role presets still apply.
+Each new worker starts its own [thread and Conversation](AGENT_INSTANCES.md#agent-invocation).
 The successor's description summarizes what changed, completed and partial work,
 test results, open findings, fixes attempted, and what remains. Its attachments reference
 the relevant outputs. For example, if the original task stops during Fixing,
