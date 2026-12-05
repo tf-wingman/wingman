@@ -34,10 +34,13 @@ Wingman has seven pillars. Each pillar is a decoupled module with a distinct res
 
 ## State and configuration
 
+Wingman, Formation, and Files share one PostgreSQL database with service-owned
+schemas. [Database spec](DATABASE.md)
+
 The current backend is one installable Python component under `backend/`.
-Its FastAPI process takes an explicit TOML configuration, checks SQLite at
-startup, and exposes `GET /health`. Deployment configuration and raw
-credentials live outside the repository.
+Its FastAPI process takes an explicit TOML configuration and exposes
+`GET /health`. Deployment configuration and raw credentials live outside
+the repository.
 
 Agent turns, chat adapters, PostgreSQL Conversation storage, and memory
 extraction are specified for future implementation.
