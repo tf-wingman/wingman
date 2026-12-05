@@ -5,6 +5,18 @@ several nodes. The Wingman monorepo in `main/` owns the agent runtime,
 Tasks (Formation), and Files. The backend uses Python, FastAPI, and SQLite.
 Deployment determines which components run on each node.
 
+## Deployment
+
+On one PC, the runtime, Formation, and Files can run together. In a
+cluster, each agent node runs its own runtime. Formation can run on a
+primary and standby, and nodes can use the same Files catalog and storage.
+The promotion policy and file availability during a split remain design
+questions.
+
+The initial backend runs in one process with SQLite. Formation's internal
+queue technology is an implementation choice. Redis is an option if a
+measured workload needs cross-process event delivery.
+
 ## User responsibilities
 
 1. **Cluster ownership.** Each Wingman cluster has one human user, who
@@ -28,12 +40,17 @@ A provider process can stop while its agent ID remains on record for
 attribution. A fresh instance receives a new ID even if it uses the same
 template.
 
+The template format is open. One option is a TOML entry with the template
+ID, provider settings, and a path to a Markdown instruction file. Whether
+edits apply on the next turn or only in a new conversation is undecided.
+
 ## Node coordinators
 
 Each node runs its own coordinators. Each coordinator is a distinct agent
 with its own chat accounts. Its conversation history and last-used DM are
 specific to each user who talks to it. Local conversations can continue
-when the node loses contact with the rest of the cluster.
+when the node loses contact with the rest of the cluster. On reconnection,
+each coordinator retains its own history and last-used DM.
 
 A coordinator on the master node may also be granted permission to
 coordinate project work across nodes. Those nodes keep
@@ -70,6 +87,22 @@ Each attachment carries the content hash and its original filename. Identical
 bytes share one stored file even when attached under different names. Changed
 bytes produce a different hash and a separate immutable file, even under the
 same filename. Files maintains no document versions.
+
+If an Assignee submits a file and then edits its local copy, a Tester on
+another node retrieves the bytes the Assignee submitted. An interrupted
+upload cannot publish an attachment to a missing file.
+
+## Formation projects and scheduling
+
+Formation owns shared project data, task scheduling, and coordination across
+agents. Its task dispatch rules are defined below. The following project
+and reminder behaviors remain open.
+
+| Topic | Open specification question |
+| --- | --- |
+| Projects | What does a project record contain, and which agents can create or observe its work? |
+| Dependencies | What makes a dependent task eligible? What happens if a prerequisite fails or two tasks depend on each other? |
+| Reminders | Who records when a reminder is due or delivered? What happens if Wingman restarts between those events? The [DM routing rules](#communication) determine where the coordinator sends it. |
 
 ## Formation task history
 
@@ -157,6 +190,10 @@ yields. Replacing an assignee leaves an ongoing review with its tester.
 ## Communication
 
 These rules apply to Telegram, Discord, and every future chat platform.
+Each platform has its own adapter subpackage. A shared interface carries
+message text and attachment references to the harness. The adapter supplies
+the sending platform, username, and originating DM. The receiving account
+identifies the coordinator.
 
 - **Who users can reach.** Only agents whose role includes talking to users
   and coordinating other agents can receive direct messages (DMs) from users.
@@ -196,19 +233,34 @@ The Telegram exchange stays visible in Telegram. Switching apps does not
 repost earlier messages or files. A later reminder also goes to Discord
 if that is still where the manager last messaged the agent.
 
-The [communication discussion](../PLANS/WINGMAN_BACKEND.md#communication-discussion)
-tracks the remaining decisions about DM handling.
+### Open communication questions
+
+| Situation | What remains open |
+| --- | --- |
+| A coordinator acknowledges a request on Telegram, then the user messages it on Discord. | Does the finished answer still belong to the original request, or is it a follow-up? |
+| A reminder is due before the first DM, or the chosen destination is unreachable. | Should the message stay pending? When may delivery retry or use a different destination? |
+| A coding session restarts or runs out of context. | How much of the recorded DM history must the harness restore to the turn? |
+| A platform message is edited, its attachment is deleted, or the download link expires. | What can the agent quote or reopen from that exchange? Attachments already stored in Files follow the [immutable storage rules](#file-storage). |
+
+The initial adapters cover DM text and files. Platform-specific attachment
+handling and the bot or full-account choice remain open. Discord voice rooms
+would require expanding the DM-only scope.
 
 ## Coding agent control
 
 The common connector contract covers starting or resuming a session, running
-a turn, streaming results, interrupting, and closing. Each connector exposes
-its supported capabilities.
+a turn, streaming results, interrupting, and closing. The harness supplies
+the prompt, task context, and attachment references. Each connector exposes
+its supported capabilities, streams provider turn events, and reports process
+failures. Codex is the initial connector. Live support for each provider
+requires verifying its capabilities against the installed CLI.
 
 An agent can receive a task turn from Formation without a chat account.
 When Formation dispatches work after a pause or restart, the agent continues
 on the intended task with that task's context, files, and updates. If it cannot resume
-that work, Wingman reports the failure on the task.
+that work, Wingman reports the failure on the task. For example, a Fixer
+can pause on task A, work on B, and receive an answer on A after a harness
+restart. Formation dispatches it with A's context, files, and answer.
 
 Work from other tasks and private DMs stays separate. A coordinator can
 share relevant instructions and files by adding them to the task. A failed
@@ -228,9 +280,10 @@ https://code.claude.com/docs/en/cli-reference
 
 ## State and configuration
 
-The service takes an explicit TOML file. Deployment configuration and raw
-credentials live outside the repository. The first backend verifies its
-configured SQLite database at startup and exposes `GET /health`.
+The backend is one installable Python component under `backend/`, with a
+FastAPI entry point. The service takes an explicit TOML file. Deployment
+configuration and raw credentials live outside the repository. The backend
+verifies its configured SQLite database at startup and exposes `GET /health`.
 
 Knowledge belongs to the hive. An agent can recall what another agent
 learned, along with the source and context needed to judge where it applies.
@@ -239,5 +292,9 @@ tentative interpretation. The originating DM history stays scoped to the
 user and coordinator. Cross-platform DM continuity works independently of
 memory extraction.
 
+How observations enter Hive Memory and how tentative dictionary entries
+are confirmed or corrected remain open.
+
 The first backend foundation provides service configuration and health.
-Agent turns, chat adapters, memory extraction, and voice remain planned.
+Agent turns, chat adapters, and memory extraction are specified for future
+implementation.

@@ -128,6 +128,7 @@ pending handoff continues with its intended recipient. If the task was
 already Paused, restore Paused with its original reason.
 
 The cutoff applies only while that particular user stop is in effect.
+The duration of the cutoff remains open.
 A late cutoff from an earlier stop or a late result from an interrupted
 turn cannot advance the task. Explicit cancellation or expiry of the
 current stop closes the task as Cancelled. All four terminal statuses
