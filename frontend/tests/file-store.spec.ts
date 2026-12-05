@@ -1,0 +1,208 @@
+import { test, expect } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
+const api = "https://127.0.0.1:58412/files-api/api/v1";
+const contract = "Signed agreement.\n".repeat(6000);
+const contractHash = createHash("sha256").update(contract).digest("hex");
+const ledger = "account,balance\ncash,100\n";
+const ledgerHash = createHash("sha256").update(ledger).digest("hex");
+
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript((endpoint) => {
+    localStorage.setItem("wingman-file_store-endpoint", endpoint);
+  }, api);
+});
+
+test("live catalog, aliases, original download and deep-link reload", async ({
+  page,
+}) => {
+  const mutations: string[] = [];
+  page.on("request", (request) => {
+    if (!["GET", "HEAD"].includes(request.method()))
+      mutations.push(request.method());
+  });
+  await page.goto("files?name=ledger.csv");
+  await page.getByRole("link", { name: "ledger.csv", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "ledger.csv", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("account,balance\ncash,100", { exact: false }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "opening-balances.csv", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "opening-balances.csv", exact: true }),
+  ).toBeVisible();
+  const pending = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Download original", exact: true })
+    .click();
+  const downloaded = await pending;
+  expect(downloaded.suggestedFilename()).toBe("opening-balances.csv");
+  expect(
+    createHash("sha256")
+      .update(await readFile((await downloaded.path())!))
+      .digest("hex"),
+  ).toBe(ledgerHash);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "opening-balances.csv", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to files" }).click();
+  await expect(page.getByLabel("Filename", { exact: true })).toHaveValue(
+    "ledger.csv",
+  );
+  expect(mutations).toEqual([]);
+});
+
+test("large catalog stays paged and truncated preview preserves the original", async ({
+  page,
+}) => {
+  await page.goto("files");
+  await expect(page.locator("tbody tr")).toHaveCount(50);
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(50);
+  expect(new URL(page.url()).searchParams.has("cursor")).toBeTruthy();
+  await page.getByRole("button", { name: "Previous page" }).click();
+  await expect(
+    page.getByRole("link", { name: "ledger.csv", exact: true }),
+  ).toBeVisible();
+  await page.goto(`files/${contractHash}?filename=agreement.txt`);
+  await expect(
+    page.getByText("Excerpt truncated.", { exact: false }),
+  ).toBeVisible();
+  await expect(page.locator(".preview pre")).not.toHaveText(contract);
+  const pending = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Download original", exact: true })
+    .click();
+  const downloaded = await pending;
+  expect(await readFile((await downloaded.path())!, "utf8")).toBe(contract);
+});
+
+test("superseded preview cannot replace the selected file", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let seen!: () => void;
+  const received = new Promise<void>((resolve) => {
+    seen = resolve;
+  });
+  await page.route(`**/files/${contractHash}/preview`, async (route) => {
+    seen();
+    await blocked;
+    await route
+      .fulfill({
+        json: {
+          kind: "text",
+          state: "ready",
+          text: "STALE PREVIEW",
+          truncated: false,
+        },
+      })
+      .catch(() => {});
+  });
+  await page.goto(`files/${contractHash}`);
+  await received;
+  await page.getByRole("link", { name: "ledger.csv", exact: true }).click();
+  await expect(page.locator(".preview pre")).toContainText("cash,100");
+  release();
+  await expect(page.locator(".preview pre")).not.toContainText("STALE PREVIEW");
+});
+
+test("Config retains a conflicting draft and reads back the applied revision", async ({
+  page,
+}) => {
+  await page.goto("config");
+  const input = page.getByLabel("Preview limit (bytes)");
+  await expect(input).toBeVisible();
+  await input.fill("128");
+  await page.evaluate(async (base) => {
+    const current = await fetch(`${base}/config`);
+    const data = await current.json();
+    const result = await fetch(`${base}/config`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": current.headers.get("ETag")!,
+        "Idempotency-Key": crypto.randomUUID(),
+      },
+      body: JSON.stringify({
+        actor: { kind: "commander" },
+        target: data.target,
+        changes: { preview_byte_cap: 80 },
+      }),
+    });
+    if (!result.ok) throw new Error("Concurrent edit fixture failed");
+  }, api);
+  await page.getByRole("button", { name: "Review changes" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Review changes" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Review changes" }).click();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Config changed since it was read",
+  );
+  await expect(input).toHaveValue("128");
+  await page.getByRole("button", { name: "Review changes" }).click();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Configuration applied" }),
+  ).toHaveText("Configuration applied and read back.");
+  await expect(input).toHaveValue("128");
+  await page.reload();
+  await expect(page.getByLabel("Preview limit (bytes)")).toHaveValue("128");
+});
+
+test("unavailable originals keep metadata and offer download recovery", async ({
+  page,
+}) => {
+  await page.goto("files?name=archive-00001.bin");
+  await page
+    .getByRole("link", { name: "archive-00001.bin", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "archive-00001.bin", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Download original", exact: true })
+    .click();
+  await expect(
+    page.getByText("The original is unavailable.", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Retry", exact: true }).last(),
+  ).toBeVisible();
+});
+
+test("wrong service and incompatible API preserve a usable connection form", async ({
+  page,
+}) => {
+  await page.route("**/meta", (route) =>
+    route.fulfill({
+      json: {
+        service: "formation",
+        api_major: 2,
+        deployment: { id: "fixture", label: "Wrong service" },
+        node: null,
+        public_web_bases: {},
+      },
+    }),
+  );
+  await page.goto("files");
+  await expect(page.getByRole("alert")).toContainText(
+    "expects file_store API 1",
+  );
+  await expect(page.getByRole("alert")).toContainText("formation API 2");
+  await expect(page.getByLabel("API URL")).toHaveValue(api);
+});
