@@ -24,6 +24,7 @@ is responsible for resolving it.
 | Specialist (domain expert) | Research questions, answer workers on their tasks, and prepare briefs or acceptance criteria for work that needs domain expertise. |
 | Worker | Carry out an assigned task, ask questions on it, and return evidence for its definition of done. |
 | Tester (when assigned) | Check the submitted version against the agreed criteria and record the result. |
+| Fixer (when a tester is assigned) | Address the tester's findings and submit the corrected output for another check. |
 
 ## Where a real project can get stuck
 

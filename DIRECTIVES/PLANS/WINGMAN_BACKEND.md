@@ -31,12 +31,12 @@ executes the invocation and exposes provider turn events.
 6. Pass the [initial task payload](../SPECS/WINGMAN.md#formation-task-history)
    from Formation to the assignee's harness for prompt assembly. Append
    comments to the task and supply them to the active worker's context.
-   Support the two [assignee and tester workflows](../SPECS/WINGMAN.md#assignee-and-tester-turns).
-   Apply the
-   [task stop and pause rules](../SPECS/WINGMAN.md#stopping-and-pausing-task-work).
-   Settle the remaining forward-only lifecycle statuses and how fixed
-   participants receive work and append changes. Leave the queue or
-   publish/subscribe implementation open.
+   Implement the [Formation task lifecycle](../SPECS/FORMATION_TASK_LIFECYCLE.md).
+   Validate role assignments at creation, offer the suggested presets, and
+   dispatch each turn to the agent holding its role. Append each handoff
+   and verdict. Track the active phase for resumption and enforce stops
+   before dispatching the next turn. Choose the cancellation cutoff and
+   how to notify Formation when it expires. The delivery mechanism remains open.
 
 ## Deployment
 
@@ -102,16 +102,24 @@ Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 
 ## Verification
 
-Trace one task through a model timeout, resumption, and delivery by the
-same assignee. Check that the timeout produces Paused with a reason and
-that delivery advances the task for review. Exercise hard-stop signals
-from authorized and unauthorized agents. Verify that only the authorized
-signal stops the work and that a queued retry respects the stop.
+Exercise all six valid role arrangements, including a self-testing assignee
+with a separate fixer. Reject a lone tester, a lone fixer, and edits to
+fixed roles. Trace a Direct task to Done and Failed. On tested tasks,
+exercise a first-pass success, two rounds of findings before a pass, and
+an explicit unachievable decision. Check the author, acting role, and
+submitted output on every handoff, including when one agent fills all roles.
 
-Verify that a tester starts work only after the assignee yields. Starting
-the review issues no hard stop. Separately, trace an
-[assignee replacement](../SPECS/WINGMAN.md#replacing-an-assignee) and check
-that work on the linked successor begins after the prior assignee stops.
+Interrupt initial work, testing, and fixing with a recoverable pause. Check
+the reason, restored phase, and agent on resumption. Exercise authorized
+and unauthorized agent hard stops. Verify that a queued retry respects an
+active stop. A definitive block must end the task even with a retry pending.
+Exercise a user stop both during a turn and between turns. Try explicit
+cancellation while active, explicit cancellation while stopped, and cutoff
+expiry. Verify that a late worker result or timer cannot restart work.
+
+Verify that normal role handoffs never start overlapping work. Separately,
+trace an [assignee replacement](../SPECS/WINGMAN.md#replacing-an-assignee)
+and check that work on the linked successor begins after the prior assignee stops.
 
 Trace a document through the planned single-node and two-node deployments.
 A user uploads it and a coordinator references its version in
@@ -123,8 +131,9 @@ an authorized user can later find the file without knowing the original DM or ta
 Append a specialist's answer with a file while the assignee works, a second
 comment between submission and review, and a text-only comment during testing.
 Check that the assignee sees the first answer in context and the tester sees
-the intervening and live updates in order. Verify that author and attachment
-references survive the handoff and only one worker acts on the task at a time.
+the intervening and live updates in order. During a fix, append an updated
+example and check that the fixer sees it in context. Verify that authors
+and attachment references survive every handoff.
 
 Test two disconnected nodes with distinct agent chat accounts and the same
 user entry. Give the user different Discord and Telegram usernames. Each

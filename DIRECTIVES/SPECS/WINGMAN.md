@@ -60,9 +60,9 @@ Formation sends the task payload to the assignee's harness, which uses
 these three fields to build the prompt. Project, participant, and timestamp
 metadata stay outside the payload for routing, attribution, and tracking.
 
-At creation each task has one creator, one assignee, and optionally one
-tester. These roles reference specific agent instances. All three choices
-are fixed for the life of the task, including an omitted tester.
+At creation each task has one creator and one assignee. The tester and
+fixer are either both assigned or both absent. Every role references a
+specific agent instance and is immutable. One instance can hold several roles.
 
 Formation gives the task a stable ID and appends creation and every
 subsequent change to its history. Tasks and history entries cannot be
@@ -76,8 +76,9 @@ appended to the task. Its `payload` contains exactly two fields.
 - `comment` holds the author's text.
 - `attachments` is an ordered list of file-version references and can be empty.
 
-At most one agent works on a task at a time, either the assignee or the
-tester. Other participants can append comments while that agent works.
+At most one role works on a task at a time. The assignee does the initial
+work, the tester checks submissions, and the fixer addresses findings.
+Other participants can append comments while the active agent works.
 Its harness incorporates new comments from others into its ongoing context
 in task history order. A comment posted between turns remains on the task
 for the next worker. Posting a comment does not transfer the turn.
@@ -85,57 +86,33 @@ for the next worker. Posting a comment does not transfer the turn.
 The current task view reflects the accumulated changes. An earlier
 revision shows what the task said at that point in its history.
 
-The lifecycle moves forward only. A terminal status is final. To continue
-work that would require reopening a task, create a new task and include
-the earlier task ID in its related-task metadata array.
-
-### Assignee and tester turns
-
-The task workflow assumes each participating agent remains accessible
-and can resume whenever its turn comes again.
-
-On a task with a tester, the assignee submits its result and yields the
-work to the tester. If testing finds an issue, one of two workflows applies.
-
-- **Assignee fixes** (default). The tester records findings and yields to
-  the original assignee. The assignee submits the correction and yields
-  to the tester again. The tester accepts the result when it passes.
-- **Tester fixes**. The tester keeps the turn, fixes the issue, checks the
-  result, and closes the task. Checking its fix is part of the tester's
-  instructions and requires no further handoff.
-
-A task without a tester skips testing. Results and findings retain the
-authoring agent's identity in task history.
+The [Formation task lifecycle](FORMATION_TASK_LIFECYCLE.md) defines role
+presets, handoffs, and outcomes. Every review and fix advances the history.
+Each participating agent remains accessible and can resume on its next turn.
+A terminal status is final. To continue that work, create a new task and
+include the earlier task ID in its related-task metadata array.
 
 ### Stopping and pausing task work
 
-An agent finishes its assigned work itself. To stop that agent before it
-finishes, another agent with authority over the work must send it a hard-stop
-signal. Record who issued the signal and when the targeted work actually
-stopped. When the agent finishes its work, its result advances to the next
-lifecycle step, including testing if applicable.
-
-Whenever work stops before it is finished, Formation sets the task status
-to **Paused** and appends the reason and the phase reached. This covers a
-model timeout, a cybersecurity flag that halts execution, waiting for a
-follow-up answer, a blocker, or a hard stop that took effect.
-
-Paused is nonterminal and preserves the assignment and progress already
-made. When work resumes, append a resumption entry and continue the same
-phase with the same agent. Pauses can recur. A retry must respect any
-hard stop still in force. Terminal tasks stay closed.
+A worker yields its turn when it finishes. An agent ordering another
+agent to stop unfinished work needs authority over that work. Record who
+issued the signal and when execution actually stopped. Recoverable pauses
+preserve the active phase. Formation enforces task-wide stops across all
+roles, including pending handoffs, under the
+[interruption and outcome rules](FORMATION_TASK_LIFECYCLE.md#interruptions-and-outcomes).
 
 ### Replacing an assignee
 
-To hand unfinished work to a different assignee, create a successor task
-linked to the original. The original task keeps its assignee and history.
+To hand unfinished work to a different assignee, Formation creates a successor
+task linked to the original. Include what changed, work already done, outputs
+produced, and what remains. The original task keeps its assignee and history.
 Before the successor starts, an authorized agent must hard-stop any prior
 assignee still executing that work and confirm execution has stopped.
 Earlier assignees cannot resume that work after the handoff.
 
-This rule applies only to agents executing the work as assignees. Assigning
-or starting a tester or reviewer does not trigger a hard stop. An assignee
-handoff leaves any tester or reviewer working on its review.
+This replacement rule applies to work executing in the assignee role.
+Ordinary handoffs to a tester or fixer happen when the preceding role
+yields. Replacing an assignee leaves an ongoing review with its tester.
 
 ## Communication
 
