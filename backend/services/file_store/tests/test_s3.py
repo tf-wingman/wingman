@@ -1,12 +1,15 @@
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import boto3
 import pytest
+from file_store.file_storage.catalog import Catalog
 from file_store.file_storage.s3 import S3Storage
-from file_store.file_storage.storage import StagedUpload
+from file_store.file_storage.storage import StagedUpload, stage_upload
 from moto.server import ThreadedMotoServer
-from wingman_wire.settings import StorageSettings
+from wingman_wire.database import Database
+from wingman_wire.settings import Settings, StorageSettings
 
 
 @pytest.fixture
@@ -73,3 +76,44 @@ def test_failed_multipart_is_aborted(s3, tmp_path, monkeypatch):
     assert not s3.client.list_multipart_uploads(Bucket=s3.bucket).get("Uploads")
     with pytest.raises(FileNotFoundError):
         s3.open(hash)
+
+
+async def test_concurrent_multipart_publications_share_one_catalog_record(
+    database,
+    s3,
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setenv("WINGMAN_S3_CATALOG_DSN", database)
+    db = Database(
+        Settings(
+            service="file_store",
+            deployment_id=uuid4(),
+            deployment_label="S3",
+            database={"dsn_env": "WINGMAN_S3_CATALOG_DSN"},
+        )
+    )
+    await db.open()
+    catalog = Catalog(db, s3)
+    value = b"x" * (9 * 1024 * 1024)
+    hash = hashlib.sha256(value).hexdigest()
+
+    async def publish():
+        async def chunks():
+            yield value
+
+        staged = await stage_upload(chunks(), tmp_path, hash, len(value))
+        try:
+            return await catalog.publish(staged, hash, None)
+        finally:
+            staged.path.unlink()
+
+    try:
+        import asyncio
+
+        results = await asyncio.gather(publish(), publish())
+        assert sorted(status for status, body in results) == [200, 201]
+        with s3.open(hash) as stream:
+            assert stream.read() == value
+    finally:
+        await db.pool.close()
