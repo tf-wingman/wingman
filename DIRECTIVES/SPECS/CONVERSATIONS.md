@@ -42,15 +42,5 @@ identifies the addressed Agent Instance.
 Switching platforms does not repost earlier messages or files. For example,
 the Commander can ask on Discord about a draft previously sent on Telegram.
 
-### Open communication questions
-
-| Situation | What remains open |
-| --- | --- |
-| A Coordinator acknowledges a request on Telegram, then the user messages it on Discord. | Does the finished answer still belong to the original request, or is it a follow-up? |
-| A reminder is due before the first DM, or the chosen destination is unreachable. | Should the message stay pending? When may delivery retry or use a different destination? |
-| A coding session restarts or the message history exceeds the model's input limit. | How much of the recorded DM history must the harness restore to the turn? |
-| A platform message is edited, its attachment is deleted, or the download link expires. | What can the agent quote or reopen from that exchange? Attachments already stored in Files follow the [immutable storage rules](FILES.md#file-storage). |
-
-The initial adapters cover DM text and files. Platform-specific attachment
-handling and the bot or full-account choice remain open. Discord voice rooms
-would require expanding the DM-only scope.
+The initial adapters cover DM text and files. Stored attachments follow the
+[immutable storage rules](FILES.md#file-storage). Discord voice rooms are outside the DM-only scope.

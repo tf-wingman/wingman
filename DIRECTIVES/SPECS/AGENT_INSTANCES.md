@@ -4,7 +4,7 @@
 
 The harness creates agents from built-in or Commander-provided templates.
 A template defines instructions, a default model, and a default reasoning
-effort. It can include skill setup instructions. Its file format remains open.
+effort. It can include skill setup instructions.
 
 Agents can use capabilities provided by their coding tool, selected by the
 agent or through Wingman defaults. A Wingman-managed inventory of tools,
@@ -30,7 +30,7 @@ attachment references to the instance's coding-tool thread.
 
 Connectors start or resume threads, run turns, stream results, interrupt
 work, close sessions, and report capabilities and failures. Codex is the
-initial connector. Verify each planned interface against the installed CLI.
+initial connector. OpenCode and Claude Code are also connector targets.
 
 After a pause or restart, Formation supplies the assigned task's history,
 updates, and file references. If the agent cannot continue, Wingman records
@@ -42,10 +42,7 @@ A failed attempt to resume a DM preserves its Conversation.
 | --- | --- |
 | Codex | `codex app-server` using JSON-RPC over stdio. |
 | OpenCode | `opencode acp` using the Agent Client Protocol over stdio. |
-| Claude Code | Proposed `claude --print` with `stream-json` input and output. Verify resume, interrupt, and permission handling with an installed CLI before claiming support. |
 
 https://learn.chatgpt.com/docs/app-server
 
 https://opencode.ai/docs/cli/acp/
-
-https://code.claude.com/docs/en/cli-reference

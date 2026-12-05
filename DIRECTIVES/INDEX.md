@@ -1,7 +1,8 @@
 # Wingman directives
 
 SPECS is the source of truth for product scope, architecture, workflows,
-and accepted decisions. Write specs in terms of required behavior and
+and accepted decisions. Keep open questions, audits, and review notes outside SPECS.
+Write specs in terms of required behavior and
 module responsibilities. Leave implementation choices to the agent
 building the feature. Implementation planning is deferred.
 

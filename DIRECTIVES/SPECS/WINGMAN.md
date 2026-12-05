@@ -38,5 +38,4 @@ startup, and exposes `GET /health`. Deployment configuration and raw
 credentials live outside the repository.
 
 Agent turns, chat adapters, PostgreSQL Conversation storage, and memory
-extraction are specified for future implementation. Formation's queue
-technology is open. Redis is an option if a measured workload needs cross-process delivery.
+extraction are specified for future implementation.

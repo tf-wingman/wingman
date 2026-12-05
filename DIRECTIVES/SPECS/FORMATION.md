@@ -9,11 +9,8 @@ a cache, and build or artifact directories.
 Wingman or the Coordinator receiving the Commander's inquiry identifies
 the relevant project. The agent harness implements project selection.
 
-| Topic | Open specification question |
-| --- | --- |
-| Projects | Which agents can create a project? Who else can follow its work? |
-| Dependencies | What makes a dependent task eligible? What happens if a prerequisite fails or two tasks depend on each other? |
-| Reminders | Who records when a reminder is due or delivered? What happens if Wingman restarts between those events? The [DM routing rules](CONVERSATIONS.md#communication) determine where the user-facing agent sends it. |
+User-facing agents send scheduled reminders according to the
+[DM routing rules](CONVERSATIONS.md#communication).
 
 ## Formation task history
 
