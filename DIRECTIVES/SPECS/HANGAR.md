@@ -7,7 +7,8 @@ provides cluster-wide Shared Memory.
 
 ## Modules
 
-- [Agent Harness](HANGAR_AGENT_HARNESS.md) — Agent groups, templates, instance identity, workspaces, prompt assembly, and connector invocation.
+- [Agent Registry](HANGAR_AGENT_REGISTRY.md) — Creates instances from templates and tracks each hosted agent’s identity, group, settings, workspace, and thread binding.
+- [Agent Harness](HANGAR_AGENT_HARNESS.md) — Prepares and records turn input and invokes the connector for new turns and mid-turn updates.
 - [Coding Agent Connector](HANGAR_AGENT_HARNESS.md#coding-agent-connector) — Provider-specific threads, turns, streaming, interruptions, and outcomes behind a common interface.
 - [Conversation](HANGAR_CONVERSATION.md) — Each instance's prompts, follow-up exchanges, results, errors, and links to Task entries. DM history includes file references, reply destinations, and delivery status.
 - [Chat Adapter](HANGAR_CHAT_ADAPTER.md) — Platform accounts, DM transport, attachment transfer, and delivery outcomes. Telegram Adapter and Discord Adapter are platform-specific submodules.

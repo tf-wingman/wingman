@@ -23,7 +23,7 @@ schemas, named for the service or a domain within it. [Database spec](DATABASE.m
    hosting node's Hangar API over that connection. It addresses the Agent
    Instance and identifies the Task and source entry alongside the initial
    payload or appendage. Attachment references travel in the payload.
-3. The node resolves the instance to its coding-tool thread. Its harness prepares
+3. Hangar looks up the instance’s bound thread in Agent Registry. Agent Harness prepares
    the input, records it in Conversation, and uses the coding-tool connector to
    start the assigned turn or deliver an update into the active turn.
 4. Hangar records the turn result in Conversation and submits it through the

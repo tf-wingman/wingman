@@ -24,7 +24,8 @@
 
 ## Agent runtime and shared records
 
-- **Agent Harness** — The Hangar module that creates agent instances, manages their workspaces, and assembles the instructions and input for each turn.
+- **Agent Registry** — The Hangar module that creates instances from templates and tracks the agents hosted on a node, their settings, workspaces, and thread bindings.
+- **Agent Harness** — The Hangar module that prepares turn input, records it in Conversation, and invokes the connector for the addressed agent.
 - **Coding Agent Connector** — The Hangar module that controls coding agents through a common interface for threads, turns, results, and interruptions.
 - **Coding-tool thread** — The thread one agent instance uses in its coding tool for its lifetime. The process can restart on that same thread.
 - **Chat Adapter** — The Hangar module that sends and receives DM text and files and reports delivery outcomes through platform-specific adapters.

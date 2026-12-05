@@ -1,0 +1,47 @@
+# Agent Registry
+
+Agent Registry tracks the instances hosted on this Hangar node, including idle
+instances. It associates each instance with its workspace and coding-tool thread.
+Hangar uses the registry to identify its hosted instances to Formation.
+
+## Agent groups
+
+Each Agent Instance belongs to exactly one group.
+
+| Group | Assignment | Responsibility |
+| --- | --- | --- |
+| Wingman | One per cluster, usually on Main | Has full cluster access. The Commander's usual contact. |
+| Coordinator | One per node, including Main | Administers that node and handles node-specific requests from the Commander. |
+| Project Manager | One per Formation project, on any node | Tracks the project's tasks, documents, notes, and status. Wingman and Coordinators work with this agent on project tasks and status. |
+| Specialist | As needed | Helps the Project Manager research topics, maintain documents and specifications, clarify scope, and prepare tasks. |
+| Drone | As needed | Carries out task work. Only Drones can fill the Assignee, Tester, or Fixer fields. |
+
+Wingman and the Main node's Coordinator are separate agents. Any two agents
+in the cluster can communicate. Groups, instructions, and workflows guide
+access. Agent authentication and permission enforcement are outside current scope.
+
+## Agent templates
+
+Agent Registry creates instances from built-in or Commander-provided templates.
+A template defines instructions, a default model, and a default reasoning
+effort. It can include skill setup instructions.
+
+Agents can use capabilities provided by their coding tool, selected by the
+agent or through Hangar defaults. A Hangar-managed inventory of tools,
+plugins, skills, or MCP integrations is outside current scope.
+
+## Hosted instances
+
+Each instance has a display name and its own stable ID for attribution.
+
+| Part of an instance | Rule |
+| --- | --- |
+| Coding-tool thread | Each instance starts its own thread and keeps it for life. The process can restart on that thread. Losing the thread ends the instance. |
+| Conversation | One new Conversation per instance, stored in PostgreSQL and bound to its thread. |
+| Template | Fixed for the life of the instance. |
+| Model and reasoning effort | Either template default can change at creation or at any time afterward, within the bound coding tool's supported settings. |
+
+Describe expertise such as accounting in a template. Use the group to say
+what the instance does in the factory. A Specialist with accounting expertise
+can help a Project Manager scope an audit. A Drone with that expertise can
+perform the audit. Both can draw on Shared Memory.
