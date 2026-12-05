@@ -29,6 +29,7 @@ for (const theme of themes) {
       .selectOption(theme);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.screenshot({
+      animations: "disabled",
       path: info.outputPath(`${theme}-config.png`),
       fullPage: true,
     });
@@ -39,6 +40,7 @@ for (const theme of themes) {
       page.getByRole("link", { name: "ledger.csv", exact: true }),
     ).toBeVisible();
     await page.screenshot({
+      animations: "disabled",
       path: info.outputPath(`${theme}-catalog.png`),
       fullPage: true,
     });
@@ -46,6 +48,7 @@ for (const theme of themes) {
     await page.getByRole("link", { name: "ledger.csv", exact: true }).click();
     await expect(page.locator(".preview pre")).toContainText("cash,100");
     await page.screenshot({
+      animations: "disabled",
       path: info.outputPath(`${theme}-detail.png`),
       fullPage: true,
     });
@@ -59,7 +62,11 @@ for (const theme of themes) {
       "ledger.csv",
     );
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
     await page.screenshot({
+      animations: "disabled",
       path: info.outputPath(`${theme}-narrow.png`),
       fullPage: true,
     });
