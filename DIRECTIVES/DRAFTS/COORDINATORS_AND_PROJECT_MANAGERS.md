@@ -1,30 +1,21 @@
 # Coordinators, project managers, and task handoffs
 
-A project is a large, self-contained unit of work with an end-to-end outcome.
-The user can configure several coordinators across the cluster. Each project
-has one user-facing coordinator and one project manager responsible for delivery.
+The [agent group specification](../SPECS/AGENT_GROUPS.md) defines the
+project custodian and the agents it works with.
 
-For a billing launch, the user works with the project's Product Development
-coordinator. The project manager recruits Legal to review the billing terms
-and Engineering to implement the feature. Both contribute through tasks
-in the same project. The coordinator reports the outcome to the user.
+## Project decisions under discussion
 
-The user decides how to divide work across their factory. They can give two
-teams separate projects with the same goal, for example to try two approaches
-to billing. Each team works through its own project's coordinator, manager,
-and tasks. If the teams duplicate effort or their changes clash, the user
-is responsible for resolving it.
+- Can Wingman and a node Coordinator each create a project when an inquiry
+  arrives? How do they choose between opening a task and updating one?
+- One proposal puts the Project Manager in charge of recruiting every
+  Specialist and Drone, breaking the work into tasks, setting dependencies,
+  and handling exceptions. A replacement manager could take over using the
+  project and task records.
 
-## Who owns which decision?
-
-| Participant | Proposed responsibility |
-| --- | --- |
-| Coordinator | Understand the user's request, answer an inquiry, or use Formation to create a project, add a task, or update an existing task. Handle communication with the user for the project. |
-| Project manager | Own delivery of the agreed project outcome. The project manager alone recruits every specialist and worker on the project. Break the work into tasks, set dependencies, and resolve exceptions within the project's authority. A named replacement can take over from the project and task records. |
-| Specialist (domain expert) | Research questions, answer workers on their tasks, and prepare briefs or acceptance criteria for work that needs domain expertise. |
-| Worker | Carry out an assigned task, ask questions on it, and return evidence for its definition of done. |
-| Tester (when assigned) | Check the submitted version against the agreed criteria and record the result. |
-| Fixer (when a tester is assigned) | Address the tester's findings and submit the corrected output for another check. |
+A project can represent a large, self-contained outcome. For example, a
+billing launch can include both legal review and engineering in one project.
+The Commander decides how to divide work and can also create projects with
+overlapping goals. The Commander resolves any resulting duplication or clashes.
 
 ## Where a real project can get stuck
 
@@ -55,10 +46,10 @@ accounting specialist picks up the question, checks the billing policy, and
 posts the rule and its source on the same task so the engineer can proceed.
 
 **A specialist may need an answer from the user.** The specialist records
-the question on its task. The project's coordinator asks the user and
-records the answer on that task so work can resume. The team's shared
+the question on its task. Wingman or the node Coordinator that received
+the inquiry asks the Commander and records the answer on that task. The team's shared
 context includes the relevant answer and file references. The private DM
-history stays with the user and coordinator. Direct replies and follow-ups
+history stays with the Commander and the agent they addressed. Direct replies and follow-ups
 use the routes in the [communication spec](../SPECS/CONVERSATIONS.md#communication).
 
 ## Shared records when a node disconnects

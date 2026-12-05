@@ -3,18 +3,21 @@
 ## Formation projects and scheduling
 
 Formation owns shared project data, task scheduling, and coordination across
-agents. Every project requires a name and a workspace directory. Optional
-project resources include a database, a cache, and directories for builds
-or artifacts.
+agents. Every project requires a name, a workspace directory, and exactly one
+Project Manager. The manager can run on any node and keeps track of the
+project's tasks, documents, notes, and status. Optional project resources
+include a database, a cache, and directories for builds or artifacts.
 
-The coordinator handling the user's inquiry determines which project it
-belongs to. The agent harness implements that selection.
+When the Commander takes an inquiry to Wingman or a node Coordinator, the
+addressed agent identifies the project and works with its Project Manager.
+The agent harness implements project selection. Specialists can help the
+manager prepare a task. Formation dispatches its working turns to Drones.
 
 | Topic | Open specification question |
 | --- | --- |
-| Projects | Which agents can create a project or follow its work? |
+| Projects | Which agents create projects or follow them in addition to the assigned Project Manager? |
 | Dependencies | What makes a dependent task eligible? What happens if a prerequisite fails or two tasks depend on each other? |
-| Reminders | Who records when a reminder is due or delivered? What happens if Wingman restarts between those events? The [DM routing rules](CONVERSATIONS.md#communication) determine where the coordinator sends it. |
+| Reminders | Who records when a reminder is due or delivered? What happens if Wingman restarts between those events? The [DM routing rules](CONVERSATIONS.md#communication) determine where the user-facing agent sends it. |
 
 ## Formation task history
 

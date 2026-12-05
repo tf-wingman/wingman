@@ -7,9 +7,9 @@ coding-agent configuration. The harness spawns transient agent instances
 from templates. Each instance has its own stable agent ID and display name.
 Two agents spawned from the same template have distinct identities.
 
-Every Wingman agent, including a coordinator, performs assigned work on a
-Formation task. Formation pushes the task input to the assigned agent's
-harness. The harness combines it with the agent's instructions and
+Agents coordinate their work on Formation tasks. Formation pushes a worker
+turn to the harness of the Drone assigned to the active task role.
+The harness combines the task input with the agent's instructions and
 relevant hive knowledge, then invokes the coding CLI.
 A provider process can stop while its agent ID remains on record for
 attribution. A fresh instance receives a new ID even if it uses the same
@@ -21,9 +21,9 @@ edits apply on the next turn or only in a new conversation is undecided.
 
 ### Agent templates
 
-Concrete, named template definitions remain open. The [Coordinator](AGENT_GROUPS.md#node-coordinators)
-has an agreed user-facing role. Formation assigns [Creator, Assignee, Tester,
-and Fixer](FORMATION_TASK_LIFECYCLE.md#roles-at-creation) to agent instances
+Built-in and Commander-provided templates can describe a specialty such as
+accounting or backend engineering. Each instance has one [Agent Group](AGENT_GROUPS.md).
+Formation records [Creator, Assignee, Tester, and Fixer](FORMATION_TASK_LIFECYCLE.md#roles-at-creation)
 on individual tasks.
 
 ## Coding agent control

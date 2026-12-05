@@ -1,8 +1,8 @@
 # Wingman
 
-Wingman runs configurable agents through coding CLIs and connects them to
-communication platforms. The monorepo currently contains the backend and its
-directives.
+Project Wingman is a self-hosted agentic factory for work such as coding,
+research, legal review, and financial audit. The monorepo contains the backend
+foundation and the specifications for the factory.
 
 - [Wingman specifications](DIRECTIVES/SPECS/INDEX.md)
 - [Formation task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md)

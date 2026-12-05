@@ -6,10 +6,11 @@ These rules apply to Telegram, Discord, and every future chat platform.
 Each platform has its own adapter subpackage. A shared interface carries
 message text and attachment references to the harness. The adapter supplies
 the sending platform, username, and originating DM. The receiving account
-identifies the coordinator.
+identifies the addressed Agent Instance.
 
-- **Who users can reach.** Only agents whose role includes talking to users
-  and coordinating other agents can receive direct messages (DMs) from users.
+- **Who the Commander can reach.** Wingman has its own Telegram and Discord
+  accounts for cluster-wide requests. Each node's Coordinator has its own
+  accounts for node-specific requests. These are the two user-facing groups.
 - **How Wingman recognizes the user.** Each node's backend TOML file maps
   the user's Discord and Telegram handles to the same Wingman user entry.
   The handles can differ between platforms. Every node uses the same
@@ -23,8 +24,7 @@ identifies the coordinator.
   conversation across all their platforms. Every DM turn uses the same ordered
   history and working context, including prior user messages, agent replies,
   and references to files they discussed. Switching platforms continues
-  that conversation. Conversations with a different user or a different
-  agent stay separate.
+  that conversation. Addressing a different agent opens that agent's own exchange.
 - **Message order.** The node handling a conversation processes incoming
   messages in the order it receives them across platforms. If the user sends
   the same text twice, both messages are processed in their arrival order.
@@ -35,13 +35,12 @@ identifies the coordinator.
   recently messaged this agent as of send time. Only an incoming user
   message changes that destination.
 
-Think of a manager speaking to the same employee through different DM apps.
-If the manager sends a draft on Telegram and the employee identifies two
-issues, the manager can open Discord and ask “How would you fix the second
-one?” The agent answers in Discord using the draft and its earlier reply.
+If the Commander sends Wingman a draft on Telegram and Wingman identifies
+two issues, the Commander can open Discord and ask “How would you fix the
+second one?” Wingman answers in Discord using the draft and its earlier reply.
 The Telegram exchange stays visible in Telegram. Switching apps does not
 repost earlier messages or files. A later reminder also goes to Discord
-if that is still where the manager last messaged the agent.
+if that is still where the Commander last messaged Wingman.
 
 ### Open communication questions
 

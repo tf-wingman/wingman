@@ -11,10 +11,12 @@
 | Tester | When a Fixer is present | Tests each submitted result. Marks the task Done on a pass or submits findings for the Fixer. |
 | Fixer (`fixer_agent_id`) | When a Tester is present | Addresses the Tester's findings and submits the correction for testing, or declares the task unachievable. |
 
-Each filled role holds one agent instance ID. All choices are immutable, including
-an empty role. Tester and Fixer must both be set or both be null. Users may
-assign the same agent to any combination of roles. Only one role works on
-the task at a time. Each work entry records who acted and in which role, even
+Each role is a task field holding an Agent Instance ID when filled. Assignee,
+Tester, and Fixer require the [Drone group](AGENT_GROUPS.md). All choices are
+immutable, including an empty role. Tester and Fixer must both be set or both
+be null. The Commander may assign the same Drone to any combination of roles.
+Only one role works on the task at a time. Each work entry records who acted
+and in which role, even
 when the same agent submits a fix and then tests it.
 
 ### Suggested role presets

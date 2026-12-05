@@ -56,12 +56,12 @@ Four ownership rules matter at the interfaces:
 | --- | --- | --- |
 | **Fleet & Placement** | Node registration and identity binding, capabilities, health, advertised capacity, draining, compatible placement, and node-slot reservations. | Scheduling chooses *which work gets a turn*. Fleet chooses *where it fits*. The node validates its reservation and local resource limits before launch. A fleet heartbeat describes a host, not the state of every process on it. |
 | **Run Supervision** | Run and attempt identities, launch receipts, the execution workspace, process limits, cancellation, checkpoint references, reconciliation and cleanup. | Harness decides what context to run. Connectors speak provider protocols. Supervision owns the observed lifecycle even if either crashes. An urgent stop targets the intended run or explicitly named agent scope. Record requested, acknowledged, and confirmed stopped separately. |
-| **Identity & Access** | Human, agent, and service principals, delegated authority, trust between nodes, project grants, revocation, and the policy for high-impact actions. | Conversations resolves a platform sender using the agreed node-local mapping. The harness owns the agent's role and instructions. Resource owners enforce access on reads, writes, and retrieval. An agent's prompt cannot grant access to another project's files, DM transcript, or confidential hive knowledge. |
+| **Identity & Access** (future proposal, outside current scope) | Human, agent, and service principals, delegated authority, trust between nodes, project grants, revocation, and the policy for high-impact actions. | Conversations resolves a platform sender using the agreed node-local mapping. The harness owns the agent's role and instructions. Resource owners enforce access on reads, writes, and retrieval. An agent's prompt cannot grant access to another project's files, DM transcript, or confidential hive knowledge. |
 | **Usage & Budgets** | Metered usage, project or tenant spending limits, reservations and settlement, and attribution by run, provider and project. | Scheduling asks whether work can be admitted and Fleet checks physical capacity. A free host cannot authorize extra spend. Reserve bounded allowances before execution and settle against measured usage. Define behavior for delayed usage and providers that cannot enforce a hard ceiling. |
 
 Principals and node identities can outlive any particular process. A
 coordinator still belongs to its node and keeps its own DM relationships.
-A master coordinator can request cross-node work through Formation. Fleet
+Wingman can request cross-node work through Formation. Fleet
 placement addresses infrastructure capacity and health.
 
 ### Keep the six other pillars focused
