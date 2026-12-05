@@ -11,42 +11,50 @@ Use the service name for a schema covering the whole service, or
 | Formation | Projects, document libraries, Tasks, task history, and dispatch | `formation`, or schemas such as `formation_projects` and `formation_tasks` |
 | Files | Content hash, storage location, size, and availability of each stored file | `files` |
 
-File bytes live on disk or in S3. Each attachment retains its original filename
-and refers to the stored bytes by content hash. [Files](FILES.md#file-storage)
-
 ## Data conventions
 
-- Use singular `snake_case` table names. Give domain records native `uuid`
-  primary keys with UUIDv7 defaults. Preserve IDs on import and keep external
-  identifiers unique within their source.
-- Name foreign keys for the entity or role they reference, such as `project_id`
-  or `assignee_id`. Use `x_in_y` tables for relationships that carry their own
-  attributes, such as order or effective dates.
-- Use `timestamptz` for instants. Record insertion in `created_at`, changes to
-  mutable rows in `updated_at`, and soft deletion in `deleted_at` where supported.
-  Give business events their own timestamps.
-- Enforce required values, references, and uniqueness with PostgreSQL constraints.
-  Scope each business key to the domain where it is unique. Index the filters,
-  joins, and ordering used to read the data.
-- Give small product-owned lookup tables explicit `smallint` IDs and stable,
-  unique codes. Seed the same ID–code pairs in every installation and reserve
-  retired IDs.
-- Store core facts in typed columns. Use `jsonb` for variable payloads and
-  validate the fields the service relies on. Preserve accepted inputs and link
-  derived records and corrections to their sources.
-- Commit related changes atomically. Scope idempotency keys to the actor and
-  operation. A retry with the same key and contents preserves the original
-  effect. Reject reuse of the key with different contents.
+1. **Business domains.** Within the shared PostgreSQL database, each service uses a service-wide schema or a schema for each of its business domains. Table names are singular and use `snake_case`. A foreign key column names the entity or role it references, such as `project_id` or `assignee_id`.
 
-Formation's Task history is append-only. Corrections append entries and identify
-what they supersede. The current Task state reflects that history.
-[Formation task history](FORMATION.md#formation-task-history)
+2. **Row identity.** Domain records have native `uuid` primary keys with UUIDv7 defaults. Existing UUIDs survive import. External identifiers are separate from internal identity and unique within their source.
+
+3. **Lifecycle and time.** `created_at` records insertion. On mutable rows, `updated_at` records the last change. On soft-deletable rows, `deleted_at` records deletion and is null while active. Mutable, soft-deletable tables have all three. Instants use `timestamptz`. Business events have their own timestamps, such as `observed_at` or `paid_at`.
+
+4. **Entities and relationships.** Each entity type has its own table. An `x_in_y` table represents the relationship between `x` and `y`, with foreign keys to both. Role, order, and effective dates belong to the relationship row. Its uniqueness constraint reflects whether the same pair can occur more than once. Taxonomy and workflow state have separate representations.
+
+5. **Shared vocabulary.** Use a `smallint` primary key and a unique, stable `code` for small, product-owned lookup tables. Foreign keys to these tables use `smallint`. `smallserial` is acceptable as the primary-key declaration because its underlying column type is `smallint`.
+
+   Assign each ID explicitly in seed SQL and in every migration that adds a lookup value. Each ID–code pair has the same meaning in every installation. Retired IDs remain reserved. When a table uses `smallserial`, inserts still supply the ID explicitly, so the sequence can remain unused. Enums and checked values are reserved for small, closed sets.
+
+6. **Relational integrity.** PostgreSQL enforces invariants through `NOT NULL`, `CHECK`, `UNIQUE`, and explicit foreign keys. A constraint can span several columns when their values depend on one another. Foreign keys use `CASCADE` for dependent rows, `RESTRICT` for protected references, and `SET NULL` for optional links whose rows survive deletion.
+
+7. **Uniqueness and indexing.** Each business key has a defined scope, such as the entire database, an owner, or a source. Its uniqueness may span all history or only active rows. Composite, partial, and expression indexes enforce these distinctions. Read indexes reflect actual filters, joins, and sort order.
+
+8. **Facts and payloads.** Core facts have typed columns. Variable payloads use `jsonb`, with validation for fields the application relies on. Public inputs, provider-native payloads, and internal execution details remain distinct.
+
+9. **History and lineage.** Snapshots preserve accepted inputs. Derived records identify their sources, and corrections identify who or what supplied them. Current state is distinct from append-only events and ledgers.
+
+   Formation's Task history is append-only. Corrections append entries and identify what they supersede. The current Task state reflects that history. [Formation task history](FORMATION.md#formation-task-history)
+
+10. **Quantities and units.** Monetary amounts use integer minor units with an explicit currency. Fractional balances use fixed-precision `numeric` with an explicit unit or scale.
+
+11. **File identity and storage.** Files keeps immutable objects on disk or in S3. Each attachment retains its original filename and references the stored object by content hash. PostgreSQL records each file’s identity, location, checksum, size, and lifecycle. Original availability and derivative readiness are independent states. [Files](FILES.md#file-storage)
+
+12. **Transactions and retries.** Related state changes commit atomically. An idempotency key identifies one request within the scope of an actor and operation. Retrying with the same key and contents preserves the original effect. Reusing the key with different request contents is invalid. Conditional claims or expiring leases govern ownership when workers compete for the same work.
 
 ## Schema evolution
 
-Keep the canonical DDL for all service schemas in `backend/db/wingman.sql`.
-It defines the current tables, constraints, indexes, and required lookup seeds
-for a fresh database. The initial migration uses its own frozen baseline. Each
-subsequent revision adds an ordered migration and updates the canonical DDL.
-Released migrations are immutable. A fresh install and a migrated database at
-the same revision must have equivalent schema objects and required seed data.
+13. **Canonical schema.** `backend/db/wingman.sql` is the source of truth for the current database schema. It defines the complete schema at the latest revision through creation statements, inline constraints, and lookup seeds. It stands on its own in an empty database.
+
+14. **Immutable baseline.** The initial migration executes its own frozen SQL snapshot, including lookup seeds. The snapshot preserves the first revision independently of the canonical DDL and current application models.
+
+15. **Schema evolution.** Each change to a released schema has an ordered migration from the preceding revision. The canonical DDL and application mappings describe the resulting state. Released revisions remain immutable.
+
+16. **Schema equivalence.** A fresh installation from the canonical DDL and a database migrated from the baseline to the same revision have identical application schema objects, constraints, indexes, and required lookup seeds.
+
+## SQL style guide
+
+1. Each SQL block ends on its own line.
+2. Two empty lines follow a closing `);` before the next statement or comment, including a related index or seed insert.
+3. Three empty lines separate business domains.
+4. A domain heading has one empty line beneath it.
+5. A comment describing a specific object sits directly above its definition.
