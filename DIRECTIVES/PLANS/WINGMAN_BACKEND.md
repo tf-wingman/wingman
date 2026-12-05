@@ -34,10 +34,12 @@ executes the invocation and exposes provider turn events.
    Implement the [Formation task lifecycle](../SPECS/FORMATION_TASK_LIFECYCLE.md).
    Validate role assignments at creation, offer the suggested presets, and
    dispatch each turn to the agent holding its role. Append each handoff
-   and verdict to the task. Use Formation's message queue for task updates
-   and handoffs. Track the active phase for resumption and enforce stops
+   and verdict to the task. Have Formation listen for task changes and push
+   initial and appendage payloads to the appropriate agent's harness.
+   Track the active phase for resumption and enforce stops
    before dispatching the next turn. Choose the cancellation cutoff and
-   how to notify Formation when it expires. The delivery mechanism remains open.
+   how to notify Formation when it expires. The internal queue technology
+   remains an implementation choice.
 
 ## Deployment
 
@@ -103,9 +105,12 @@ Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 
 ## Verification
 
-Start a Fixer with no chat account on task A. Pause its turn, let the same
-agent work on task B, and restart the harness. Resume A and verify that the
-Fixer sees its earlier work on A and the updates posted to A while paused.
+Create task A and verify that Formation pushes the initial payload to its
+Assignee. Push the submission to the Tester and its findings to a Fixer
+with no chat account. Have the Fixer ask a question and pause. Let the same
+agent work on task B and restart the harness. Post the answer on A and
+verify that Formation dispatches the Fixer with A's context and the answer
+without any agent polling or starting its own turn.
 Check that B's unrelated files and context stay out of A. If A cannot
 resume, verify that Wingman reports the failure on A. Repeat with a
 coordinator that has a private DM and verify that only the material it

@@ -13,9 +13,9 @@ from templates. Each instance has its own stable agent ID and display name.
 Two agents spawned from the same template have distinct identities.
 
 Every Wingman agent, including a coordinator, performs assigned work on a
-Formation task. For a task turn, the harness takes the request, updates,
-and file references from that task and assembles the prompt with the agent's
-instructions and relevant hive knowledge, then invokes the coding CLI.
+Formation task. Formation pushes the task input to the assigned agent's
+harness. The harness combines it with the agent's instructions and
+relevant hive knowledge, then invokes the coding CLI.
 A provider process can stop while its agent ID remains on record for
 attribution. A fresh instance receives a new ID even if it uses the same
 template.
@@ -53,13 +53,12 @@ chooses which instructions and file references to include on the task.
 
 ## Formation task history
 
-Agents coordinate by writing to and reading from the relevant task.
-Requests, follow-up questions, answers, progress updates, and outputs are
-recorded there. Formation delivers these entries to the agents following
-the task. Reading an update leaves the current worker in control. When a
-lifecycle transition hands off work, Formation dispatches the next turn
-to the agent assigned to that role. Consuming an entry leaves it available
-in the ordered task history.
+Agents record requests, questions, answers, progress, and outputs on the
+relevant task. Formation acts as scheduler and message queue. It listens
+for changes across all tasks and uses each task's lifecycle and role
+assignments to decide which agent should receive work. Task delivery is
+push-only. Coding agents do not poll Formation or initiate their own turns.
+Agents following a task can receive updates without taking the worker turn.
 
 **Task** is the Wingman term for a unit of assigned project work. At
 creation, its `payload` contains exactly three fields.
@@ -68,8 +67,8 @@ creation, its `payload` contains exactly three fields.
 - `description` gives the request, relevant context, and definition of done.
 - `attachments` is an ordered list of file-version references and can be empty.
 
-Formation sends the task payload to the assignee's harness, which uses
-these three fields to build the prompt. Project, participant, and timestamp
+The assignee's harness uses these three fields to build the initial prompt.
+Project, participant, and timestamp
 metadata stay outside the payload for routing, attribution, and tracking.
 
 At creation each task has one creator and one assignee. The tester and
@@ -82,25 +81,30 @@ deleted or edited in place. Append corrections, amendments, status changes,
 comments, file references, and test results. A correction identifies the
 entry it supersedes and preserves the original.
 
-Formation records the author and order of each entry. A comment is
-appended to the task. Its `payload` contains exactly two fields.
+Formation records the author and order of each entry. The appendage payload
+for a comment or handoff contains exactly two fields.
 
 - `comment` holds the author's text.
 - `attachments` is an ordered list of file-version references and can be empty.
 
 At most one role works on a task at a time. The assignee does the initial
 work, the tester checks submissions, and the fixer addresses findings.
-Other participants can append comments while the active agent works.
-Its harness incorporates new comments from others into its ongoing context
-in task history order. A comment posted between turns remains on the task
-for the next worker. Posting a comment does not transfer the turn.
+Formation pushes the initial task payload to the Assignee. During a turn
+it pushes new appendage payloads from other participants to the active
+worker's harness in task history order. The worker incorporates them into
+the ongoing turn. At handoff, Formation pushes the submission to the Tester,
+the findings to the Fixer, or the correction back to the Tester, together
+with relevant intervening updates. Each entry remains in the task history.
 
 The current task view reflects the accumulated changes. An earlier
 revision shows what the task said at that point in its history.
 
 The [Formation task lifecycle](FORMATION_TASK_LIFECYCLE.md) defines role
 presets, handoffs, and outcomes. Every review and fix advances the history.
-Each participating agent remains accessible and can resume on its next turn.
+When paused work becomes eligible to continue, Formation dispatches the
+same role and agent with the task context and relevant updates. For example,
+an answer to the Fixer's outstanding question can make its turn eligible.
+A task-wide user stop holds dispatch until the user resumes the task.
 A terminal status is final. To continue that work, create a new task and
 include the earlier task ID in its related-task metadata array.
 
@@ -177,9 +181,9 @@ The common connector contract covers starting or resuming a session, running
 a turn, streaming results, interrupting, and closing. Each connector exposes
 its supported capabilities.
 
-An agent can start and resume task work using Formation without a chat
-account. After a pause or restart, it continues its work on the intended
-task with that task's context, files, and updates. If it cannot resume
+An agent can receive a task turn from Formation without a chat account.
+When Formation dispatches work after a pause or restart, the agent continues
+on the intended task with that task's context, files, and updates. If it cannot resume
 that work, Wingman reports the failure on the task.
 
 Work from other tasks and private DMs stays separate. A coordinator can

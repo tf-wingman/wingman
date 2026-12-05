@@ -37,6 +37,8 @@ retests visible as distinct steps in the task history.
 
 Every task starts at **Created**. The table shows ordinary progress. The
 interruptions below can stop that progress, including between worker turns.
+Formation initiates each eligible turn by pushing the task input to the
+agent assigned to the role, following the [task delivery rules](WINGMAN.md#formation-task-history).
 
 ```mermaid
 flowchart TD

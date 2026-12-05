@@ -4,7 +4,7 @@ The 23 original findings are grouped by the evidence for their main claim. Each 
 
 Finding #3 is resolved. The [lifecycle spec](../SPECS/FORMATION_TASK_LIFECYCLE.md#work-and-handoffs) now allows the Fixer to move a task directly from Fixing to Failed.
 
-Finding #5 is resolved in the [coding agent control spec](../SPECS/WINGMAN.md#coding-agent-control). An agent can resume its work through Formation with the intended task's context, files, and updates, even if it has no chat account.
+Finding #5 is resolved in the [task delivery rules](../SPECS/WINGMAN.md#formation-task-history). Formation dispatches the assigned agent with the intended task's input, including when paused work can continue. A chat account is optional.
 
 Finding #7's closing ambiguity is resolved. The Tester now records acceptance and moves the task directly from Testing to Done. The Done entry records the test result and identifies the accepted submission.
 
