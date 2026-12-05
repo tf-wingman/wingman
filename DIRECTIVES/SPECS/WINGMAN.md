@@ -29,7 +29,7 @@ Wingman has seven pillars. Each pillar is a decoupled module with a distinct res
 | Agent harness | Templates, instance identities, workspaces, prompt assembly, and connector invocation. |
 | Coding-agent connectors | Provider-specific sessions, turns, streaming, interruptions, and process outcomes behind a common interface. |
 | Hive Memory | Shared learnings, their evidence and applicability, and the Commander's dictionary. |
-| Formation | Project records, append-only tasks, scheduling, and the queue for task updates and handoffs. |
+| Formation | Project records, Project Libraries, the Shared Library, append-only tasks, scheduling, and the queue for task updates and handoffs. |
 | Files | Storage and retrieval of immutable files by content hash on disk or in S3. |
 
 ## State and configuration

@@ -37,6 +37,8 @@
 
 - **Formation** — The pillar that records projects and tasks, schedules task work, and pushes updates and handoffs to the assigned agents.
 - **Project** — A named unit of work in Formation with a workspace directory and one Project Manager.
+- **Project Library** — An indexed collection of reference documents for one Formation project.
+- **Shared Library** — Formation's indexed collection of reference documents available to agents across all its projects.
 - **Task** — A unit of assigned project work in Formation. Its payload, updates, and outcomes form one append-only history.
 - **Task Role** — An immutable assignment of an agent instance to a particular task as Creator, Assignee, Tester, or Fixer.
 - **Creator** — The required task role held by the agent that creates the task.
