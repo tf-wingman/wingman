@@ -65,8 +65,8 @@ a new check and preserves the first verdict.
 | Workflow outcome | Done | Terminal. The Assignee finished a Direct task, or the Tester passed the output and the tested task is complete. |
 | Workflow outcome | Failed | Terminal. The Assignee or Tester explicitly judged the task unachievable and recorded the reason. |
 | Forced termination | Blocked | Terminal. A condition such as a definitive provider safety refusal prevents further progress on this task. Immediately hard-stop any active work and suppress pending turns and retries. |
-| User interruption | Stopped by User | The user asked to cease work. Immediately hard-stop any active work on this task and suppress every pending turn and retry. Hold until cancellation. |
-| User interruption | Cancelled | Terminal. An explicit user cancellation takes effect immediately, including while work is active. Otherwise Formation cancels a task held in Stopped by User when its cutoff expires. |
+| User interruption | Stopped by User | The user ordered work to stop immediately. Hold all turns and retries. The user can resume the task before the cancellation cutoff or cancel it explicitly. |
+| User interruption | Cancelled | Terminal. An explicit user cancellation immediately stops active work and suppresses pending turns and retries. Formation also cancels a task still held in Stopped by User when its cutoff expires. |
 
 A pause can interrupt In Progress, Testing, or Fixing. If an agent asks a
 question and can keep working, its current phase continues. A recoverable
@@ -74,8 +74,16 @@ provider interruption can pause a turn. Use Blocked when the condition
 ends the task. A deliberate hard stop ordered by an authorized agent
 pauses unfinished work unless a task-wide stop or terminal outcome applies.
 
-On a user stop or cancellation, close the task to further execution as soon
-as the request is accepted. Record the request and confirmation that active
-work stopped separately. A late worker result or a repeated cutoff cannot
-advance the task. Stopped by User has one exit, Cancelled. All four terminal
-statuses are final. Continuing the work requires a linked new task.
+When Formation accepts a user stop, record the prior status, hard-stop any
+active turn, and hold pending handoffs. Record the request and confirmation
+that execution stopped separately. On a user-requested resume, append the
+transition back to the prior status. An interrupted turn continues with the
+same agent in the same role once its previous execution has stopped. A
+pending handoff continues with its intended recipient. If the task was
+already Paused, restore Paused with its original reason.
+
+The cutoff applies only while that particular user stop is in effect.
+A late cutoff from an earlier stop or a late result from an interrupted
+turn cannot advance the task. Explicit cancellation or expiry of the
+current stop closes the task as Cancelled. All four terminal statuses
+are final. Continuing work after a terminal status requires a linked new task.

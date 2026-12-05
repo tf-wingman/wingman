@@ -113,9 +113,13 @@ Interrupt initial work, testing, and fixing with a recoverable pause. Check
 the reason, restored phase, and agent on resumption. Exercise authorized
 and unauthorized agent hard stops. Verify that a queued retry respects an
 active stop. A definitive block must end the task even with a retry pending.
-Exercise a user stop both during a turn and between turns. Try explicit
-cancellation while active, explicit cancellation while stopped, and cutoff
-expiry. Verify that a late worker result or timer cannot restart work.
+Stop and resume during Testing and verify the same Tester continues.
+Repeat after Fix Submitted and verify the pending handoff reaches the Tester
+once. Stop an already Paused task and verify resume restores its reason.
+Stop a resumed task again and check that the first cutoff cannot cancel it.
+Exercise explicit cancellation while active or stopped, and expiry of the
+current cutoff. Verify that Cancelled is final and late worker results
+cannot advance the task.
 
 Verify that normal role handoffs never start overlapping work. Separately,
 trace an [assignee replacement](../SPECS/WINGMAN.md#replacing-an-assignee)
