@@ -91,6 +91,9 @@ the earlier task ID in its related-task metadata array.
 
 ### Assignee and tester turns
 
+The task workflow assumes each participating agent remains accessible
+and can resume whenever its turn comes again.
+
 On a task with a tester, the assignee submits its result and yields the
 work to the tester. If testing finds an issue, one of two workflows applies.
 
