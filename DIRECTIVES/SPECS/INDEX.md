@@ -3,7 +3,7 @@
 | Specification | Covers |
 | --- | --- |
 | [Glossary](GLOSSARY.md) | Product terminology. |
-| [Wingman](WINGMAN.md) | Product, cluster, deployment, and module boundaries. |
+| [Wingman](WINGMAN.md) | Product, cluster, deployment, and the [seven architectural pillars](WINGMAN.md#architectural-pillars). |
 | [Project Wingman design guide](DESIGN_GUIDE.md) | Design guidance for contributors. |
 | [Agent groups](AGENT_GROUPS.md) | Responsibilities within the cluster. |
 | [Agent instances and coding tools](AGENT_INSTANCES.md) | Templates, identity, and execution. |

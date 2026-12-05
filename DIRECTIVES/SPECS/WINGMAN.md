@@ -18,9 +18,11 @@ The Commander is the sole user and deploys and manages the cluster. They
 manage their chat accounts and keep their handles current in each node's
 backend configuration.
 
-## Module boundaries
+## Architectural pillars
 
-| Module | Owns |
+Wingman has seven pillars. Each pillar is a decoupled module with a distinct responsibility.
+
+| Pillar | Owns |
 | --- | --- |
 | Communication adapters | Platform accounts, DM transport, attachments, and delivery outcomes. |
 | Conversations | Each instance's ordered history, including DM messages, file references, reply destinations, and delivery status. |
