@@ -9,8 +9,8 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint apps packages",
-    "test": "playwright test"
+    "lint": "eslint apps packages tests",
+    "test": "node tests/prepare.mjs && playwright test"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

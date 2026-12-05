@@ -7,6 +7,10 @@ export default ts.config(
   js.configs.recommended,
   ...ts.configs.recommended,
   {
+    files: ["tests/*.mjs"],
+    languageOptions: { globals: globals.node },
+  },
+  {
     files: ["apps/*/public/*.js"],
     languageOptions: { globals: globals.browser },
   },
