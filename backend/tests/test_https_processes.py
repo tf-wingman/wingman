@@ -1,5 +1,6 @@
 """Run the installed service entry points through real TLS listeners."""
 
+import hashlib
 import os
 import shutil
 import socket
@@ -102,6 +103,41 @@ def test_independent_https_startup(database, tmp_path, service):
                     frames = client.get("api/v1/protocol/schema")
                     assert frames.status_code == 200
                     Draft202012Validator.check_schema(frames.json())
+                else:
+                    data = b"opening balance\n" * 10000
+                    hash = hashlib.sha256(data).hexdigest()
+                    route = f"api/v1/files/{hash}/content"
+                    assert client.put(route, content=data).status_code == 201
+                    download = client.get(route)
+                    assert download.content == data
+                    assert download.headers["x-content-hash"] == hash
+                    assert client.get(f"api/v1/files/{hash}/preview").json()["truncated"]
+                    # Drop a real TLS upload after advertising the full byte count.
+                    interrupted = b"x" * 4096
+                    interrupted_hash = hashlib.sha256(interrupted).hexdigest()
+                    context = ssl.create_default_context(cafile=certificate)
+                    with socket.create_connection(("127.0.0.1", port)) as connection:
+                        with context.wrap_socket(connection, server_hostname="localhost") as secure:
+                            headers = (
+                                f"PUT /remote/api/v1/files/{interrupted_hash}/content HTTP/1.1\r\n"
+                                "Host: localhost\r\n"
+                                f"Content-Length: {len(interrupted)}\r\n\r\n"
+                            )
+                            secure.sendall(headers.encode() + interrupted[:20])
+                            for _ in range(100):
+                                if list((tmp_path / "objects/.staging").glob("upload-*")):
+                                    break
+                                time.sleep(0.02)
+                            else:
+                                pytest.fail("Interrupted upload never reached staging")
+                    for _ in range(100):
+                        if not list((tmp_path / "objects/.staging").glob("upload-*")):
+                            break
+                        time.sleep(0.02)
+                    assert (
+                        client.head(f"api/v1/files/{interrupted_hash}/content").status_code == 404
+                    )
+                    assert not list((tmp_path / "objects/.staging").glob("upload-*"))
         finally:
             process.terminate()
             try:
