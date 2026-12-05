@@ -114,7 +114,7 @@ flowchart LR
     stopped -->|Current stop reaches 12 hours| cancelled([Cancelled])
 
     openTask["Any nonterminal status"] -->|User explicitly cancels| cancelled
-    openTask -->|Authorized assignee replacement stops all roles| cancelled
+    openTask -->|Project Manager authorizes Assignee replacement| cancelled
     openTask -->|Hangar confirms permanent thread loss for a remaining worker role| cancelled
     phase -->|Provider safety setting stops the turn| blocked([Blocked])
 ```
@@ -126,7 +126,7 @@ flowchart LR
 | Workflow outcome | Failed | Terminal. The Assignee or Fixer explicitly judged the task unachievable and recorded the reason. |
 | Provider safety stop | Blocked | Terminal. A provider safety setting stops the agent's turn. Formation marks the whole task Blocked, stops all work on it, and suppresses pending turns and retries. |
 | Task-wide stop | Stopped by User | The Commander or an authorized agent ordered work to stop immediately. Hold all turns and retries. The Commander or an authorized agent can resume the task before the cutoff. The Commander can cancel it explicitly. |
-| Task cancellation | Cancelled | Terminal for all roles. Applies on explicit user cancellation, expiry of the current task-wide stop, authorized Assignee replacement, or confirmed permanent thread loss for a remaining worker role. Formation hard-stops any active turn and suppresses pending handoffs, resumes, and retries. |
+| Task cancellation | Cancelled | Terminal for all roles. Applies on explicit user cancellation, expiry of the current task-wide stop, Assignee replacement authorized by the Task’s Project Manager, or confirmed permanent thread loss for a remaining worker role. Formation hard-stops any active turn and suppresses pending handoffs, resumes, and retries. |
 
 [Assignee replacement](FORMATION_TASK.md#replacing-an-assignee) cancels the original
 task from any nonterminal status, including Testing or Fixing. Once any active

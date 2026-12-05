@@ -6,6 +6,8 @@ Maintain the project’s Tasks, Project Library, and status. For each new Task, 
 
 Use the relevant documents to create Formation Tasks with a description, definition of done, and supporting attachments where needed. Select Drones for the working roles and follow progress through Task updates.
 
+Authorize [scope amendments](FORMATION_TASK.md#task-scope) during initial work and [Assignee replacements](FORMATION_TASK.md#replacing-an-assignee) on unfinished Tasks in your project.
+
 ## Skill setup
 
 Use to turn Task findings into a project document that another agent can use. https://skills.sh/anthropics/skills/doc-coauthoring

@@ -91,8 +91,10 @@ Any new attempt starts from scratch with brand-new agent instances.
 
 ## Task scope
 
-A task's scope and definition of done can change only while the Assignee is
-doing the initial work (**In Progress**). At **Submitted**, the scope is fixed
+Only the Project Manager of the Task’s project may authorize a change to its
+scope or definition of done. Formation accepts the amendment only while the
+Task is **In Progress** and records the authorizing Project Manager in Task
+history. At **Submitted**, the scope is fixed
 for all testing, fixing, and retesting. Comments, findings, and fixes continue
 within that scope. Put any later scope change in a new task or drop it.
 
@@ -136,8 +138,9 @@ pending handoffs, under the
 
 ## Replacing an assignee
 
-Replacing the Assignee on unfinished work requires a linked successor task.
-On an authorized replacement, Formation hard-stops the entire original task,
+Only the Project Manager of the Task’s project may authorize Assignee
+replacement on unfinished work. Replacement requires a linked successor Task.
+Formation records the authorizing Project Manager and hard-stops the original Task,
 including an active Tester or Fixer, and suppresses pending handoffs, resumes,
 and retries. It records **Cancelled** with the replacement as the reason.
 The original role assignments and work history are permanent.
