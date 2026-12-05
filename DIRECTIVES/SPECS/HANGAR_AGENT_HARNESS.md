@@ -23,6 +23,11 @@ the failure to Formation for that task. Other tasks' work and unrelated DMs stay
 A user-facing agent can share selected instructions and files on the task.
 A failed attempt to resume a DM preserves its Conversation.
 
+When Hangar confirms permanent loss of a bound thread, it reports the affected
+Agent Instance ID to Formation. A timeout or process restart alone is
+insufficient to confirm loss. Formation applies the
+[thread loss rule](FORMATION_TASK_LIFECYCLE.md#permanent-thread-loss).
+
 | Connector | Programmatic interface |
 | --- | --- |
 | Codex | `codex app-server` using JSON-RPC over stdio. |

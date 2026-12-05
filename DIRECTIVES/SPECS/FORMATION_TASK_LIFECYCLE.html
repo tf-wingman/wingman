@@ -188,6 +188,11 @@
         <p class="effect"><strong>Linked successor · Created.</strong> Once any active turn is confirmed stopped, the new Assignee takes over with the recorded outputs, test findings, and partial fixes. If testing is required, the successor has a new Tester and Fixer.</p>
       </div>
       <div class="interrupt">
+        <p class="trigger">Hangar confirms permanent thread loss for a worker whose role can still take a turn</p>
+        <span class="direction" aria-hidden="true">→</span><h3>Cancelled</h3><span class="direction" aria-hidden="true">→</span>
+        <p class="effect">Formation stops work and records the instance, role, and prior task status in a history comment. Recorded submissions and findings remain available.</p>
+      </div>
+      <div class="interrupt">
         <p class="trigger">A provider safety setting stops the agent's turn</p>
         <span class="direction" aria-hidden="true">→</span><h3>Blocked</h3><span class="direction" aria-hidden="true">→</span>
         <p class="effect">Terminal for the whole task. All work and retries stop. Any later attempt requires a new task and brand-new agents working from scratch.</p>

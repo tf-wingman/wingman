@@ -103,6 +103,7 @@ flowchart LR
 
     openTask["Any nonterminal status"] -->|User explicitly cancels| cancelled
     openTask -->|Authorized assignee replacement stops all roles| cancelled
+    openTask -->|Hangar confirms permanent thread loss for a remaining worker role| cancelled
     phase -->|Provider safety setting stops the turn| blocked([Blocked])
 ```
 
@@ -113,7 +114,7 @@ flowchart LR
 | Workflow outcome | Failed | Terminal. The Assignee or Fixer explicitly judged the task unachievable and recorded the reason. |
 | Provider safety stop | Blocked | Terminal. A provider safety setting stops the agent's turn. Formation marks the whole task Blocked, stops all work on it, and suppresses pending turns and retries. |
 | Task-wide stop | Stopped by User | The Commander or an authorized agent ordered work to stop immediately. Hold all turns and retries. The Commander or an authorized agent can resume the task before the cutoff. The Commander can cancel it explicitly. |
-| Task cancellation | Cancelled | Terminal for all roles. Applies on explicit user cancellation, expiry of the current task-wide stop, or authorized Assignee replacement. Formation hard-stops any active turn and suppresses pending handoffs, resumes, and retries. |
+| Task cancellation | Cancelled | Terminal for all roles. Applies on explicit user cancellation, expiry of the current task-wide stop, authorized Assignee replacement, or confirmed permanent thread loss for a remaining worker role. Formation hard-stops any active turn and suppresses pending handoffs, resumes, and retries. |
 
 [Assignee replacement](FORMATION_TASK.md#replacing-an-assignee) cancels the original
 task from any nonterminal status, including Testing or Fixing. Once any active
@@ -146,3 +147,15 @@ A late cutoff from an earlier stop or a late result from an interrupted
 turn cannot advance the task. Explicit cancellation or expiry of the
 current stop closes the task as Cancelled. All four terminal statuses
 are final. Continuing work after a terminal status requires a linked new task.
+
+### Permanent thread loss
+
+When Hangar confirms that an instance has permanently lost its bound thread,
+Formation checks its assigned roles on each nonterminal Task. If any of those
+worker roles can still take a turn, Formation records **Cancelled** and adds a
+Task history comment naming the instance, the affected role, and the Task status
+when the loss was confirmed. Recorded submissions and findings remain available.
+
+For example, if the Assignee loses its thread after **Submitted**, a separate
+Tester and Fixer can finish the Task. If that Assignee is also the Fixer,
+the Task is cancelled because testing can still send findings to that instance.

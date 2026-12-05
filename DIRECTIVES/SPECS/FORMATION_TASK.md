@@ -61,6 +61,9 @@ A task-wide stop holds dispatch until the Commander or an agent with
 authority over the work resumes it, or the task is cancelled.
 A terminal status is final. To continue that work, create a new task and
 include the earlier task ID in its related-task metadata array.
+If Hangar confirms [permanent thread loss](FORMATION_TASK_LIFECYCLE.md#permanent-thread-loss)
+for a remaining worker role, Formation records **Cancelled** and explains the
+loss in a history comment.
 After a provider safety stop, the original task is permanently Blocked.
 Any new attempt starts from scratch with brand-new agent instances.
 
