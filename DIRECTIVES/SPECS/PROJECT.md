@@ -22,8 +22,10 @@ Each service deploys independently. [Codebase](CODEBASE.md)
 
 A Hangar cluster has one Main node and zero or more Secondary nodes. Each
 `username@hostname` identifies one node. Each node runs its own agent
-runtime and uses the cluster's shared Formation and File Store services. All
-three can run together on one node. The current scope assumes a connected cluster.
+runtime. All nodes use one Formation instance and one File Store instance
+for the cluster. The deployment configuration file specifies the host node
+for each service, which can be Main or a Secondary. All three services can
+run together on one node. The current scope assumes a connected cluster.
 
 ## User responsibilities
 

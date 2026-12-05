@@ -37,7 +37,7 @@
 ## Projects and tasks
 
 - **Formation** — The service that records projects and tasks, schedules task work, and pushes updates and handoffs to the assigned agents.
-- **Project** — A named unit of work in Formation with a workspace directory and one Project Manager.
+- **Project** — A named unit of work in Formation with one Project Manager and a workspace path common to all nodes. Each node has its own local directory at that path.
 - **Library** — The Formation module that manages document membership and the index for each Project Library and the Shared Library.
 - **Project Library** — An indexed collection of reference documents for one Formation project.
 - **Shared Library** — Formation's indexed collection of reference documents available to agents across all its projects.
