@@ -8,6 +8,8 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from wingman_db.migrate import migrate
+from wingman_wire.database import Database
+from wingman_wire.settings import Settings
 
 
 @pytest.fixture
@@ -32,3 +34,19 @@ def empty_database():
 def database(empty_database):
     migrate(empty_database)
     return empty_database
+
+
+@pytest.fixture
+async def db(database, monkeypatch):
+    monkeypatch.setenv("WINGMAN_TEST_DSN", database)
+    db = Database(
+        Settings(
+            service="formation",
+            deployment_id=uuid4(),
+            deployment_label="Test",
+            database={"dsn_env": "WINGMAN_TEST_DSN"},
+        )
+    )
+    await db.open()
+    yield db
+    await db.pool.close()
