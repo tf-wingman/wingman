@@ -51,6 +51,11 @@ worker starts. Only a pause, stop, cancellation, or provider safety block
 can interrupt this sequence, as described under [Interruptions and outcomes](#interruptions-and-outcomes).
 Formation initiates each eligible turn by pushing the task input to the
 agent assigned to the role, following the [task delivery rules](FORMATION_TASK.md).
+For a new worker turn, Formation enters **In Progress**, **Testing**, or
+**Fixing** only on Hangar’s connector-confirmed **started** report for the
+currently eligible dispatch. Formation applies that report once. An accepted
+input, an uncertain delivery, or a late report for a superseded dispatch
+leaves the Task status unchanged. [Dispatch retries](CODEBASE.md#dispatch-retries)
 
 ```mermaid
 flowchart TD
