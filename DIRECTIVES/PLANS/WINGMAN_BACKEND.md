@@ -25,9 +25,9 @@ executes the invocation and exposes provider turn events.
 4. Use the agreed Telegram and Discord DM rules to build the text and file
    adapters. Keep each platform in its own subpackage and share the interface
    that passes messages and attachment references to the harness.
-5. Define how Files accepts uploads, issues stable references, and indexes
-   documents for future searches. Specify how a chat and a Formation task
-   refer to the same stored file.
+5. Implement [immutable file storage](../SPECS/WINGMAN.md#file-storage)
+   for chats and tasks. Check the checksum before upload, reuse an existing
+   file on a match, and retain the original filename on each attachment.
 6. Pass the [initial task payload](../SPECS/WINGMAN.md#formation-task-history)
    from Formation to the assignee's harness for prompt assembly. Append
    comments to the task and supply them to the active worker's context.
@@ -146,11 +146,15 @@ trace an [assignee replacement](../SPECS/WINGMAN.md#replacing-an-assignee)
 and check that work on the linked successor begins after the prior assignee stops.
 
 Trace a document through the planned single-node and two-node deployments.
-A user uploads it and a coordinator references its version in
+A user uploads it and a coordinator references the stored file in
 `payload.attachments`. Check that the harness builds the assignee's prompt
 from the title, description, and attachment references, with routing metadata
-outside the payload. Verify that the worker retrieves that version and that
-an authorized user can later find the file without knowing the original DM or task.
+outside the payload. Attach the same bytes under another name and verify
+that the upload is skipped and both attachments retain their supplied names.
+Have the Assignee submit a file, then edit its local copy under the same
+name. The Tester must retrieve the originally submitted bytes. Attaching
+the changed file must produce a different hash. An interrupted upload
+must not publish an attachment to a missing file.
 
 Append a specialist's answer with a file while the assignee works, a second
 comment between submission and review, and a text-only comment during testing.

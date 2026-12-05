@@ -73,7 +73,9 @@ the task open for correction. **Failed** requires an explicit decision that
 the task itself cannot be achieved. The Fixer can record this decision directly
 from **Fixing** with a reason.
 
-Each submission identifies the output being handed over. The Tester's
+Each submission identifies the output being handed over. File attachments
+reference the [stored file](WINGMAN.md#file-storage) by its content hash
+and retain the original filename. The Tester's
 **Done** or **Findings Submitted** entry identifies the submission it
 evaluates and records the test result. Every transition appends a new
 entry. A second visit to Testing records a new check and preserves

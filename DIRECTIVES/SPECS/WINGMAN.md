@@ -50,7 +50,7 @@ conversation regardless of where an agent carries out the requested work.
 | Coding-agent connectors | CLI sessions, turns, streaming, interruptions, and process outcomes. Each provider has its own adapter behind a common interface. |
 | Hive Memory | Shared knowledge that agents contribute and recall across the cluster, with evidence and context for each learning. Includes a user dictionary for vocabulary, expressions, and tentative interpretations. |
 | Tasks (Formation) | Project data, task history, scheduling, and the message queue through which agents coordinate work. Routes task updates and handoffs to their consumers. |
-| Files | Durable storage and retrieval of every user upload and of agent outputs saved for future work. Stores file contents on disk or in S3, maintains stable references, and indexes stored files for discovery independently of the original chat or task. |
+| Files | Simple storage and retrieval of immutable files on disk or in S3. A content hash identifies each stored file. |
 
 For example, a coordinator can create or update a Formation task with the
 user's request and a file received on Telegram. A worker on another node receives
@@ -58,6 +58,18 @@ the request through the task, retrieves the file by reference, and posts
 its result to the task. The coordinator can then relay the result to the
 user. Conversations retains the private DM exchange. The coordinator
 chooses which instructions and file references to include on the task.
+
+## File storage
+
+Before uploading a user attachment or an agent output, compute its content
+checksum and check whether Files already stores that hash. On a match, link
+the existing file without uploading its bytes again. Otherwise, upload it
+and link it once storage succeeds.
+
+Each attachment carries the content hash and its original filename. Identical
+bytes share one stored file even when attached under different names. Changed
+bytes produce a different hash and a separate immutable file, even under the
+same filename. Files maintains no document versions.
 
 ## Formation task history
 
@@ -73,7 +85,7 @@ creation, its `payload` contains exactly three fields.
 
 - `title` names the work.
 - `description` gives the request, relevant context, and definition of done.
-- `attachments` is an ordered list of file-version references and can be empty.
+- `attachments` is an ordered list of [stored file references](#file-storage) and can be empty.
 
 The assignee's harness uses these three fields to build the initial prompt.
 Project, participant, and timestamp
@@ -93,7 +105,7 @@ Formation records the author and order of each entry. The appendage payload
 for a comment or handoff contains exactly two fields.
 
 - `comment` holds the author's text.
-- `attachments` is an ordered list of file-version references and can be empty.
+- `attachments` is an ordered list of [stored file references](#file-storage) and can be empty.
 
 At most one role works on a task at a time. The assignee does the initial
 work, the tester checks submissions, and the fixer addresses findings.

@@ -63,15 +63,15 @@ posts the rule and its source on the same task so the engineer can proceed.
 **A specialist may need an answer from the user.** The specialist records
 the question on its task. The project's coordinator asks the user and
 records the answer on that task so work can resume. The team's shared
-context includes the relevant answer and file versions. The private DM
+context includes the relevant answer and file references. The private DM
 history stays with the user and coordinator. Direct replies and follow-ups
 use the routes in the [communication spec](../SPECS/WINGMAN.md#communication).
 
 ## Shared records when a node disconnects
 
 Formation can own shared projects and tasks, Conversations the DM record,
-and Files the document versions and bytes. These modules can run behind
-one backend on a single PC. A task can reference the exact file version
+and Files the immutable file contents. These modules can run behind
+one backend on a single PC. A task can reference the stored file by hash
 instead of copying the document or the conversation into its history.
 
 A central-only write path would conflict with the agreed ability to continue

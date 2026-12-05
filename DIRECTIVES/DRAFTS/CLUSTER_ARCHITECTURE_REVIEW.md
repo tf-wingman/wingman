@@ -43,7 +43,7 @@ Four ownership rules matter at the interfaces:
    the workflow to recheck its state. A late timer after cancellation has
    no authority to reopen work.
 3. Review owns the decision. Tasks applies it only if the task criteria
-   and submitted artifact revision still match. A workflow waiting for
+   and submitted artifact still match. A workflow waiting for
    accepted children advances only on those decisions. A child exiting,
    failing, or being cancelled has its own outcome.
 4. Work travels through Formation tasks. A broadcast can wake observers
@@ -73,7 +73,7 @@ placement addresses infrastructure capacity and health.
 | **Agent harness** | Own reusable templates, instance identities, instruction revisions and turn assembly. Record the effective definition on the run. One million registered identities, live sessions and active model calls are three different capacity measures. |
 | **Coding-agent connectors** | Report provider capabilities and the observed outcome of start, resume, stream and interrupt. An unknown launch outcome must be representable. Keep provider tokens and protocol details at this boundary. |
 | **Hive Memory** | Keep shared learnings, provenance, applicability and tentative user vocabulary. Retrieve a bounded set relevant to the current principal, project and turn. Shard the index and propagate corrections to derived entries. Preserve source restrictions when extracting or reindexing knowledge. A DM transcript stays in Conversations. |
-| **Files** | Store and index uploads and generated documents. Give submitted evidence an immutable version reference. Transfer file bytes directly between authorized storage and workers. Pass small references through tasks and events. Files can serve a document before its search index catches up. |
+| **Files** | Store immutable uploads and generated files by content hash. Transfer file bytes directly between authorized storage and workers. Pass the hash and original filename through tasks and events. |
 
 ### Shared infrastructure and later splits
 
@@ -98,7 +98,7 @@ placement addresses infrastructure capacity and health.
   Run Supervision. A published input or output belongs in Files. If clients
   need reproducible table snapshots, record-level access and lineage across
   transformations, design a Datasets pillar then. An audit can start with
-  versioned files. Software, audit and marketing can each supply workflow
+  immutable files. Software, audit and marketing can each supply workflow
   and evidence policies within the same factory.
 - **Operations.** Supply per-cell health, queue age, saturation, oldest
   unresolved stop, audit lookup, drain and restore. Keep operator queries
@@ -126,7 +126,7 @@ Consider an audit campaign that must reconcile 10,000 account groups.
    new attempt for the same assignee may run while the old process still
    exists. Every authoritative progress or completion write checks the
    generation. An old attempt may preserve evidence for inspection.
-4. The worker submits file versions and reconciliation totals. Review
+4. The worker submits file references and reconciliation totals. Review
    records the independent decision for those exact inputs, outputs and
    criteria. A replaced spreadsheet invalidates the earlier decision for
    the new submission. The parent can accept a partial campaign only if
@@ -177,7 +177,7 @@ preallocated grants. Fence the old writer before promoting a standby. A
 two-node partition requires a witness or confirmed fencing for safe automatic
 takeover. An agent cannot infer revocation or confirmed process exit from a
 missed heartbeat. Restoring a cell must also restore or reconcile claim
-generations, budget reservations, review decisions and referenced file versions.
+generations, budget reservations, review decisions and referenced files.
 
 SQLite is a reasonable local store and can remain the node's journal.
 Evaluate a replicated transactional store for shared claim partitions when
@@ -226,7 +226,7 @@ This review did not run candidates or establish production capacity.
 
 | Stage | What to exercise | Evidence that warrants the next change |
 | --- | --- | --- |
-| **One PC** | Keep logical owners in one deployable backend. Run one project, a coordinator, a worker and a reviewer through a task with a versioned input and accepted output. Crash after file submission and after answer generation. | Read the task history, identify exactly what ran and what was approved, and deliver the stored answer without repeating the work. |
+| **One PC** | Keep logical owners in one deployable backend. Run one project, a coordinator, a worker and a reviewer through a task with an immutable input and accepted output. Crash after file submission and after answer generation. | Read the task history, identify exactly what ran and what was approved, and deliver the stored answer without repeating the work. |
 | **Two to ten nodes** | Introduce node supervision and placement, project permissions, scoped spending limits and authority failover. Disconnect the assignee, stop its attempt, create a linked task for a replacement agent, and deliver a late result from the old attempt. | Prove one valid claim, rejection of stale mutations, correct treatment of an uncertain effect, and continuous local DMs. Restore from backup and retrieve the precise reviewed file. |
 | **One busy cell** | Load-test mixed projects, unavailable providers, slow reviewers and a hot parent with many children. Measure queue age by project, claim latency, orphaned runs, unconfirmed stops, budget exposure and output bandwidth. | Split bottlenecks using measurements. We need a measured safe concurrency per node and per cell before promising a cluster size. |
 | **Many cells** | Add partition ownership transfer, local admission allowances, aggregate reporting, independent upgrades and rehearsed disaster recovery. Test an entire cell loss while others are busy. | Healthy cells keep serving. Rejoining cells cannot issue stale grants or accept obsolete results. Financial or other irreversible destinations pass an uncertain-outcome recovery drill before receiving real authority. |
