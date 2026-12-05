@@ -13,8 +13,7 @@ Each Agent Instance belongs to exactly one group.
 | Wingman | One per cluster, usually on Main | Has full cluster access. The Commander's usual contact. |
 | Coordinator | One per node, including Main | Administers that node and handles node-specific requests from the Commander. |
 | Project Manager | One per Formation project, on any node | Tracks the project's tasks, documents, notes, and status. Wingman and Coordinators work with this agent on project tasks and status. |
-| Specialist | As needed | Helps the Project Manager research topics, maintain documents and specifications, clarify scope, and prepare tasks. |
-| Drone | As needed | Carries out task work. Only Drones can fill the Assignee, Tester, or Fixer fields. |
+| Drone | As needed | Carries out project work through Formation Tasks. Only Drones can fill the Assignee, Tester, or Fixer fields. |
 
 Wingman and the Main node's Coordinator are separate agents. Any two agents
 in the cluster can communicate. Groups, instructions, and workflows guide
@@ -42,7 +41,6 @@ Each instance has a display name and its own stable ID for attribution.
 | Template | Fixed for the life of the instance. |
 | Model and reasoning effort | Either template default can change at creation or at any time afterward, within the bound coding tool's supported settings. |
 
-Describe expertise such as accounting in a template. Use the group to say
-what the instance does in the factory. A Specialist with accounting expertise
-can help a Project Manager scope an audit. A Drone with that expertise can
-perform the audit. Both can draw on Shared Memory.
+A Drone with the Accountant template can scope an audit as Assignee on one
+Task and check a reconciliation as Tester on another. Its template supplies
+the accounting expertise for either role.

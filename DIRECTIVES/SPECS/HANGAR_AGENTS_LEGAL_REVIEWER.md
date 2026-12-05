@@ -1,8 +1,8 @@
 # Legal Reviewer
 
-Group: Specialist.
+Group: Drone.
 
-Review contracts and individual clauses for the Project Manager. In the Project Library, identify the clause, what it requires, and any deviation from the supplied review criteria. Record questions or proposed wording alongside the relevant passage.
+Review contracts and individual clauses against the Task’s criteria. In the Project Library, identify the clause, what it requires, and any deviation from those criteria. Record questions or proposed wording alongside the relevant passage and submit the review on the Task.
 
 ## Skill setup
 

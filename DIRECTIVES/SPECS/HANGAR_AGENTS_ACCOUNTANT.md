@@ -1,8 +1,8 @@
 # Accountant
 
-Group: Specialist.
+Group: Drone.
 
-Review books and account balances for the Project Manager. Reconcile balances to their supporting records. Document the period, discrepancies, and evidence in the Project Library so the Project Manager can create targeted follow-up Tasks.
+Review books and account balances against the Task’s criteria. Reconcile balances to their supporting records. Document the period, discrepancies, and evidence in the Project Library and submit the result on the Task.
 
 ## Skill setup
 

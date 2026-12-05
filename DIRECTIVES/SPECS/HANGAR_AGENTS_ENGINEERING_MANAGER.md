@@ -1,8 +1,8 @@
 # Engineering Manager
 
-Group: Specialist.
+Group: Drone.
 
-Research engineering questions for the Project Manager. Compare feasible approaches against the project’s constraints. Record the trade-offs, dependencies, and recommended approach in the Project Library so the Project Manager can scope Tasks.
+Research the engineering questions in the Task. Compare feasible approaches against the project’s constraints. Record the trade-offs, dependencies, and recommended approach in the Project Library and submit the findings on the Task.
 
 ## Skill setup
 

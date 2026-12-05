@@ -19,8 +19,7 @@
 - **Wingman** — Agent group with one member who administers the Hangar cluster and serves as the Commander's usual contact.
 - **Coordinator** — Agent group with one member per node who administers that node and handles the Commander's node-specific requests.
 - **Project Manager** — Agent group with one member per Formation project who tracks its tasks, documents, notes, and status.
-- **Specialist** — Agent group whose members help a Project Manager research a domain, clarify scope, and prepare tasks.
-- **Drone** — Agent group whose members perform task work. Only Drones can serve as Assignee, Tester, or Fixer.
+- **Drone** — Agent group whose members carry out assigned project work through Formation Tasks. Every Drone can serve as Assignee, Tester, or Fixer.
 
 ## Agent runtime and shared records
 

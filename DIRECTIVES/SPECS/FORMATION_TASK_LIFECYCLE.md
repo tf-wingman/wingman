@@ -4,6 +4,10 @@
 
 ## Roles at creation
 
+Every Drone can serve as Assignee, Tester, or Fixer, regardless of template.
+Research, scoping, and implementation Tasks follow the same status transitions.
+The roles assigned at creation determine whether a Task goes through Testing.
+
 | Role | Required | Responsibility |
 | --- | --- | --- |
 | Creator | Always | Creates the task. |
