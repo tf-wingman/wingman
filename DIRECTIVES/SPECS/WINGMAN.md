@@ -177,21 +177,14 @@ The common connector contract covers starting or resuming a session, running
 a turn, streaming results, interrupting, and closing. Each connector exposes
 its supported capabilities.
 
-On an agent's first turn on a task, the harness starts a provider session
-in the workspace selected for the task and persists the provider session
-and workspace references under the task ID and agent instance ID. On later
-turns, including after a pause or harness restart, it resumes that binding.
-The acting role is recorded on each turn. An agent holding two roles on
-the same task uses its existing binding when its role changes. A different
-agent starts its own session and receives the handoff from the task history.
+An agent can start and resume task work using Formation without a chat
+account. After a pause or restart, it continues its work on the intended
+task with that task's context, files, and updates. If it cannot resume
+that work, Wingman reports the failure on the task.
 
-For a coordinator speaking to a user, the harness binds the DM session to
-their Wingman conversation and its workspace. A failed DM resume preserves
-that session's identity. Task turns use only the
-binding for that task and agent. If the recorded session or workspace is
-unavailable on resume, the harness preserves the binding and reports the
-failure on the task. It must never substitute the agent's most recent
-session or working directory.
+Work from other tasks and private DMs stays separate. A coordinator can
+share relevant instructions and files by adding them to the task. A failed
+attempt to resume a DM preserves the original conversation and its history.
 
 | Connector | Programmatic interface |
 | --- | --- |

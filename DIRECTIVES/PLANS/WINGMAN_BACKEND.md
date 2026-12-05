@@ -19,10 +19,9 @@ executes the invocation and exposes provider turn events.
    Codex first and validate start, stream, cancel, resume, and process failure.
    Add OpenCode and Claude Code independently against the same contract.
 3. Define how the harness spawns an agent from a template and records its
-   instance identity. Persist and restore the provider session and workspace
-   for each task and agent instance. For coordinator DMs, bind the session
-   to the user–coordinator conversation. Define contribution and recall
-   against Hive Memory.
+   instance identity. Support task continuity across pauses and restarts,
+   and preserve each user's DM history with their coordinator. Define
+   contribution and recall against Hive Memory.
 4. Use the agreed Telegram and Discord DM rules to build the text and file
    adapters. Keep each platform in its own subpackage and share the interface
    that passes messages and attachment references to the harness.
@@ -106,11 +105,11 @@ Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 
 Start a Fixer with no chat account on task A. Pause its turn, let the same
 agent work on task B, and restart the harness. Resume A and verify that the
-Fixer receives A's updates in A's recorded session and workspace. Make A's
-session or workspace unavailable and verify that the failure is reported
-on A without opening B. Repeat with a coordinator that also has a private
-DM session. Verify that its task turns receive only the DM material the
-coordinator put on the task.
+Fixer sees its earlier work on A and the updates posted to A while paused.
+Check that B's unrelated files and context stay out of A. If A cannot
+resume, verify that Wingman reports the failure on A. Repeat with a
+coordinator that has a private DM and verify that only the material it
+shared on the task reaches the task turn.
 
 Exercise all six valid role arrangements, including a self-testing assignee
 with a separate fixer. Reject a lone tester, a lone fixer, and edits to
