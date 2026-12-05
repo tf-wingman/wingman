@@ -74,9 +74,9 @@ and Files the immutable file contents. These modules can run behind
 one backend on a single PC. A task can reference the stored file by hash
 instead of copying the document or the conversation into its history.
 
-A central-only write path would conflict with the agreed ability to continue
-local DMs through a network split. One option is to journal the exchange on
-the node and tell the user which requested project changes are pending. On
+The [deployment spec](../SPECS/WINGMAN.md#deployment) assumes a connected
+cluster. If a future scope includes disconnected nodes, one option is to
+journal the exchange on the node and tell the user which changes are pending. On
 reconnect, submit each pending operation with its original identity and
 expected revision. A transport retry can then recover the original result.
 Two separately sent user messages still count as two messages. Conflicting

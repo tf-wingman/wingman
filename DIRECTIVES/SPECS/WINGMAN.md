@@ -7,11 +7,10 @@ Deployment determines which components run on each node.
 
 ## Deployment
 
-On one PC, the runtime, Formation, and Files can run together. In a
-cluster, each agent node runs its own runtime. Formation can run on a
-primary and standby, and nodes can use the same Files catalog and storage.
-The promotion policy and file availability during a split remain design
-questions.
+On one PC, the runtime, Formation, and Files can run together. The current
+scope assumes the whole cluster stays intact and its nodes remain connected
+to each other. Each agent node runs its own runtime and uses the cluster's
+shared Formation service and Files storage.
 
 The initial backend runs in one process with SQLite. Formation's internal
 queue technology is an implementation choice. Redis is an option if a
@@ -47,12 +46,10 @@ edits apply on the next turn or only in a new conversation is undecided.
 ## Node coordinators
 
 Each node runs its own coordinators. Each coordinator is a distinct agent
-with its own chat accounts. Its conversation history and last-used DM are
-specific to each user who talks to it. Local conversations can continue
-when the node loses contact with the rest of the cluster. On reconnection,
-each coordinator retains its own history and last-used DM.
+with its own chat accounts. Each coordinator retains its conversation
+history and last-used DM with the user.
 
-A coordinator on the master node may also be granted permission to
+A coordinator on the configured master node may also be granted permission to
 coordinate project work across nodes. Those nodes keep
 their own coordinators. A user's DM to one coordinator belongs to that
 conversation regardless of where an agent carries out the requested work.
@@ -200,10 +197,7 @@ identifies the coordinator.
 - **How Wingman recognizes the user.** Each node's backend TOML file maps
   the user's Discord and Telegram handles to the same Wingman user entry.
   The handles can differ between platforms. Every node uses the same
-  mapping to recognize the user on the sending platform. During a
-  network partition or a cluster split, a node may run its own Discord,
-  Telegram, or other chat accounts. Its local configuration lets it
-  recognize the user without contacting another node.
+  mapping to recognize the user on the sending platform.
 - **Whom the user is addressing.** Each exposed agent has its own account on
   each platform where it is available. Each account represents exactly one
   agent. The choice of bot or full account is an adapter implementation detail.
