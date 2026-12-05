@@ -2,6 +2,8 @@
 
 Each service ships one TypeScript + React webapp with its own entry point, build, public base URL and runtime API base URL. Point a browser at the service's web URL to enter its landing view. A static host on another node can serve the bundle. Route fallbacks support direct links and reloads under a deployment path prefix. Prefer a same-origin API proxy. For separate origins, the service explicitly allows its configured web origin. Use HTTPS with the cluster's trusted certificate chain.
 
+Config displays the full API base URL, including any path prefix. On connection, the webapp reads `GET /meta` at that base and enables service operations only after confirming the expected service kind and a supported API major version. On mismatch, the connection error shows the endpoint and the expected and reported service or version.
+
 | Webapp | Landing view | Primary navigation |
 | --- | --- | --- |
 | [Hangar](HANGAR.md) | Nodes | Nodes · Instances · Groups · Harnesses · Conversations |
