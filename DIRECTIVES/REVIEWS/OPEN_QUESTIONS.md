@@ -3,7 +3,7 @@
 | # | Topic | Remaining question |
 | --- | --- | --- |
 | 2 | Conversation history | When a Conversation exceeds the model’s input limit, what should the Commander still be able to ask the agent to recall from earlier DMs? |
-| 8 | Shared Memory | What triggers extraction of a learning from a Conversation? How is a tentative dictionary meaning confirmed or corrected? |
+| 8 | Shared Memory | Which Commander messages contain information worth retaining? How is a tentative dictionary meaning confirmed or corrected? |
 
 ## Connector verification
 

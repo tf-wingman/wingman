@@ -30,7 +30,7 @@
 - **Coding-tool thread** — The thread one agent instance uses in its coding tool for its lifetime. The process can restart on that same thread.
 - **Chat Adapter** — The Hangar module that sends and receives DM text and files and reports delivery outcomes through platform-specific adapters.
 - **Conversation** — Hangar's ordered record of the inputs sent to one agent instance's coding-tool thread and the questions, turn results, and errors it returns. For a chat-facing agent, it also preserves the exchange across its DMs.
-- **Shared Memory** — The Hangar module that shares knowledge distilled from agent Conversations, including where each learning came from and where it applies.
+- **Shared Memory** — The Hangar module that shares knowledge drawn from the Commander's messages to Wingman and Coordinators. Each entry identifies its source message and where it applies.
 - **Shared dictionary** — The part of Shared Memory that records the Commander's vocabulary and expressions, distinguishing stated meanings from tentative interpretations.
 - **File Store** — The service that stores immutable files and retrieves them by content hash. Identical bytes share one stored file.
 - **Attachment** — A reference to a stored file that carries its content hash and the filename used when it was attached.
