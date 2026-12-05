@@ -8,7 +8,7 @@ Examples include Codex, OpenCode, Claude Code, and Antigravity.
 
 | Service | Responsibility |
 | --- | --- |
-| [Hangar](HANGAR.md) | Hosts agents on each node, runs their coding-tool threads, and manages chat, Conversations, and Hive Memory. |
+| [Hangar](HANGAR.md) | Hosts agents on each node, runs their coding-tool threads, and manages chat, Conversations, and Shared Memory. |
 | [Formation](FORMATION.md) | Manages Projects, document libraries, and Tasks, and dispatches work to agents. |
 | [Files](FILES.md) | Stores immutable files on disk or in S3 and retrieves them by content hash. |
 

@@ -6,7 +6,7 @@ installation can run all three on one machine.
 
 | Service | Owns | Initial deployment |
 | --- | --- | --- |
-| Hangar | Agent instances and templates, the harness, coding-tool threads and connectors, chat adapters, Conversations, and Hive Memory. | One runtime on each Hangar node. The Main node and any Secondary nodes run the same service. |
+| Hangar | Agent instances and templates, the harness, coding-tool threads and connectors, chat adapters, Conversations, and Shared Memory. | One runtime on each Hangar node. The Main node and any Secondary nodes run the same service. |
 | Formation | Projects, Project Libraries, the Shared Library, append-only Tasks, scheduling, and dispatch. | One standalone instance shared by all Hangar nodes. Its dispatcher runs as a background worker inside Formation. |
 | Files | Storage and retrieval of immutable files by content hash. | One shared service backed by disk or S3. Hangar and Formation use its file references. |
 

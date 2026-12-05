@@ -7,7 +7,7 @@ Use the service name for a schema covering the whole service, or
 
 | Service | Data it owns | Example schema names |
 | --- | --- | --- |
-| Hangar | Agent instances, Conversations, and cluster-wide Hive Memory | `hangar`, or schemas such as `hangar_agents`, `hangar_conversations`, and `hangar_memory` |
+| Hangar | Agent instances, Conversations, and cluster-wide Shared Memory | `hangar`, or schemas such as `hangar_agents`, `hangar_conversations`, and `hangar_memory` |
 | Formation | Projects, document libraries, Tasks, task history, and dispatch | `formation`, or schemas such as `formation_projects` and `formation_tasks` |
 | Files | Content hash, storage location, size, and availability of each stored file | `files` |
 

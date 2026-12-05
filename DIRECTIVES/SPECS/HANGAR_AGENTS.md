@@ -39,7 +39,7 @@ Each instance has a display name and its own stable ID for attribution.
 
 Formation pushes the task payload or appendage to the assigned Drone. The
 harness prepares the turn using that input, the instance's instructions,
-relevant Conversation entries, and Hive Memory. It sends the prompt and
+relevant Conversation entries, and Shared Memory. It sends the prompt and
 attachment references to the instance's coding-tool thread.
 
 An agent working on a project can consult the [Project Library and Shared Library](FORMATION_PROJECTS.md#document-libraries)
@@ -75,4 +75,4 @@ Conversation persists between turns.
 Describe expertise such as accounting in a template. Use the group to say
 what the instance does in the factory. A Specialist with accounting expertise
 can help a Project Manager scope an audit. A Drone with that expertise can
-perform the audit. Both can draw on Hive Memory.
+perform the audit. Both can draw on Shared Memory.

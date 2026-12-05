@@ -1,6 +1,6 @@
-# Hive Memory
+# Shared Memory
 
-Hive Memory distills knowledge from agent Conversations across the cluster.
+Shared Memory distills knowledge from agent Conversations across the cluster.
 Agents contribute and recall learnings with their source and where they apply.
 
 The shared dictionary records the Commander's vocabulary, expressions, and

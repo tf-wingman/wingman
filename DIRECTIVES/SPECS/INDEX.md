@@ -15,6 +15,6 @@ Each service page describes its modules and indexes its specifications. The `_AP
 
 | Service | Owns |
 | --- | --- |
-| [Hangar](HANGAR.md) | Agent execution, Conversations, chat adapters, and Hive Memory. |
+| [Hangar](HANGAR.md) | Agent execution, Conversations, chat adapters, and Shared Memory. |
 | [Formation](FORMATION.md) | Projects, document libraries, Tasks, scheduling, and dispatch. |
 | [Files](FILES.md) | Immutable file storage and retrieval by content hash. |
