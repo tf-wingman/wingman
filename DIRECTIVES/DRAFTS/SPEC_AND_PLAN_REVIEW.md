@@ -8,6 +8,8 @@ Finding #5 is resolved in the [task delivery rules](../SPECS/WINGMAN.md#formatio
 
 Finding #7's closing ambiguity is resolved. The Tester now records acceptance and moves the task directly from Testing to Done. The Done entry records the test result and identifies the accepted submission.
 
+Finding #11 is resolved at the workflow level. Under the [task delivery rules](../SPECS/WINGMAN.md#formation-task-history), Formation pushes comments into the active turn in task history order and includes relevant intervening updates at handoff.
+
 ## Directly supported by SPECS or PLANS (9 findings)
 
 | Original # | Finding | Where it breaks | Wording in SPECS or PLANS |
