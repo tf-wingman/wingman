@@ -8,10 +8,8 @@ DM. The Conversation belongs to exactly one instance and its coding-tool
 thread. It survives the end of a process and remains on record if the thread is
 lost. A new instance starts a new thread and Conversation.
 
-Use **context** for the information the harness supplies for a particular
-turn. A task payload, a file reference, a recalled learning, and earlier
-Conversation entries can all contribute to that context. Formation owns the
-task history that participants share.
+Formation owns the task history that participants share. The harness can
+use relevant entries from the agent's Conversation when preparing a turn.
 
 ## Communication
 
@@ -33,11 +31,10 @@ identifies the addressed Agent Instance.
   agent. The choice of bot or full account is an adapter implementation detail.
 - **Where conversations happen.** The initial scope is one-to-one DMs.
   Group chats and shared channels are outside that scope.
-- **What carries across platforms.** A user and an agent have one DM
-  conversation across all their platforms. Every DM turn uses the same ordered
-  history and working context, including prior user messages, agent replies,
-  and references to files they discussed. Switching platforms continues
-  that conversation. Addressing a different agent opens that agent's own exchange.
+- **What carries across platforms.** The Commander continues the same
+  Conversation with an agent across all its DMs. Each turn draws on the
+  same ordered history of messages, replies, and file references, regardless
+  of platform. Addressing a different agent opens that agent's own exchange.
 - **Message order.** The node handling a conversation processes incoming
   messages in the order it receives them across platforms. If the user sends
   the same text twice, both messages are processed in their arrival order.
@@ -61,7 +58,7 @@ if that is still where the Commander last messaged Wingman.
 | --- | --- |
 | A Coordinator acknowledges a request on Telegram, then the user messages it on Discord. | Does the finished answer still belong to the original request, or is it a follow-up? |
 | A reminder is due before the first DM, or the chosen destination is unreachable. | Should the message stay pending? When may delivery retry or use a different destination? |
-| A coding session restarts or runs out of context. | How much of the recorded DM history must the harness restore to the turn? |
+| A coding session restarts or the message history exceeds the model's input limit. | How much of the recorded DM history must the harness restore to the turn? |
 | A platform message is edited, its attachment is deleted, or the download link expires. | What can the agent quote or reopen from that exchange? Attachments already stored in Files follow the [immutable storage rules](FILES.md#file-storage). |
 
 The initial adapters cover DM text and files. Platform-specific attachment

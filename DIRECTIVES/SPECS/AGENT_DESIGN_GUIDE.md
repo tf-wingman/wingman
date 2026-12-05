@@ -1,8 +1,8 @@
 # Designing for transient agents
 
 An agent runs when it has work. The model supplies reasoning, the coding
-tool runs the agent loop, and the harness supplies instructions, context,
-and access to tools. Between turns, the instance's personal continuity
+tool runs the agent loop, and the harness supplies the instructions, relevant
+messages and files, and access to tools. Between turns, the instance's personal continuity
 comes from its Conversation and its binding to the same coding-tool thread.
 A completed turn or a stopped process can leave that thread available for
 another turn. Loss of the thread ends the instance.

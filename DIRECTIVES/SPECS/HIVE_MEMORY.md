@@ -2,7 +2,7 @@
 
 Hive Memory distills knowledge from the Conversations of agents across the
 cluster. Every agent can contribute and recall learnings, including those
-from other agents, with their source and the context in which they apply.
+from other agents, with their source and the conditions under which they apply.
 The underlying Conversation stays with its originating instance.
 
 The shared dictionary records the Commander's vocabulary, expressions, and

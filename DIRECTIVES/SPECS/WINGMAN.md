@@ -38,9 +38,9 @@ event delivery.
 | --- | --- |
 | Communication adapters | Platform accounts and DM transport. Each adapter receives messages and uploads, delivers replies and files to the selected DM, and reports delivery outcomes. |
 | Conversations | Each agent's ordered history. For agents with chat accounts, this includes DM exchanges, file references, reply destinations, and delivery status. |
-| Agent harness | Agent templates, spawned instance identities, workspaces, and context assembly for each turn. Invokes the configured coding-agent connector. |
+| Agent harness | Agent templates, spawned instance identities, and workspaces. Prepares each turn's prompt and invokes the configured coding-agent connector. |
 | Coding-agent connectors | CLI sessions, turns, streaming, interruptions, and process outcomes. Each provider has its own adapter behind a common interface. |
-| Hive Memory | Shared knowledge that agents contribute and recall across the cluster, with evidence and context for each learning. Includes a user dictionary for vocabulary, expressions, and tentative interpretations. |
+| Hive Memory | Shared knowledge that agents contribute and recall across the cluster, including the evidence for each learning and when it applies. Includes a user dictionary for vocabulary, expressions, and tentative interpretations. |
 | Tasks (Formation) | Project data, task history, scheduling, and the message queue through which agents coordinate work. Routes task updates and handoffs to their consumers. |
 | Files | Simple storage and retrieval of immutable files on disk or in S3. A content hash identifies each stored file. |
 

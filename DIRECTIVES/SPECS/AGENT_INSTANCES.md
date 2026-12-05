@@ -32,9 +32,9 @@ receives input. If the thread is lost, the stored Conversation and agent ID
 remain available as records of the former instance.
 
 Formation pushes a task turn to the harness of the Drone assigned to the
-active task role. The harness assembles the turn's context from the
-instance's instructions, the task payload or appendage, relevant
-Conversation history, and Hive Memory. It invokes the coding tool on the
+active task role. The harness prepares the prompt using the instance's
+instructions, the task payload or appendage, relevant Conversation entries,
+and knowledge recalled from Hive Memory. It invokes the coding tool on the
 instance's bound thread.
 
 On [Assignee replacement](FORMATION.md#replacing-an-assignee), the new Drone
@@ -49,18 +49,18 @@ on which a Wingman agent can be based, including for non-coding work.
 
 The common connector contract covers starting or resuming a thread, running
 a turn, streaming results, interrupting, and closing. The harness supplies
-the prompt, task context, and attachment references. Each connector exposes
+the prompt, relevant task history, and attachment references. Each connector exposes
 its supported capabilities, streams provider turn events, and reports process
 failures. Codex is the initial connector. The table lists the planned
 interfaces. Live support for each provider requires verifying its
 capabilities against the installed CLI.
 
 An agent can receive a task turn from Formation without a chat account.
-When Formation dispatches work after a pause or restart, the agent continues
-on the intended task with that task's context, files, and updates. If it cannot resume
-that work, Wingman reports the failure on the task. For example, a Fixer
+After a pause or restart, Formation dispatches the agent with the relevant
+entries and file references from the task it is continuing. If the agent
+cannot resume, Wingman reports the failure on that task. For example, a Fixer
 can pause on task A, work on B, and receive an answer on A after a harness
-restart. Formation dispatches it with A's context, files, and answer.
+restart. Formation sends the Fixer A's findings, file references, and answer.
 
 Formation supplies inputs for the addressed task. Each task keeps its own
 files and updates even if the same Drone also works on another task. An

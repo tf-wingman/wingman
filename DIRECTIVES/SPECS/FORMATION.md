@@ -32,7 +32,7 @@ Agents following a task can receive updates without taking the worker turn.
 creation, its `payload` contains exactly three fields.
 
 - `title` names the work.
-- `description` gives the request, relevant context, and definition of done.
+- `description` gives the request, relevant background, and definition of done.
 - `attachments` is an ordered list of [stored file references](FILES.md#file-storage) and can be empty.
 
 The assignee's harness uses these three fields to build the initial prompt.
@@ -70,7 +70,8 @@ revision shows what the task said at that point in its history.
 The [Formation task lifecycle](FORMATION_TASK_LIFECYCLE.md) defines role
 presets, handoffs, and outcomes. Every review and fix advances the history.
 When paused work becomes eligible to continue, Formation dispatches the
-same role and agent with the task context and relevant updates. For example,
+same agent in the same role with the relevant task history, including updates
+received during the pause. For example,
 an answer to the Fixer's outstanding question can make its turn eligible.
 A task-wide user stop holds dispatch until the user or an agent with
 authority over the work resumes it, or the task is cancelled.
