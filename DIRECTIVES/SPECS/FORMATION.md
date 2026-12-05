@@ -1,7 +1,7 @@
 # Formation service
 
 Formation manages Projects, document libraries, and append-only Tasks. It
-schedules work and pushes Task inputs and updates to the Wingman node hosting
+schedules work and pushes Task inputs and updates to the Hangar node hosting
 the recipient. Formation records the agent's results and dispatches handoffs.
 
 ## Specifications

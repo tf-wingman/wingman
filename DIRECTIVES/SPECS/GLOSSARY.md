@@ -3,19 +3,20 @@
 ## Product and cluster
 
 - **Project Wingman** — The self-hosted product the Commander uses to run a fleet of agents for coding, research, audits, and other work.
-- **Commander** — The sole human user who deploys, manages, and uses a Wingman Cluster.
-- **Wingman Cluster** — One Commander's deployment of a Main node and any Secondary nodes, sharing Formation and Files.
-- **Wingman Node / Node** — A member of the cluster identified by `username@hostname`, with its own agent runtime and Coordinator.
+- **Hangar** — The service that hosts agent instances on each node and runs their coding-tool threads.
+- **Commander** — The sole human user who deploys, manages, and uses a Hangar cluster.
+- **Hangar cluster** — One Commander's deployment of a Main node and any Secondary nodes, sharing Formation and Files.
+- **Hangar node / Node** — A member of the cluster identified by `username@hostname`, with its own agent runtime and Coordinator.
 - **Main node** — The cluster's designated primary node, where the Wingman agent usually runs.
 - **Secondary node** — Any additional node in the cluster. It runs its own agents and uses the same shared services as Main.
-- **Pillar** — A Wingman module with its own responsibility, such as storing files or scheduling task work.
+- **Pillar** — A Project Wingman module with its own responsibility, such as storing files or scheduling task work.
 
 ## Agents and groups
 
-- **Wingman Agent / Agent Instance** — An individual agent created from a template, with its own stable ID, coding-tool thread, and Conversation.
+- **Agent Instance** — An individual agent hosted by Hangar and created from a template, with its own stable ID, coding-tool thread, and Conversation.
 - **Agent Template** — Reusable instructions, default model, and default reasoning effort used to create agent instances.
 - **Agent Group** — The cluster responsibility assigned to an agent instance. Each instance belongs to exactly one group.
-- **Wingman** — Short name for Project Wingman and the service that runs agents on each node. As an agent group, Wingman has one member who administers the entire cluster and serves as the Commander's usual contact.
+- **Wingman** — Agent group with one member who administers the Hangar cluster and serves as the Commander's usual contact.
 - **Coordinator** — Agent group with one member per node who administers that node and handles the Commander's node-specific requests.
 - **Project Manager** — Agent group with one member per Formation project who tracks its tasks, documents, notes, and status.
 - **Specialist** — Agent group whose members help a Project Manager research a domain, clarify scope, and prepare tasks.
@@ -24,10 +25,10 @@
 ## Agent runtime and shared records
 
 - **Agent harness** — The pillar that creates agent instances, manages their workspaces, and assembles the instructions and input for each turn.
-- **Coding-agent connector** — A module that controls a specific coding tool through Wingman's common interface for threads, turns, results, and interruptions.
+- **Coding-agent connector** — A module that controls a specific coding tool through Hangar's common interface for threads, turns, results, and interruptions.
 - **Coding-tool thread** — The thread one agent instance uses in its coding tool for its lifetime. The process can restart on that same thread.
-- **Communication adapter** — The Wingman module for one chat platform. It sends and receives DM text and files and reports delivery outcomes.
-- **Conversation** — Wingman's ordered record of the inputs sent to one agent instance's coding-tool thread and the questions, turn results, and errors it returns. For a chat-facing agent, it also preserves the exchange across its DMs.
+- **Communication adapter** — The Hangar module for one chat platform. It sends and receives DM text and files and reports delivery outcomes.
+- **Conversation** — Hangar's ordered record of the inputs sent to one agent instance's coding-tool thread and the questions, turn results, and errors it returns. For a chat-facing agent, it also preserves the exchange across its DMs.
 - **Hive Memory** — The pillar that shares knowledge distilled from agent Conversations, including where each learning came from and where it applies.
 - **Shared dictionary** — The part of Hive Memory that records the Commander's vocabulary and expressions, distinguishing stated meanings from tentative interpretations.
 - **Files** — The pillar that stores immutable files and retrieves them by content hash. Identical bytes share one stored file.

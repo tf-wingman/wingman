@@ -9,8 +9,8 @@ identifies the addressed Agent Instance.
 - **Who the Commander can reach.** Wingman has its own Telegram and Discord
   accounts for cluster-wide requests. Each node's Coordinator has its own
   accounts for node-specific requests. These are the two user-facing groups.
-- **How Wingman recognizes the user.** Each node's backend TOML file maps
-  the user's Discord and Telegram handles to the same Wingman user entry.
+- **How Hangar recognizes the user.** Each node's backend TOML file maps
+  the Commander's Discord and Telegram handles to the same user entry.
   The handles can differ between platforms. Every node uses the same
   mapping to recognize the user on the sending platform.
 - **Whom the user is addressing.** Each exposed agent has its own account on

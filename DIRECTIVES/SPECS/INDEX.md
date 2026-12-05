@@ -15,6 +15,6 @@ Each service page indexes its specifications. The `_API.md` files are reserved f
 
 | Service | Owns |
 | --- | --- |
-| [Wingman](WINGMAN.md) | Agent execution, Conversations, chat adapters, and Hive Memory. |
+| [Hangar](HANGAR.md) | Agent execution, Conversations, chat adapters, and Hive Memory. |
 | [Formation](FORMATION.md) | Projects, document libraries, Tasks, scheduling, and dispatch. |
 | [Files](FILES.md) | Immutable file storage and retrieval by content hash. |

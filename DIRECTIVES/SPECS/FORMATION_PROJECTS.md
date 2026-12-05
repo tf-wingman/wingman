@@ -2,14 +2,14 @@
 
 Formation organizes work by project. All assigned project work goes through tasks.
 Every project has a name, a workspace directory, and exactly one
-[Project Manager](WINGMAN_AGENTS.md#agent-groups). Optional resources include a database,
+[Project Manager](HANGAR_AGENTS.md#agent-groups). Optional resources include a database,
 a cache, and build or artifact directories.
 
 Wingman or the Coordinator receiving the Commander's inquiry identifies
 the relevant project. The agent harness implements project selection.
 
 User-facing agents send scheduled reminders according to the
-[DM routing rules](WINGMAN_CHAT.md).
+[DM routing rules](HANGAR_CHAT.md).
 
 ## Document libraries
 

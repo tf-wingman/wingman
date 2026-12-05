@@ -10,7 +10,7 @@ assignments to decide which agent should receive work. Task delivery is
 push-only. Coding agents do not poll Formation or initiate their own turns.
 Agents following a task can receive updates without taking the worker turn.
 
-**Task** is the Wingman term for a unit of assigned project work. At
+A **Task** is a unit of assigned project work. At
 creation, its `payload` contains exactly three fields.
 
 - `title` names the work.

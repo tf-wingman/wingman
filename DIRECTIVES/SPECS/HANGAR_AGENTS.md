@@ -23,7 +23,7 @@ A template defines instructions, a default model, and a default reasoning
 effort. It can include skill setup instructions.
 
 Agents can use capabilities provided by their coding tool, selected by the
-agent or through Wingman defaults. A Wingman-managed inventory of tools,
+agent or through Hangar defaults. A Hangar-managed inventory of tools,
 plugins, skills, or MCP integrations is outside current scope.
 
 ## Agent invocation
@@ -52,8 +52,8 @@ work, close sessions, and report capabilities and failures. Codex is the
 initial connector. OpenCode and Claude Code are also connector targets.
 
 After a pause or restart, Formation supplies the assigned task's history,
-updates, and file references. If the agent cannot continue, Wingman records
-the failure on that task. Other tasks' work and unrelated DMs stay separate.
+updates, and file references. If the agent cannot continue, Hangar reports
+the failure to Formation for that task. Other tasks' work and unrelated DMs stay separate.
 A user-facing agent can share selected instructions and files on the task.
 A failed attempt to resume a DM preserves its Conversation.
 

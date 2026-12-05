@@ -1,7 +1,7 @@
 # Files service
 
 Files stores immutable attachments on disk or in S3 and retrieves them by
-content hash. Wingman and Formation use those references to share the same
+content hash. Hangar and Formation use those references to share the same
 bytes across nodes.
 
 ## Specifications

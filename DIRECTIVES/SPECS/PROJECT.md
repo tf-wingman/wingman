@@ -3,11 +3,11 @@
 Project Wingman is a self-hosted agentic factory for work such as coding,
 research, legal review, and financial audit. Every agent uses a coding tool.
 Examples include Codex, OpenCode, Claude Code, and Antigravity. The three
-independently deployable services are [Wingman, Formation, and Files](CODEBASE.md).
+independently deployable services are [Hangar, Formation, and Files](CODEBASE.md).
 
 ## Deployment
 
-A cluster has one Main node and zero or more Secondary nodes. Each
+A Hangar cluster has one Main node and zero or more Secondary nodes. Each
 `username@hostname` identifies one node. Each node runs its own agent
 runtime and uses the cluster's shared Formation and Files services. All
 three can run together on one node. The current scope assumes a connected cluster.
@@ -34,7 +34,7 @@ Project Wingman has seven pillars. Each pillar is a decoupled module with a dist
 
 ## State and configuration
 
-Wingman, Formation, and Files share one PostgreSQL database with service-owned
+Hangar, Formation, and Files share one PostgreSQL database with service-owned
 schemas. [Database spec](DATABASE.md)
 
 The current backend is one installable Python component under `backend/`.

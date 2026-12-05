@@ -1,13 +1,13 @@
 # Database
 
-Wingman, Formation, and Files share one PostgreSQL database per Project Wingman
+Hangar, Formation, and Files share one PostgreSQL database per Project Wingman
 deployment. Each service owns its tables in one or more PostgreSQL schemas.
 Use the service name for a schema covering the whole service, or
 `<service>_<domain>` when the service has distinct business domains.
 
 | Service | Data it owns | Example schema names |
 | --- | --- | --- |
-| Wingman | Agent instances, Conversations, and cluster-wide Hive Memory | `wingman`, or schemas such as `wingman_agents`, `wingman_conversations`, and `wingman_memory` |
+| Hangar | Agent instances, Conversations, and cluster-wide Hive Memory | `hangar`, or schemas such as `hangar_agents`, `hangar_conversations`, and `hangar_memory` |
 | Formation | Projects, document libraries, Tasks, task history, and dispatch | `formation`, or schemas such as `formation_projects` and `formation_tasks` |
 | Files | Content hash, storage location, size, and availability of each stored file | `files` |
 

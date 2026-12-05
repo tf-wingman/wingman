@@ -1,6 +1,6 @@
 # Conversation
 
-Wingman keeps one ordered Conversation in PostgreSQL for each Agent Instance,
+Hangar keeps one ordered Conversation in PostgreSQL for each Agent Instance,
 including instances without a chat account. The coding-tool thread executes
 the work. A complete mirror of that thread is the upper bound for Conversation
 coverage. The current scope covers these inputs and outcomes.
@@ -15,7 +15,7 @@ Detailed tool calls, reasoning logs, and subagent logs stay in the coding tool.
 
 ## Conversation and Task history
 
-The hosting Wingman node records each prepared input in Conversation before
+The hosting Hangar node records each prepared input in Conversation before
 sending it to the thread. For task work, it links that input to the Formation
 entry that prompted it. The node also records the thread's questions, results,
 and errors before sending them to Formation as updates on the same Task.
