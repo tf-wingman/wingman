@@ -27,6 +27,10 @@ identifies the addressed Agent Instance.
   the same text twice, both messages are processed in their arrival order.
 - **Message edits.** Hangar uses the message as first received and ignores
   later edits made in the chat app. Send a new message to correct it.
+- **Messages with attachments.** Hangar keeps the original message and its
+  attachment references pending until every attached file is available in
+  File Store. Then it delivers the message and all file references to the
+  agent together. A file sent separately arrives as its own message.
 - **Direct replies.** The agent replies in the DM where the user sent the
   message, even if the user switches platforms before the reply is ready.
 - **Agent-initiated messages.** For a follow-up or feedback relayed from
