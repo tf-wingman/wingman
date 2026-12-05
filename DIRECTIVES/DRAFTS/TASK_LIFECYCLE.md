@@ -19,6 +19,3 @@ from task history.
 ## Open questions
 
 - How long should a task remain Stopped by User before automatic cancellation?
-- A separate Fixer can discover that the requested correction is impossible.
-  How should it hand that evidence back to the Tester for a Failed decision
-  when it has no corrected output to submit?

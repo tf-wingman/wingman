@@ -9,7 +9,7 @@
 | Creator | Always | Creates the task. |
 | Assignee | Always | Performs the initial work. On a task without a Tester, decides the outcome. |
 | Tester | When a Fixer is present | Tests each submitted result. Records findings, passes the result, or declares the task unachievable. |
-| Fixer (`fixer_agent_id`) | When a Tester is present | Addresses the Tester's findings and submits the correction for testing. |
+| Fixer (`fixer_agent_id`) | When a Tester is present | Addresses the Tester's findings and submits the correction for testing, or declares the task unachievable. |
 
 Each filled role holds one agent instance ID. All choices are immutable, including
 an empty role. Tester and Fixer must both be set or both be null. Users may
@@ -54,6 +54,7 @@ flowchart TD
     passed -->|Task complete| done
     work -->|Assignee declares task unachievable| failed([Failed])
     testing -->|Tester declares task unachievable| failed
+    fixing -->|Fixer declares task unachievable| failed
     passed -->|Tester separately declares task unachievable| failed
 ```
 
@@ -64,14 +65,15 @@ flowchart TD
 | Submitted | The Assignee delivered an output for the Tester and yielded the turn. | Testing when the Tester starts. |
 | Testing | The Tester is checking the latest submission. | Test Passed, Findings Submitted, or Failed if the Tester declares the task unachievable. |
 | Findings Submitted | The Tester recorded one or more findings against that submission and yielded the turn. | Fixing when the Fixer starts. |
-| Fixing | The Fixer is addressing those findings. | Fix Submitted when the Fixer delivers the correction. |
+| Fixing | The Fixer is addressing those findings. | Fix Submitted when the Fixer delivers the correction, or Failed if the Fixer declares the task unachievable. |
 | Fix Submitted | The Fixer yielded the corrected output to the Tester. | Testing when the Tester starts the next check. |
 | Test Passed | The Tester recorded a passing verdict on the submitted output. | Done on completion, or Failed on a separate, explicit determination by the Tester that the overall task is unachievable. |
 
 The first submission can pass immediately. Each correction goes through
 Testing again, including when the Tester is also the Fixer. A finding keeps
 the task open for correction. **Failed** requires an explicit decision that
-the task itself cannot be achieved. The Fixer role alone cannot make that call.
+the task itself cannot be achieved. The Fixer can record this decision directly
+from **Fixing** with a reason.
 
 Each submission identifies the output being handed over. Each set of
 findings and each passing verdict identifies the submission it evaluates.
@@ -97,7 +99,7 @@ flowchart LR
 | --- | --- | --- |
 | Recoverable pause | Paused | Unfinished work can continue later, for example after a timeout or an answer to a question. Record the reason and active phase. Resume that phase with the same agent in the same role. |
 | Workflow outcome | Done | Terminal. The Assignee finished a Direct task, or the Tester passed the output and the tested task is complete. |
-| Workflow outcome | Failed | Terminal. The Assignee or Tester explicitly judged the task unachievable and recorded the reason. |
+| Workflow outcome | Failed | Terminal. The Assignee, Tester, or Fixer explicitly judged the task unachievable and recorded the reason. |
 | Forced termination | Blocked | Terminal. A condition such as a definitive provider safety refusal prevents further progress on this task. Immediately hard-stop any active work and suppress pending turns and retries. |
 | User interruption | Stopped by User | The user ordered work to stop immediately. Hold all turns and retries. The user can resume the task before the cancellation cutoff or cancel it explicitly. |
 | User interruption | Cancelled | Terminal. An explicit user cancellation immediately stops active work and suppresses pending turns and retries. Formation also cancels a task still held in Stopped by User when its cutoff expires. |

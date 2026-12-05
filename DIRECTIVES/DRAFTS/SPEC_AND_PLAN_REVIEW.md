@@ -2,6 +2,8 @@
 
 The 23 original findings are grouped by the evidence for their main claim. Each ID appears once. Source lines refer to revision `7d6a877`.
 
+Finding #3 is resolved. The [lifecycle spec](../SPECS/FORMATION_TASK_LIFECYCLE.md#work-and-handoffs) now allows the Fixer to move a task directly from Fixing to Failed.
+
 ## Directly supported by SPECS or PLANS (9 findings)
 
 | Original # | Finding | Where it breaks | Wording in SPECS or PLANS |

@@ -106,7 +106,9 @@ Exercise all six valid role arrangements, including a self-testing assignee
 with a separate fixer. Reject a lone tester, a lone fixer, and edits to
 fixed roles. Trace a Direct task to Done and Failed. On tested tasks,
 exercise a first-pass success, two rounds of findings before a pass, and
-an explicit unachievable decision. Check the author, acting role, and
+an explicit unachievable decision by the Tester. Verify that a dedicated
+Fixer can move the task directly from Fixing to Failed, with a recorded
+reason and no Tester turn queued. Check the author, acting role, and
 submitted output on every handoff, including when one agent fills all roles.
 
 Interrupt initial work, testing, and fixing with a recoverable pause. Check
