@@ -28,9 +28,9 @@ is responsible for resolving it.
 ## Where a real project can get stuck
 
 **Amending the task payload during execution.** Suppose the user clarifies invoice
-rounding over three messages. Each clarification the coordinator appends to
-the [task history](../SPECS/WINGMAN.md#formation-task-history) reaches the
-assignee as a comment payload. The PM could append a single amendment
+rounding over three messages. The coordinator appends each clarification to
+the [task history](../SPECS/WINGMAN.md#formation-task-history) as a comment
+payload. The active worker picks it up. The PM could append a single amendment
 that cites those entries, states the new rule, and gives a worked example
 for the worker and reviewer. Routine
 comments and milestones leave the effective payload revision unchanged.

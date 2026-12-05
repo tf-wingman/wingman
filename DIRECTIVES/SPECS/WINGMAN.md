@@ -70,17 +70,17 @@ deleted or edited in place. Append corrections, amendments, status changes,
 comments, file references, and test results. A correction identifies the
 entry it supersedes and preserves the original.
 
-Formation records the author and order of each entry. After creation,
-every entry appended by someone other than the task's assignee carries
-its own **comment payload** for the assignee's harness. This entry's
-`payload` contains exactly two fields.
+Formation records the author and order of each entry. A comment is
+appended to the task. Its `payload` contains exactly two fields.
 
 - `comment` holds the author's text.
 - `attachments` is an ordered list of file-version references and can be empty.
 
-The harness receives each comment payload as follow-up input in task
-history order. The assignee's own entries remain in the history and do
-not trigger delivery back to that assignee under this rule.
+At most one agent works on a task at a time, either the assignee or the
+tester. Other participants can append comments while that agent works.
+Its harness incorporates new comments from others into its ongoing context
+in task history order. A comment posted between turns remains on the task
+for the next worker. Posting a comment does not transfer the turn.
 
 The current task view reflects the accumulated changes. An earlier
 revision shows what the task said at that point in its history.
@@ -88,6 +88,21 @@ revision shows what the task said at that point in its history.
 The lifecycle moves forward only. A terminal status is final. To continue
 work that would require reopening a task, create a new task and include
 the earlier task ID in its related-task metadata array.
+
+### Assignee and tester turns
+
+On a task with a tester, the assignee submits its result and yields the
+work to the tester. If testing finds an issue, one of two workflows applies.
+
+- **Assignee fixes** (default). The tester records findings and yields to
+  the original assignee. The assignee submits the correction and yields
+  to the tester again. The tester accepts the result when it passes.
+- **Tester fixes**. The tester keeps the turn, fixes the issue, checks the
+  result, and closes the task. Checking its fix is part of the tester's
+  instructions and requires no further handoff.
+
+A task without a tester skips testing. Results and findings retain the
+authoring agent's identity in task history.
 
 ### Stopping and pausing task work
 

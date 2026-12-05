@@ -29,9 +29,10 @@ executes the invocation and exposes provider turn events.
    documents for future searches. Specify how a chat and a Formation task
    refer to the same stored file.
 6. Pass the [initial task payload](../SPECS/WINGMAN.md#formation-task-history)
-   from Formation to the assignee's harness for prompt assembly. For each
-   later entry, compare the author ID with the fixed assignee ID and deliver
-   each non-assignee comment payload as follow-up input. Apply the
+   from Formation to the assignee's harness for prompt assembly. Append
+   comments to the task and supply them to the active worker's context.
+   Support the two [assignee and tester workflows](../SPECS/WINGMAN.md#assignee-and-tester-turns).
+   Apply the
    [task stop and pause rules](../SPECS/WINGMAN.md#stopping-and-pausing-task-work).
    Settle the remaining forward-only lifecycle statuses and how fixed
    participants receive work and append changes. Leave the queue or
@@ -107,10 +108,10 @@ that delivery advances the task for review. Exercise hard-stop signals
 from authorized and unauthorized agents. Verify that only the authorized
 signal stops the work and that a queued retry respects the stop.
 
-Trace an [assignee handoff](../SPECS/WINGMAN.md#replacing-an-assignee)
-with a review underway. Starting the review leaves the assignee running.
-The replacement begins on the linked successor after the prior assignee
-has stopped. The review continues against its submitted version.
+Verify that a tester starts work only after the assignee yields. Starting
+the review issues no hard stop. Separately, trace an
+[assignee replacement](../SPECS/WINGMAN.md#replacing-an-assignee) and check
+that work on the linked successor begins after the prior assignee stops.
 
 Trace a document through the planned single-node and two-node deployments.
 A user uploads it and a coordinator references its version in
@@ -119,10 +120,11 @@ from the title, description, and attachment references, with routing metadata
 outside the payload. Verify that the worker retrieves that version and that
 an authorized user can later find the file without knowing the original DM or task.
 
-Have the assignee append a question, a specialist answer with a file, and
-the tester add a text-only comment. Verify all three entries retain their
-authors. The harness should receive the two follow-ups in order, the first
-with the referenced file version and the second with an empty attachment list.
+Append a specialist's answer with a file while the assignee works, a second
+comment between submission and review, and a text-only comment during testing.
+Check that the assignee sees the first answer in context and the tester sees
+the intervening and live updates in order. Verify that author and attachment
+references survive the handoff and only one worker acts on the task at a time.
 
 Test two disconnected nodes with distinct agent chat accounts and the same
 user entry. Give the user different Discord and Telegram usernames. Each

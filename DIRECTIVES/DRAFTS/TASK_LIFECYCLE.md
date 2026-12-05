@@ -19,8 +19,8 @@ The board also shows an eleventh field, `status`, derived from the history.
 The creator does not supply it. Comments, answers, amendments, submissions,
 test evidence, and decisions are entries with an author and an order. The
 harness can use the task ID to post a result while keeping routing metadata
-outside the payload. Later non-assignee entries carry `payload.comment`
-and `payload.attachments` on each entry.
+outside the payload. Comments on the task carry `payload.comment` and
+`payload.attachments` into the active worker's context.
 
 ## Lifecycle with Paused
 
