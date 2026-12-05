@@ -11,6 +11,14 @@ Use the service name for a schema covering the whole service, or
 | Formation | Projects, document libraries, Tasks, task history, and dispatch | `formation`, or schemas such as `formation_projects` and `formation_tasks` |
 | Files | Content hash, storage location, size, and availability of each stored file | `files` |
 
+## Cross-service access
+
+Each service exposes an API for the operations it supports on its own data.
+Other services may read across schemas and maintain relationships between
+records in different schemas. For creates, updates, and deletes of another
+service's primary records, use the owning service's API. A direct database
+write to those records is a last resort when no viable alternative exists.
+
 ## Data conventions
 
 1. **Business domains.** Within the shared PostgreSQL database, each service uses a service-wide schema or a schema for each of its business domains. Table names are singular and use `snake_case`. A foreign key column names the entity or role it references, such as `project_id` or `assignee_id`.

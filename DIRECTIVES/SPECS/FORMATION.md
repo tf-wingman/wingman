@@ -28,8 +28,10 @@ project can consult both indexes and choose which documents to include in its tu
 
 ## Formation task history
 
-All agents coordinate work through Formation tasks, recording requests,
-questions, answers, progress, and outputs on the relevant task.
+All agents coordinate work through Formation tasks. They call the Formation
+API to create tasks and submit requests, questions,
+answers, progress, and outputs. Formation appends each update to the relevant
+task under the agent's identity.
 Formation acts as scheduler and message queue. It listens
 for changes across all tasks and uses each task's lifecycle and role
 assignments to decide which agent should receive work. Task delivery is

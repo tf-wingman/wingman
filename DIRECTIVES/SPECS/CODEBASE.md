@@ -17,12 +17,16 @@ schemas, named for the service or a domain within it. [Database spec](DATABASE.m
 
 1. Each Wingman node keeps a connection to Formation and identifies the agent
    instances it hosts. The node stays available while its agents are idle.
-2. Formation's dispatcher follows Task updates, identifies the recipient, and
-   pushes the initial payload or appendage with its file references to that
-   instance's node. The node delivers it through the harness to the coding-tool
-   thread, starting a turn or updating one already in progress.
-3. Wingman records the agent's response in its Conversation and sends the Task
-   update to Formation. Formation records it and dispatches any resulting handoff.
+2. Formation's dispatcher follows Task updates and delivers input through the
+   hosting node's Wingman API over that connection. It addresses the Agent
+   Instance and identifies the Task and source entry alongside the initial
+   payload or appendage. Attachment references travel in the payload.
+3. The node resolves the instance to its coding-tool thread. Its harness prepares
+   the input, records it in Conversation, and uses the coding-tool connector to
+   start the assigned turn or deliver an update into the active turn.
+4. Wingman records the turn result in Conversation and submits it through the
+   Formation API on the agent's behalf. Formation appends the update to Task
+   history and dispatches any resulting handoff.
 
 See the [Conversation and Task history rules](CONVERSATIONS.md#conversation-and-task-history),
 [Formation dispatch rules](FORMATION.md#formation-task-history), and
