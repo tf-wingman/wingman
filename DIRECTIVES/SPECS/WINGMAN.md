@@ -25,7 +25,7 @@ Wingman has seven pillars. Each pillar is a decoupled module with a distinct res
 | Pillar | Owns |
 | --- | --- |
 | Communication adapters | Platform accounts, DM transport, attachments, and delivery outcomes. |
-| Conversations | Each instance's ordered history, including DM messages, file references, reply destinations, and delivery status. |
+| Conversations | Each instance's prompts, follow-up exchanges, turn results, and errors, plus DM history, file references, reply destinations, and delivery status. |
 | Agent harness | Templates, instance identities, workspaces, prompt assembly, and connector invocation. |
 | Coding-agent connectors | Provider-specific sessions, turns, streaming, interruptions, and process outcomes behind a common interface. |
 | Hive Memory | Shared learnings, their evidence and applicability, and the Commander's dictionary. |

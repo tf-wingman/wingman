@@ -27,7 +27,7 @@
 - **Coding-agent connector** — A module that controls a specific coding tool through Wingman's common interface for threads, turns, results, and interruptions.
 - **Coding-tool thread** — The thread one agent instance uses in its coding tool for its lifetime. The process can restart on that same thread.
 - **Communication adapter** — The Wingman module for one chat platform. It sends and receives DM text and files and reports delivery outcomes.
-- **Conversation** — One agent instance's ordered history. For a chat-facing agent, it includes the Commander's messages, the agent's replies, and file references across all its DMs.
+- **Conversation** — Wingman's ordered record of the inputs sent to one agent instance's coding-tool thread and the questions, turn results, and errors it returns. For a chat-facing agent, it also preserves the exchange across its DMs.
 - **Hive Memory** — The pillar that shares knowledge distilled from agent Conversations, including where each learning came from and where it applies.
 - **Shared dictionary** — The part of Hive Memory that records the Commander's vocabulary and expressions, distinguishing stated meanings from tentative interpretations.
 - **Files** — The pillar that stores immutable files and retrieves them by content hash. Identical bytes share one stored file.
