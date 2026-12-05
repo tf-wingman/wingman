@@ -35,6 +35,16 @@ for (const theme of themes) {
     });
     const configAudit = await new AxeBuilder({ page }).analyze();
     expect(configAudit.violations).toEqual([]);
+    const previewCap = page.getByLabel("Preview limit (bytes)");
+    await previewCap.fill(String(Number(await previewCap.inputValue()) + 1));
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.screenshot({
+      animations: "disabled",
+      path: info.outputPath(`${theme}-dialog.png`),
+    });
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.keyboard.press("Escape");
     await page.goto("files?name=ledger.csv");
     await expect(
       page.getByRole("link", { name: "ledger.csv", exact: true }),
