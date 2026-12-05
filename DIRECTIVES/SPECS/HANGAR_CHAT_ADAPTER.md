@@ -1,4 +1,4 @@
-# Chat adapters
+# Chat Adapter
 
 These rules apply to Telegram, Discord, and every future chat platform.
 Each platform has its own adapter subpackage. A shared interface carries
@@ -36,4 +36,4 @@ Switching platforms does not repost earlier messages or files. For example,
 the Commander can ask on Discord about a draft previously sent on Telegram.
 
 The initial adapters cover DM text and files. Stored attachments follow the
-[immutable storage rules](FILES_STORAGE.md). Discord voice rooms are outside the DM-only scope.
+[immutable storage rules](FILE_STORE_STORAGE.md). Discord voice rooms are outside the DM-only scope.

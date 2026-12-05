@@ -5,11 +5,11 @@
 - **Project Wingman** — The self-hosted product the Commander uses to run a fleet of agents for coding, research, audits, and other work.
 - **Hangar** — The service that hosts agent instances on each node and runs their coding-tool threads.
 - **Commander** — The sole human user who deploys, manages, and uses a Hangar cluster.
-- **Hangar cluster** — One Commander's deployment of a Main node and any Secondary nodes, sharing Formation and Files.
+- **Hangar cluster** — One Commander's deployment of a Main node and any Secondary nodes, sharing Formation and File Store.
 - **Hangar node / Node** — A member of the cluster identified by `username@hostname`, with its own agent runtime and Coordinator.
 - **Main node** — The cluster's designated primary node, where the Wingman agent usually runs.
 - **Secondary node** — Any additional node in the cluster. It runs its own agents and uses the same shared services as Main.
-- **Module** — A component within a service that owns a distinct responsibility, such as Hangar's agent harness.
+- **Module** — A component within a service that owns a distinct responsibility, such as Hangar's Agent Harness.
 
 ## Agents and groups
 
@@ -24,14 +24,14 @@
 
 ## Agent runtime and shared records
 
-- **Agent harness** — The Hangar module that creates agent instances, manages their workspaces, and assembles the instructions and input for each turn.
-- **Coding-agent connector** — A module that controls a specific coding tool through Hangar's common interface for threads, turns, results, and interruptions.
+- **Agent Harness** — The Hangar module that creates agent instances, manages their workspaces, and assembles the instructions and input for each turn.
+- **Coding Agent Connector** — The Hangar module that controls coding agents through a common interface for threads, turns, results, and interruptions.
 - **Coding-tool thread** — The thread one agent instance uses in its coding tool for its lifetime. The process can restart on that same thread.
-- **Communication adapter** — A platform-specific submodule of Hangar's communication adapters. It sends and receives DM text and files and reports delivery outcomes.
+- **Chat Adapter** — The Hangar module that sends and receives DM text and files and reports delivery outcomes through platform-specific adapters.
 - **Conversation** — Hangar's ordered record of the inputs sent to one agent instance's coding-tool thread and the questions, turn results, and errors it returns. For a chat-facing agent, it also preserves the exchange across its DMs.
 - **Shared Memory** — The Hangar module that shares knowledge distilled from agent Conversations, including where each learning came from and where it applies.
 - **Shared dictionary** — The part of Shared Memory that records the Commander's vocabulary and expressions, distinguishing stated meanings from tentative interpretations.
-- **Files** — The service that stores immutable files and retrieves them by content hash. Identical bytes share one stored file.
+- **File Store** — The service that stores immutable files and retrieves them by content hash. Identical bytes share one stored file.
 - **Attachment** — A reference to a stored file that carries its content hash and the filename used when it was attached.
 
 ## Projects and tasks

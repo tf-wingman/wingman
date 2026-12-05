@@ -1,6 +1,6 @@
 # Database
 
-Hangar, Formation, and Files share one PostgreSQL database per Project Wingman
+Hangar, Formation, and File Store share one PostgreSQL database per Project Wingman
 deployment. Each service owns its tables in one or more PostgreSQL schemas.
 Use the service name for a schema covering the whole service, or
 `<service>_<domain>` when the service has distinct business domains.
@@ -9,7 +9,7 @@ Use the service name for a schema covering the whole service, or
 | --- | --- | --- |
 | Hangar | Agent instances, Conversations, and cluster-wide Shared Memory | `hangar`, or schemas such as `hangar_agents`, `hangar_conversations`, and `hangar_memory` |
 | Formation | Projects, document libraries, Tasks, task history, and dispatch | `formation`, or schemas such as `formation_projects` and `formation_tasks` |
-| Files | Content hash, storage location, size, and availability of each stored file | `files` |
+| File Store | Content hash, storage location, size, and availability of each stored file | `file_store` |
 
 ## Cross-service access
 
@@ -41,11 +41,11 @@ write to those records is a last resort when no viable alternative exists.
 
 9. **History and lineage.** Snapshots preserve accepted inputs. Derived records identify their sources, and corrections identify who or what supplied them. Current state is distinct from append-only events and ledgers.
 
-   Formation's Task history is append-only. Corrections append entries and identify what they supersede. The current Task state reflects that history. [Formation task history](FORMATION_TASKS.md)
+   Formation's Task history is append-only. Corrections append entries and identify what they supersede. The current Task state reflects that history. [Formation task history](FORMATION_TASK.md)
 
 10. **Quantities and units.** Monetary amounts use integer minor units with an explicit currency. Fractional balances use fixed-precision `numeric` with an explicit unit or scale.
 
-11. **File identity and storage.** Files keeps immutable objects on disk or in S3. Each attachment retains its original filename and references the stored object by content hash. PostgreSQL records each file’s identity, location, checksum, size, and lifecycle. Original availability and derivative readiness are independent states. [Files](FILES_STORAGE.md)
+11. **File identity and storage.** File Store keeps immutable objects on disk or in S3. Each attachment retains its original filename and references the stored object by content hash. PostgreSQL records each file’s identity, location, checksum, size, and lifecycle. Original availability and derivative readiness are independent states. [File Storage spec](FILE_STORE_STORAGE.md)
 
 12. **Transactions and retries.** Related state changes commit atomically. An idempotency key identifies one request within the scope of an actor and operation. Retrying with the same key and contents preserves the original effect. Reusing the key with different request contents is invalid. Conditional claims or expiring leases govern ownership when workers compete for the same work.
 

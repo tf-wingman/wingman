@@ -10,7 +10,7 @@ Examples include Codex, OpenCode, Claude Code, and Antigravity.
 | --- | --- |
 | [Hangar](HANGAR.md) | Hosts agents on each node, runs their coding-tool threads, and manages chat, Conversations, and Shared Memory. |
 | [Formation](FORMATION.md) | Manages Projects, document libraries, and Tasks, and dispatches work to agents. |
-| [Files](FILES.md) | Stores immutable files on disk or in S3 and retrieves them by content hash. |
+| [File Store](FILE_STORE.md) | Stores immutable files on disk or in S3 and retrieves them by content hash. |
 
 Each service deploys independently and defines its own modules. [Codebase](CODEBASE.md)
 
@@ -18,7 +18,7 @@ Each service deploys independently and defines its own modules. [Codebase](CODEB
 
 A Hangar cluster has one Main node and zero or more Secondary nodes. Each
 `username@hostname` identifies one node. Each node runs its own agent
-runtime and uses the cluster's shared Formation and Files services. All
+runtime and uses the cluster's shared Formation and File Store services. All
 three can run together on one node. The current scope assumes a connected cluster.
 
 ## User responsibilities
@@ -29,7 +29,7 @@ backend configuration.
 
 ## State and configuration
 
-Hangar, Formation, and Files share one PostgreSQL database with service-owned
+Hangar, Formation, and File Store share one PostgreSQL database with service-owned
 schemas. [Database spec](DATABASE.md)
 
 The current backend is one installable Python component under `backend/`.

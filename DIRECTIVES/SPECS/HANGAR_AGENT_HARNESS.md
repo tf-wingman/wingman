@@ -1,4 +1,4 @@
-# Agents
+# Agent Harness
 
 ## Agent groups
 
@@ -42,10 +42,10 @@ harness prepares the turn using that input, the instance's instructions,
 relevant Conversation entries, and Shared Memory. It sends the prompt and
 attachment references to the instance's coding-tool thread.
 
-An agent working on a project can consult the [Project Library and Shared Library](FORMATION_PROJECTS.md#document-libraries)
+An agent working on a project can consult the [Project Library and Shared Library](FORMATION_PROJECT.md#document-libraries)
 indexes and select documents for its turn.
 
-## Coding agent control
+## Coding Agent Connector
 
 Connectors start or resume threads, run turns, stream results, interrupt
 work, close sessions, and report capabilities and failures. Codex is the

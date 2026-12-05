@@ -11,10 +11,10 @@
 
 ## Services
 
-Each service page describes its modules and indexes its specifications. The `_API.md` files are reserved for API payloads.
+Use singular names for services and modules. Each service page describes its modules and indexes its specifications. The `_API.md` files are reserved for API payloads.
 
 | Service | Owns |
 | --- | --- |
-| [Hangar](HANGAR.md) | Agent execution, Conversations, chat adapters, and Shared Memory. |
+| [Hangar](HANGAR.md) | Agent execution, conversation history, chat integration, and Shared Memory. |
 | [Formation](FORMATION.md) | Projects, document libraries, Tasks, scheduling, and dispatch. |
-| [Files](FILES.md) | Immutable file storage and retrieval by content hash. |
+| [File Store](FILE_STORE.md) | Immutable file storage and retrieval by content hash. |

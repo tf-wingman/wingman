@@ -8,7 +8,7 @@ installation can run all three on one machine.
 | --- | --- | --- |
 | Hangar | Agent instances and templates, the harness, coding-tool threads and connectors, chat adapters, Conversations, and Shared Memory. | One runtime on each Hangar node. The Main node and any Secondary nodes run the same service. |
 | Formation | Projects, Project Libraries, the Shared Library, append-only Tasks, scheduling, and dispatch. | One standalone instance shared by all Hangar nodes. Its dispatcher runs as a background worker inside Formation. |
-| Files | Storage and retrieval of immutable files by content hash. | One shared service backed by disk or S3. Hangar and Formation use its file references. |
+| File Store | Storage and retrieval of immutable files by content hash. | One shared service backed by disk or S3. Hangar and Formation use its file references. |
 
 All three services share one PostgreSQL database. Each service owns one or more
 schemas, named for the service or a domain within it. [Database spec](DATABASE.md)
@@ -28,6 +28,6 @@ schemas, named for the service or a domain within it. [Database spec](DATABASE.m
    Formation API on the agent's behalf. Formation appends the update to Task
    history and dispatches any resulting handoff.
 
-See the [Conversation and Task history rules](HANGAR_CONVERSATIONS.md#conversation-and-task-history),
-[Formation dispatch rules](FORMATION_TASKS.md), and
-[Files storage contract](FILES_STORAGE.md).
+See the [Conversation and Task history rules](HANGAR_CONVERSATION.md#conversation-and-task-history),
+[Formation dispatch rules](FORMATION_TASK.md), and
+[File Storage spec](FILE_STORE_STORAGE.md).

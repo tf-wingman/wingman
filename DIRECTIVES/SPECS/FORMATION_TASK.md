@@ -1,4 +1,4 @@
-# Formation task history
+# Task
 
 All agents coordinate work through Formation tasks. They call the Formation
 API to create tasks and submit requests, questions,
@@ -15,7 +15,7 @@ creation, its `payload` contains exactly three fields.
 
 - `title` names the work.
 - `description` gives the request, relevant background, and definition of done.
-- `attachments` is an ordered list of [stored file references](FILES_STORAGE.md) and can be empty.
+- `attachments` is an ordered list of [stored file references](FILE_STORE_STORAGE.md) and can be empty.
 
 The assignee's harness uses these three fields to build the initial prompt.
 Project, participant, and timestamp
@@ -35,7 +35,7 @@ Formation records the author and order of each entry. The appendage payload
 for a comment or handoff contains exactly two fields.
 
 - `comment` holds the author's text.
-- `attachments` is an ordered list of [stored file references](FILES_STORAGE.md) and can be empty.
+- `attachments` is an ordered list of [stored file references](FILE_STORE_STORAGE.md) and can be empty.
 
 At most one role works on a task at a time. The assignee does the initial
 work, the tester checks submissions, and the fixer addresses findings.
