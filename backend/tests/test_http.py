@@ -1,0 +1,93 @@
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from file_store.app import create_app as create_file_store
+from formation.app import create_app as create_formation
+from hangar.app import create_app as create_hangar
+from jsonschema import Draft202012Validator
+from wingman_wire.settings import load_settings
+
+
+@pytest.mark.parametrize(
+    "service,factory",
+    [
+        ("hangar", create_hangar),
+        ("formation", create_formation),
+        ("file_store", create_file_store),
+    ],
+)
+def test_service_contract_and_config(database, tmp_path, monkeypatch, service, factory):
+    monkeypatch.setenv("WINGMAN_HTTP_TEST_DSN", database)
+    deployment = uuid4()
+    node = uuid4()
+    node_settings = (
+        f'node_id = "{node}"\ncluster_id = "{uuid4()}"\n'
+        'node_role = "main"\nssh_user = "test"\nssh_host = "host"\n'
+    )
+    path = tmp_path / f"{service}.toml"
+    path.write_text(
+        f'service = "{service}"\ndeployment_id = "{deployment}"\n'
+        'deployment_label = "HTTP test"\npath_prefix = "/wingman"\n'
+        'browser_origins = ["https://console.example"]\n'
+        + (node_settings if service == "hangar" else "")
+        + '[database]\ndsn_env = "WINGMAN_HTTP_TEST_DSN"\n'
+    )
+    settings = load_settings(path, service)
+    app = factory(settings, path)
+    base = "/wingman/api/v1"
+    with TestClient(app, base_url="https://service.example") as client:
+        assert client.get("/wingman/health/live").status_code == 200
+        assert client.get("/wingman/health/ready").status_code == 200
+        meta = client.get(base + "/meta").json()
+        assert meta["service"] == service
+        assert meta["api_major"] == 1
+        assert meta["deployment"]["id"] == str(deployment)
+        schema = client.get(base + "/openapi.json").json()
+        for model in schema["components"]["schemas"].values():
+            Draft202012Validator.check_schema(model)
+        assert schema["components"]["schemas"]["ConfigPatch"]["additionalProperties"] is False
+        preflight = client.options(
+            base + "/config",
+            headers={
+                "Origin": "https://console.example",
+                "Access-Control-Request-Method": "PATCH",
+                "Access-Control-Request-Headers": "content-type,if-match,idempotency-key",
+            },
+        )
+        assert preflight.headers["access-control-allow-origin"] == "https://console.example"
+        query = {"node_id": str(node)} if service == "hangar" else {}
+        config = client.get(base + "/config", params=query)
+        assert config.status_code == 200
+        assert (
+            client.get(
+                base + "/config", params=query, headers={"If-None-Match": config.headers["etag"]}
+            ).status_code
+            == 304
+        )
+        secret = next(row for row in config.json()["settings"] if row["type"] == "secret")
+        assert "effective" not in secret
+        setting = {
+            "formation": "dispatch_concurrency",
+            "hangar": "heartbeat_interval",
+            "file_store": "preview_byte_cap",
+        }[service]
+        body = {
+            "actor": {"kind": "commander"},
+            "target": config.json()["target"],
+            "changes": {setting: 16},
+        }
+        headers = {"If-Match": config.headers["etag"], "Idempotency-Key": "http-config"}
+        result = client.patch(base + "/config", json=body, headers=headers)
+        assert result.status_code == 200, result.text
+        assert result.json()["results"][0]["effective"] == 16
+        assert client.patch(base + "/config", json=body, headers=headers).json() == result.json()
+        assert client.get(base + "/config", params=query).json()["revision"] == 2
+        invalid = client.patch(base + "/config", json=body | {"extra": True}, headers=headers)
+        assert invalid.status_code == 422
+        assert invalid.json()["code"] == "invalid_fields"
+        wrong = body | {"target": {"service": service, "id": str(uuid4())}}
+        assert client.patch(base + "/config", json=wrong, headers=headers).status_code == 422
+    # Startup reconciles the same revision after process replacement.
+    with TestClient(factory(load_settings(path, service), path)) as client:
+        assert client.get(base + "/config", params=query).json()["revision"] == 2

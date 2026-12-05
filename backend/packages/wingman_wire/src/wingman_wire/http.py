@@ -1,0 +1,193 @@
+"""Independent service lifecycle, metadata and operator configuration routes."""
+
+import argparse
+import os
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated
+from uuid import UUID
+
+import psycopg
+import uvicorn
+from fastapi import FastAPI, Header, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
+
+from wingman_wire import API_MAJOR
+from wingman_wire.config import ConfigManager
+from wingman_wire.database import Database, fingerprint
+from wingman_wire.errors import ApiError, install_errors
+from wingman_wire.models import ConfigPatch, ConfigResult, ConfigView, ErrorBody, Meta, Service
+from wingman_wire.settings import Settings, load_settings
+
+
+def representation(request: Request, body, *, etag=None, status=200):
+    if isinstance(body, BaseModel):
+        body = body.model_dump(mode="json")
+    value = jsonable_encoder(body)
+    tag = etag or f'"{fingerprint(value)}"'
+    candidates = request.headers.get("if-none-match", "").split(",")
+    if request.method in ("GET", "HEAD") and any(
+        candidate.strip() in (tag, f"W/{tag}", "*") for candidate in candidates
+    ):
+        return Response(status_code=304, headers={"ETag": tag})
+    return JSONResponse(value, status_code=status, headers={"ETag": tag})
+
+
+def create_service(
+    service: Service,
+    settings: Settings,
+    config_path: Path,
+    configure: Callable[[FastAPI], None] | None = None,
+) -> FastAPI:
+    if settings.service != service:
+        raise ValueError("Service does not match deployment configuration")
+
+    @asynccontextmanager
+    async def lifespan(app):
+        database = Database(settings)
+        app.state.database = database
+        await database.open()
+        try:
+            config = ConfigManager(database, settings, config_path)
+            app.state.config = config
+            await config.initialize()
+            app.state.ready = True
+            yield
+        finally:
+            app.state.ready = False
+            await database.pool.close()
+
+    errors = {code: {"model": ErrorBody} for code in (404, 409, 412, 422, 503)}
+    app = FastAPI(
+        title=f"Wingman {service}",
+        version="0.1.0",
+        lifespan=lifespan,
+        openapi_url=f"{settings.api_prefix}/openapi.json",
+        docs_url=f"{settings.api_prefix}/docs",
+        redoc_url=None,
+        responses=errors,
+    )
+    app.state.settings = settings
+    app.state.config_path = config_path
+    app.state.ready = False
+    install_errors(app)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.browser_origins,
+        allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Idempotency-Key", "If-Match", "If-None-Match"],
+        expose_headers=[
+            "ETag",
+            "Location",
+            "Content-Disposition",
+            "Content-Length",
+            "X-Content-Hash",
+            "X-Hash-Algorithm",
+        ],
+    )
+
+    @app.exception_handler(psycopg.Error)
+    async def database_error(request: Request, error: psycopg.Error):
+        # PostgreSQL exception strings may include rejected SQL values.
+        body = ErrorBody(
+            code="database_unavailable", message="Database operation failed", retryable=True
+        )
+        return JSONResponse(body.model_dump(mode="json"), status_code=503)
+
+    @app.get("/health/live")
+    async def live():
+        return {"status": "alive", "service": service}
+
+    @app.get("/health/ready")
+    async def ready():
+        if not app.state.ready:
+            raise ApiError(503, "not_ready", "Service startup is incomplete", retryable=True)
+        try:
+            await app.state.database.check_revision()
+        except (RuntimeError, psycopg.Error) as error:
+            raise ApiError(
+                503, "not_ready", "Database schema is unavailable or incompatible", retryable=True
+            ) from error
+        return {"status": "ready", "service": service}
+
+    @app.get(f"{settings.api_prefix}/meta", response_model=Meta)
+    async def meta(request: Request):
+        body = Meta(
+            service=service,
+            deployment={"id": settings.deployment_id, "label": settings.deployment_label},
+            api_major=API_MAJOR,
+            server_time=datetime.now(UTC),
+            capabilities=["config"],
+            public_web_bases=settings.public_web_bases,
+            node={"id": settings.node_id, "label": f"{settings.ssh_user}@{settings.ssh_host}"}
+            if settings.node_id
+            else None,
+            cluster={"id": settings.cluster_id, "label": settings.deployment_label}
+            if settings.cluster_id
+            else None,
+        )
+        return representation(request, body)
+
+    def validate_config_node(node_id):
+        if service != "hangar":
+            if node_id is not None:
+                raise ApiError(422, "unexpected_node", "This service uses deployment-scoped Config")
+        elif node_id is None:
+            raise ApiError(422, "node_required", "Hangar Config requires node_id")
+        elif node_id != settings.node_id:
+            raise ApiError(503, "node_unreachable", "Target node is unavailable", retryable=True)
+
+    @app.get(f"{settings.api_prefix}/config", response_model=ConfigView)
+    async def get_config(request: Request, node_id: Annotated[UUID | None, Query()] = None):
+        validate_config_node(node_id)
+        body = await app.state.config.read()
+        return representation(request, body, etag=f'"{body["revision"]}"')
+
+    @app.patch(
+        f"{settings.api_prefix}/config",
+        response_model=ConfigResult,
+        responses={202: {"description": "Durable setting change awaiting application"}},
+    )
+    async def patch_config(
+        request: Request,
+        patch: ConfigPatch,
+        idempotency_key: Annotated[str, Header(min_length=1, max_length=200)],
+        if_match: Annotated[str, Header()],
+    ):
+        status, body = await app.state.config.patch(patch, idempotency_key, if_match)
+        return representation(request, body, status=status, etag=f'"{body["revision"]}"')
+
+    if configure:
+        configure(app)
+    if not settings.path_prefix:
+        return app
+    root = FastAPI(
+        openapi_url=None, docs_url=None, redoc_url=None, lifespan=lambda _: lifespan(app)
+    )
+    root.mount(settings.path_prefix, app)
+    root.state.service_app = app
+    return root
+
+
+def run(service: Service, factory: Callable) -> None:
+    parser = argparse.ArgumentParser(description=f"Run the Wingman {service} service")
+    parser.add_argument(
+        "--config", type=Path, default=os.environ.get(f"WINGMAN_{service.upper()}_CONFIG")
+    )
+    args = parser.parse_args()
+    if args.config is None:
+        parser.error("Supply --config or the service-specific configuration environment variable")
+    settings = load_settings(args.config, service)
+    uvicorn.run(
+        factory(settings, args.config),
+        host=settings.host,
+        port=settings.port,
+        ssl_certfile=str(settings.tls.certificate) if settings.tls.certificate else None,
+        ssl_keyfile=str(settings.tls.private_key) if settings.tls.private_key else None,
+        access_log=False,
+    )
