@@ -1,6 +1,6 @@
 """Versioned values that cross service boundaries."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -145,3 +145,29 @@ class ConfigResult(WireModel):
     revision: int
     results: list[SettingResult]
     observed_at: datetime
+
+
+class Metric(WireModel):
+    code: str
+    value: int | float | None
+    unit: str
+    state: Literal["measured", "missing", "partial", "stale"]
+    observed_at: datetime
+    window_start: datetime | None
+    window_end: datetime | None
+    reporting_count: int | None
+    eligible_count: int | None
+    drill_down: dict | None
+
+
+class Bucket(WireModel):
+    date: date
+    metrics: list[Metric]
+
+
+class CommanderView(WireModel):
+    commander: dict[str, str]
+    deployment: Reference
+    as_of: datetime
+    metrics: list[Metric]
+    daily: list[Bucket]
