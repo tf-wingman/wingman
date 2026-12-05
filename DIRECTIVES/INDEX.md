@@ -3,7 +3,9 @@
 SPECS is the source of truth for product scope, architecture, workflows,
 and accepted decisions. Keep open questions, audits, and review notes in REVIEWS.
 Write specs in terms of required behavior and
-module responsibilities. Implementation plans describe the backend packages, proposed API contracts, client workflows, delivery order and acceptance checks.
+module responsibilities. Leave implementation choices to the agent
+building the feature. The plans describe backend packages, proposed API contracts,
+client workflows, delivery order and acceptance checks.
 
 For each Wingman glossary term, name what kind of thing it is and what
 distinguishes it. Use one or two short sentences.
