@@ -10,9 +10,8 @@ installation can run all three on one machine.
 | Formation | Projects, Project Libraries, the Shared Library, append-only Tasks, scheduling, and dispatch. | One standalone instance shared by all Wingman nodes. Its dispatcher runs as a background worker inside Formation. |
 | Files | Storage and retrieval of immutable files by content hash. | One shared service backed by disk or S3. Wingman and Formation use its file references. |
 
-Wingman nodes share a Wingman database for per-instance Conversations and
-cluster-wide Hive Memory. Formation owns its own database for project and Task
-records. The databases can share a database server.
+All three services share one PostgreSQL database. Each service owns one or more
+schemas, named for the service or a domain within it. [Database spec](DATABASE.md)
 
 ## Task delivery
 
