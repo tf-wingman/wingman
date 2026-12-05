@@ -45,16 +45,17 @@ for (const theme of themes) {
     });
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.keyboard.press("Escape");
-    await page.goto("files?name=ledger.csv");
-    await expect(
-      page.getByRole("link", { name: "ledger.csv", exact: true }),
-    ).toBeVisible();
+    await page.goto("files");
+    await expect(page.locator("tbody tr")).toHaveCount(50);
     await page.screenshot({
       animations: "disabled",
       path: info.outputPath(`${theme}-catalog.png`),
-      fullPage: true,
+      fullPage: false,
     });
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.getByLabel("Filename", { exact: true }).fill("ledger.csv");
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await expect(page.locator("tbody tr")).toHaveCount(1);
     await page.getByRole("link", { name: "ledger.csv", exact: true }).click();
     await expect(page.locator(".preview pre")).toContainText("cash,100");
     await page.screenshot({
@@ -65,6 +66,10 @@ for (const theme of themes) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(page.locator(".inspector")).toHaveCSS(
+      "animation-name",
+      "none",
+    );
     await expect(page.locator(".catalog-panel")).not.toBeVisible();
     await page.getByRole("link", { name: "Back to files" }).focus();
     await page.keyboard.press("Enter");
