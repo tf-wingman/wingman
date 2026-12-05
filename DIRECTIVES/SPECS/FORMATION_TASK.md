@@ -57,7 +57,7 @@ When paused work becomes eligible to continue, Formation dispatches the
 same agent in the same role with the relevant task history, including updates
 received during the pause. For example,
 an answer to the Fixer's outstanding question can make its turn eligible.
-A task-wide user stop holds dispatch until the user or an agent with
+A task-wide stop holds dispatch until the Commander or an agent with
 authority over the work resumes it, or the task is cancelled.
 A terminal status is final. To continue that work, create a new task and
 include the earlier task ID in its related-task metadata array.
@@ -73,12 +73,16 @@ within that scope. Put any later scope change in a new task or drop it.
 
 ## Stopping and pausing task work
 
-A worker yields its turn when it finishes. The user and any agent with
-authority over the work can each stop or resume it. Either can resume
-work stopped by the other. Record who ordered each action and when
-execution actually stopped. Recoverable pauses
-preserve the active phase. Formation enforces task-wide stops across all
-roles, including pending handoffs, under the
+A worker yields its turn when it finishes. If the worker pauses its own turn,
+the Task enters **Paused** and retains its phase for resumption.
+
+The Commander or an agent with authority over the Task can order a task-wide
+stop. For example, a Project Manager can stop work on a Task in its project
+on its own initiative. Formation sets **Stopped by User** for either issuer
+and records who ordered the stop and when execution actually stopped.
+The Commander or an authorized agent can resume work stopped by the other.
+Record who ordered the resume. The stop applies across all roles, including
+pending handoffs, under the
 [interruption and outcome rules](FORMATION_TASK_LIFECYCLE.md#interruptions-and-outcomes).
 
 ## Replacing an assignee

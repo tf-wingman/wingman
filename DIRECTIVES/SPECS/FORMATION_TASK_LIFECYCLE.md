@@ -97,8 +97,8 @@ flowchart LR
     phase["In Progress, Testing, or Fixing"] -->|Working agent decides it must pause| paused[Paused]
     paused -->|Same agent resumes same role and phase| phase
 
-    prior["Status at time of user stop"] -->|User stops task| stopped[Stopped by User]
-    stopped -->|User or authorized agent resumes before cutoff| prior
+    prior["Status before task-wide stop"] -->|Commander or authorized agent stops task| stopped[Stopped by User]
+    stopped -->|Commander or authorized agent resumes before cutoff| prior
     stopped -->|Current stop reaches 12 hours| cancelled([Cancelled])
 
     openTask["Any nonterminal status"] -->|User explicitly cancels| cancelled
@@ -112,8 +112,8 @@ flowchart LR
 | Workflow outcome | Done | Terminal. The Assignee finished a Direct task, or the Tester passed the output and the tested task is complete. |
 | Workflow outcome | Failed | Terminal. The Assignee or Fixer explicitly judged the task unachievable and recorded the reason. |
 | Provider safety stop | Blocked | Terminal. A provider safety setting stops the agent's turn. Formation marks the whole task Blocked, stops all work on it, and suppresses pending turns and retries. |
-| User interruption | Stopped by User | The user ordered work to stop immediately. Hold all turns and retries. The user or an agent with authority over the work can resume the task before the cancellation cutoff. The user can cancel it explicitly. |
-| Task cancellation | Cancelled | Terminal for all roles. Applies on explicit user cancellation, expiry of the current user stop, or authorized Assignee replacement. Formation hard-stops any active turn and suppresses pending handoffs, resumes, and retries. |
+| Task-wide stop | Stopped by User | The Commander or an authorized agent ordered work to stop immediately. Hold all turns and retries. The Commander or an authorized agent can resume the task before the cutoff. The Commander can cancel it explicitly. |
+| Task cancellation | Cancelled | Terminal for all roles. Applies on explicit user cancellation, expiry of the current task-wide stop, or authorized Assignee replacement. Formation hard-stops any active turn and suppresses pending handoffs, resumes, and retries. |
 
 [Assignee replacement](FORMATION_TASK.md#replacing-an-assignee) cancels the original
 task from any nonterminal status, including Testing or Fixing. Once any active
@@ -131,8 +131,8 @@ attempt requires a newly created task and brand-new agent instances for
 all filled roles. They begin the work from scratch. The related-task link
 preserves the history of the earlier attempt.
 
-When Formation accepts a user stop, record the prior status, hard-stop any
-active turn, and hold pending handoffs. Record the request and confirmation
+When Formation accepts a task-wide stop, record the issuer and the prior status,
+hard-stop any active turn, and hold pending handoffs. Record the request and confirmation
 that execution stopped separately. When the user or an authorized agent
 requests resumption before the cutoff, append the
 transition back to the prior status. An interrupted turn continues with the
@@ -140,8 +140,8 @@ same agent in the same role once its previous execution has stopped. A
 pending handoff continues with its intended recipient. If the task was
 already Paused, restore Paused with its original reason.
 
-The cutoff is 12 hours after Formation accepts the current user stop.
-It applies only while that particular user stop is in effect.
+The cutoff is 12 hours after Formation accepts the current task-wide stop.
+It applies only while that particular stop is in effect.
 A late cutoff from an earlier stop or a late result from an interrupted
 turn cannot advance the task. Explicit cancellation or expiry of the
 current stop closes the task as Cancelled. All four terminal statuses
