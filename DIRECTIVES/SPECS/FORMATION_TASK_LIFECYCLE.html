@@ -107,7 +107,7 @@
       <figure class="canvas">
         <svg class="diagram" viewBox="0 0 1100 370" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="map-title map-desc">
           <title id="map-title">Ordinary task lifecycle</title>
-          <desc id="map-desc">Created goes to In Progress. An Assignee can finish a direct task as Done or submit it to a Tester. Submitted goes to Testing. Testing can go to Test Passed and then Done, or through Findings Submitted, Fixing and Fix Submitted back to Testing. The Assignee can declare the task Failed from In Progress, the Tester from Testing or Test Passed, and the Fixer from Fixing.</desc>
+          <desc id="map-desc">Created goes to In Progress. An Assignee can finish a direct task as Done or submit it to a Tester. Submitted goes to Testing. The Tester can accept the submission and move directly to Done, or submit findings and send the task through Fixing and Fix Submitted back to Testing. The Assignee can declare the task Failed from In Progress and the Fixer can declare it Failed from Fixing.</desc>
           <defs>
             <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#52665e"/></marker>
             <marker id="loop-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#00624d"/></marker>
@@ -118,13 +118,12 @@
           <path class="edge" d="M140 114H176"/>
           <path class="edge" d="M316 114H364"/>
           <path class="edge" d="M488 114H548"/>
-          <path class="edge" d="M686 114H752"/>
-          <path class="edge" d="M906 114H961"/>
+          <path class="edge" d="M686 114H961"/>
+          <text class="label" x="824" y="103" text-anchor="middle">Tester accepts submission</text>
           <g class="node" transform="translate(24 85)"><rect width="116" height="58" rx="4"/><text class="role" x="12" y="21">CREATOR</text><text class="name" x="12" y="43">Created</text></g>
           <g class="node" transform="translate(180 85)"><rect width="136" height="58" rx="4"/><text class="role" x="12" y="21">ASSIGNEE</text><text class="name" x="12" y="43">In Progress</text></g>
           <g class="node" transform="translate(368 85)"><rect width="120" height="58" rx="4"/><text class="role" x="12" y="21">ASSIGNEE</text><text class="name" x="12" y="43">Submitted</text></g>
           <g class="node cycle" transform="translate(552 85)"><rect width="134" height="58" rx="4"/><text class="role" x="12" y="21">TESTER</text><text class="name" x="12" y="43">Testing</text></g>
-          <g class="node" transform="translate(756 85)"><rect width="150" height="58" rx="4"/><text class="role" x="12" y="21">TESTER</text><text class="name" x="12" y="43">Test Passed</text></g>
           <g class="node terminal" transform="translate(965 85)"><rect width="102" height="58" rx="22"/><text class="role" x="51" y="21" text-anchor="middle">TERMINAL</text><text class="name" x="51" y="43" text-anchor="middle">Done</text></g>
 
           <!-- Each correction returns to the same Testing status. -->
@@ -140,11 +139,9 @@
 
           <!-- Show the failure edges together, apart from the retest loop. -->
           <text class="subhead" x="24" y="212">TASK DECLARED UNACHIEVABLE</text>
-          <text class="decision" x="24" y="236">In Progress</text>
-          <text class="decision" x="24" y="264">Testing</text>
-          <text class="decision" x="24" y="292">Fixing</text>
-          <text class="decision" x="24" y="320">Test Passed</text>
-          <path class="join" d="M125 231H165V315H125 M125 259H165 M125 287H165"/>
+          <text class="decision" x="24" y="252">In Progress</text>
+          <text class="decision" x="24" y="304">Fixing</text>
+          <path class="join" d="M125 247H165V299H125"/>
           <path class="edge" d="M165 273H208"/>
           <g class="node terminal" transform="translate(212 244)"><rect width="110" height="58" rx="22"/><text class="role" x="55" y="21" text-anchor="middle">TERMINAL</text><text class="name" x="55" y="43" text-anchor="middle">Failed</text></g>
         </svg>
@@ -159,11 +156,11 @@
             <p class="route"><b>Testing</b> → <b>Findings Submitted</b> → <b>Fixing</b> → <b>Fix Submitted</b> → <b>Testing</b> ↺</p>
           </div>
           <h3>When the Tester passes the output</h3>
-          <p class="route"><b>Testing</b> → <b>Test Passed</b> → <b>Done</b></p>
+          <p class="route"><b>Testing</b> → <b>Done</b></p>
           <h3>When the task is unachievable</h3>
-          <p class="route">From <b>In Progress</b>, <b>Testing</b>, <b>Fixing</b>, or <b>Test Passed</b> → <b>Failed</b></p>
+          <p class="route">From <b>In Progress</b> or <b>Fixing</b> → <b>Failed</b></p>
         </div>
-        <figcaption>The Assignee, Tester, or Fixer can declare the task unachievable and record the reason. After <strong>Test Passed</strong>, reaching <strong>Failed</strong> requires a separate, explicit decision by the Tester.</figcaption>
+        <figcaption>The Tester's <strong>Done</strong> entry records the test result and identifies the accepted submission.</figcaption>
       </figure>
     </section>
 

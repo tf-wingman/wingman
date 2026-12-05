@@ -4,6 +4,8 @@ The 23 original findings are grouped by the evidence for their main claim. Each 
 
 Finding #3 is resolved. The [lifecycle spec](../SPECS/FORMATION_TASK_LIFECYCLE.md#work-and-handoffs) now allows the Fixer to move a task directly from Fixing to Failed.
 
+Finding #7's closing ambiguity is resolved. The Tester now records acceptance and moves the task directly from Testing to Done. The Done entry records the test result and identifies the accepted submission.
+
 ## Directly supported by SPECS or PLANS (9 findings)
 
 | Original # | Finding | Where it breaks | Wording in SPECS or PLANS |
@@ -41,9 +43,10 @@ These findings depend on an inference, an implementation assumption, or a compar
 
 ---
 
-The creation rules admit all six role arrangements, five named presets and one
-additional valid arrangement. The lifecycle has 14 distinct statuses and four
-terminal outcomes. Repeated Testing and resumption both append fresh entries.
+At the reviewed revision, the creation rules admitted all six role arrangements,
+five named presets and one additional valid arrangement. The lifecycle had 14
+distinct statuses and four terminal outcomes. Repeated Testing and resumption
+both appended fresh entries.
 Distinct coordinator histories, a shared history across platforms for the same
 user and coordinator, and separate direct-reply and follow-up routes can coexist.
 The 15-module cluster draft explicitly identifies the seven-pillar spec as its

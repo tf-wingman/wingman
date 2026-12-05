@@ -105,8 +105,9 @@ Discord voice rooms separately if the scope expands beyond one-to-one DMs.
 Exercise all six valid role arrangements, including a self-testing assignee
 with a separate fixer. Reject a lone tester, a lone fixer, and edits to
 fixed roles. Trace a Direct task to Done and Failed. On tested tasks,
-exercise a first-pass success, two rounds of findings before a pass, and
-an explicit unachievable decision by the Tester. Verify that a dedicated
+trace Testing directly to Done on a first pass and after two rounds of
+findings. Verify that the Tester's Done entry records the test result and
+identifies the accepted submission. Verify that a dedicated
 Fixer can move the task directly from Fixing to Failed, with a recorded
 reason and no Tester turn queued. Check the author, acting role, and
 submitted output on every handoff, including when one agent fills all roles.
