@@ -67,9 +67,8 @@ work, the tester checks submissions, and the fixer addresses findings.
 Formation pushes the initial task payload to the Assignee. During a turn
 it pushes new appendage payloads from other participants to the active
 worker's harness in task history order. The worker incorporates them into
-the ongoing turn. At handoff, Formation pushes the submission to the Tester,
-the findings to the Fixer, or the correction back to the Tester, together
-with relevant intervening updates. Each entry remains in the task history.
+the ongoing turn. When a review or fix turn begins, Formation supplies the
+[Tester and Fixer handoff](#tester-and-fixer-handoffs).
 
 The current task view reflects the accumulated changes. An earlier
 revision shows what the task said at that point in its history.
@@ -96,6 +95,30 @@ A task's scope and definition of done can change only while the Assignee is
 doing the initial work (**In Progress**). At **Submitted**, the scope is fixed
 for all testing, fixing, and retesting. Comments, findings, and fixes continue
 within that scope. Put any later scope change in a new task or drop it.
+
+## Tester and Fixer handoffs
+
+The **Submitted** history entry identifies the frozen Task revision for the
+entire review and fix cycle. Each handoff includes that entry ID and the
+effective title, description (including the definition of done), and ordered
+attachment references at that revision. Formation applies all accepted scope
+amendments through submission when assembling this input. Later comments and
+findings travel as separate entries and cannot change the frozen requirements.
+
+| Turn | Entries Formation delivers with the frozen requirements |
+| --- | --- |
+| First Tester turn | The Assignee’s **Submitted** entry and the exact output to evaluate. |
+| Fixer turn | The Tester’s **Findings Submitted** entry, including its test result and findings, and the exact submission it evaluated. On a later round this can be a **Fix Submitted** entry. |
+| Tester retest | The Fixer’s **Fix Submitted** entry and corrected output, together with the findings it addresses and the submission those findings evaluated. The corrected output is the subject of this check. |
+
+Each handoff identifies the recipient’s role and the source ID of every
+included entry. It carries the entries’ text and ordered file references
+(content hash and original filename), plus relevant intervening updates in
+Task history order. The receiving Hangar uses this material in the turn
+input, including on the first turn of an instance with an empty Conversation.
+The same contract applies when one Drone holds multiple roles. On resumption,
+Formation supplies the handoff for the interrupted round and any subsequent
+updates, preserving the frozen revision and the submission under review.
 
 ## Stopping and pausing task work
 

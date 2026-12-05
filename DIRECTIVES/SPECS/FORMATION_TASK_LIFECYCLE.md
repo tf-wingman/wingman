@@ -90,11 +90,15 @@ the task open for correction. **Failed** requires an explicit decision that
 the task itself cannot be achieved. The Fixer can record this decision directly
 from **Fixing** with a reason.
 
+At every handoff, Formation supplies the frozen requirements and the
+submission and findings required for that role and round, as specified in
+[Tester and Fixer handoffs](FORMATION_TASK.md#tester-and-fixer-handoffs).
 Each submission identifies the output being handed over. File attachments
 reference the [stored file](FILE_STORE_STORAGE.md) by its content hash
 and retain the original filename. The Tester's
 **Done** or **Findings Submitted** entry identifies the submission it
-evaluates and records the test result. Every transition appends a new
+evaluates and records the test result. The Fixer’s **Fix Submitted** entry
+identifies the **Findings Submitted** entry it addresses. Every transition appends a new
 entry. A second visit to Testing records a new check and preserves
 earlier results.
 
