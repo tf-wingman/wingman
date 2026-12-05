@@ -92,12 +92,16 @@ upload cannot publish an attachment to a missing file.
 ## Formation projects and scheduling
 
 Formation owns shared project data, task scheduling, and coordination across
-agents. Its task dispatch rules are defined below. The following project
-and reminder behaviors remain open.
+agents. Every project requires a name and a workspace directory. Optional
+project resources include a database, a cache, and directories for builds
+or artifacts.
+
+The coordinator handling the user's inquiry determines which project it
+belongs to. The agent harness implements that selection.
 
 | Topic | Open specification question |
 | --- | --- |
-| Projects | What does a project record contain, and which agents can create or observe its work? |
+| Projects | Which agents can create a project or follow its work? |
 | Dependencies | What makes a dependent task eligible? What happens if a prerequisite fails or two tasks depend on each other? |
 | Reminders | Who records when a reminder is due or delivered? What happens if Wingman restarts between those events? The [DM routing rules](#communication) determine where the coordinator sends it. |
 
