@@ -83,7 +83,7 @@ earlier results.
 
 ```mermaid
 flowchart LR
-    phase["In Progress, Testing, or Fixing"] -->|Recoverable pause or authorized agent hard stop| paused[Paused]
+    phase["In Progress, Testing, or Fixing"] -->|Working agent decides it must pause| paused[Paused]
     paused -->|Same agent resumes same role and phase| phase
 
     prior["Status at time of user stop"] -->|User stops task| stopped[Stopped by User]
@@ -91,24 +91,27 @@ flowchart LR
     stopped -->|Current stop reaches cutoff| cancelled([Cancelled])
 
     openTask["Any nonterminal status"] -->|User explicitly cancels| cancelled
-    openTask -->|Definitive barrier| blocked([Blocked])
+    phase -->|Provider safety setting stops the turn| blocked([Blocked])
 ```
 
 | Group | Status | Effect |
 | --- | --- | --- |
-| Recoverable pause | Paused | Unfinished work can continue later, for example after a timeout or an answer to a question. Record the reason and active phase. Resume that phase with the same agent in the same role. |
+| Agent decision | Paused | The working coding agent decides it must stop for now. It records why, for example to ask a follow-up question, get clarification, or wait for something it needs. Formation dispatches the same agent in the same role and phase when work can continue. |
 | Workflow outcome | Done | Terminal. The Assignee finished a Direct task, or the Tester passed the output and the tested task is complete. |
 | Workflow outcome | Failed | Terminal. The Assignee or Fixer explicitly judged the task unachievable and recorded the reason. |
-| Forced termination | Blocked | Terminal. A condition such as a definitive provider safety refusal prevents further progress on this task. Immediately hard-stop any active work and suppress pending turns and retries. |
+| Provider safety stop | Blocked | Terminal. A provider safety setting stops the agent's turn. Formation marks the whole task Blocked, stops all work on it, and suppresses pending turns and retries. |
 | User interruption | Stopped by User | The user ordered work to stop immediately. Hold all turns and retries. The user or an agent with authority over the work can resume the task before the cancellation cutoff. The user can cancel it explicitly. |
 | User interruption | Cancelled | Terminal. An explicit user cancellation immediately stops active work and suppresses pending turns and retries. Formation also cancels a task still held in Stopped by User when its cutoff expires. |
 
-A pause can interrupt In Progress, Testing, or Fixing. If an agent asks a
-question and can keep working, its current phase continues. A recoverable
-provider interruption can pause a turn. Use Blocked when the condition
-ends the task. A deliberate hard stop ordered by an authorized agent
-pauses unfinished work unless a task-wide stop or terminal outcome applies.
-The user or an agent with authority over that work can release the pause.
+A coding agent can choose Paused during In Progress, Testing, or Fixing.
+If it asks a question and can keep working, its current phase continues.
+The user and authorized agents can also explicitly stop or resume work
+under the [stop and resume rules](WINGMAN.md#stopping-and-pausing-task-work).
+
+Blocked permanently ends the original task for every role. Any later
+attempt requires a newly created task and brand-new agent instances for
+all filled roles. They begin the work from scratch. The related-task link
+preserves the history of the earlier attempt.
 
 When Formation accepts a user stop, record the prior status, hard-stop any
 active turn, and hold pending handoffs. Record the request and confirmation

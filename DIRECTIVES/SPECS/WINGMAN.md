@@ -108,6 +108,8 @@ A task-wide user stop holds dispatch until the user or an agent with
 authority over the work resumes it, or the task is cancelled.
 A terminal status is final. To continue that work, create a new task and
 include the earlier task ID in its related-task metadata array.
+After a provider safety stop, the original task is permanently Blocked.
+Any new attempt starts from scratch with brand-new agent instances.
 
 ### Stopping and pausing task work
 

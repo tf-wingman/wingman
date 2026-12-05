@@ -126,12 +126,15 @@ Fixer can move the task directly from Fixing to Failed, with a recorded
 reason and no Tester turn queued. Check the author, acting role, and
 submitted output on every handoff, including when one agent fills all roles.
 
-Interrupt initial work, testing, and fixing with a recoverable pause. Check
+Have the working agent choose Paused during initial work, testing, and fixing. Check
 the reason, restored phase, and agent on resumption. Have the user
 resume work stopped by an authorized agent, then have an authorized agent
 resume work stopped by the user. Verify that an agent lacking authority
 over the work can neither stop nor resume it. Verify that a queued retry respects an
-active stop. A definitive block must end the task even with a retry pending.
+active stop. Simulate a provider safety stop during a turn. Verify that
+the whole task becomes terminally Blocked and pending turns and retries
+cannot run. Any later attempt must start from scratch on a new task with
+brand-new agent instances.
 Stop and resume during Testing and verify the same Tester continues.
 Repeat after Fix Submitted and verify the pending handoff reaches the Tester
 once. Stop an already Paused task and verify resume restores its reason.

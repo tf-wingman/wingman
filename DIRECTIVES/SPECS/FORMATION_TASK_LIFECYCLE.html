@@ -168,9 +168,9 @@
       <h2 id="interruptions-title">Interruptions</h2>
       <p>The user and an agent with authority over the work can each stop or resume it. A user stop can also hold a handoff between turns.</p>
       <div class="interrupt">
-        <p class="trigger">Recoverable interruption or authorized agent hard stop during In Progress, Testing, or Fixing</p>
+        <p class="trigger">The working coding agent decides it needs clarification, an answer, or another input before it can continue</p>
         <span class="direction" aria-hidden="true">→</span><h3>Paused</h3><span class="direction" aria-hidden="true">→</span>
-        <p class="effect">The same agent resumes the same role and phase.</p>
+        <p class="effect">Formation dispatches the same agent in the same role and phase when work can continue.</p>
       </div>
       <div class="interrupt">
         <p class="trigger">User orders work to stop</p>
@@ -183,9 +183,9 @@
         <p class="effect">Terminal. Stop active work and suppress pending turns and retries.</p>
       </div>
       <div class="interrupt">
-        <p class="trigger">A definitive barrier prevents further progress</p>
+        <p class="trigger">A provider safety setting stops the agent's turn</p>
         <span class="direction" aria-hidden="true">→</span><h3>Blocked</h3><span class="direction" aria-hidden="true">→</span>
-        <p class="effect">Terminal. Hard-stop active work and suppress pending turns and retries.</p>
+        <p class="effect">Terminal for the whole task. All work and retries stop. Any later attempt requires a new task and brand-new agents working from scratch.</p>
       </div>
     </section>
   </main>
