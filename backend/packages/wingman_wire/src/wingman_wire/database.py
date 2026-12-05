@@ -15,7 +15,7 @@ from wingman_wire.errors import ApiError
 from wingman_wire.models import Actor
 from wingman_wire.settings import Settings
 
-SCHEMA_REVISION = 1
+SCHEMA_REVISIONS = {"hangar": 1, "formation": 1, "file_store": 2}
 
 
 def canonical(value) -> str:
@@ -57,7 +57,7 @@ class Database:
                     )
                 )
             ).fetchone()
-            if row["revision"] != SCHEMA_REVISION:
+            if row["revision"] != SCHEMA_REVISIONS[self.schema]:
                 raise RuntimeError("Incompatible service schema revision")
 
     @asynccontextmanager
