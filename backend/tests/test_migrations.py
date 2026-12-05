@@ -63,3 +63,26 @@ def test_service_role_cannot_write_another_service(database):
         with psycopg.connect(database, autocommit=True) as connection:
             connection.execute(f"DROP OWNED BY {role}")
             connection.execute(f"DROP ROLE {role}")
+
+
+def test_file_store_role_reads_only_named_projections(database):
+    role = "wingman_test_role_" + uuid4().hex
+    with psycopg.connect(database, autocommit=True) as connection:
+        connection.execute(f"CREATE ROLE {role}")
+        connection.execute("CREATE VIEW hangar.attachment_reference AS SELECT uuidv7() AS id")
+    try:
+        grant_service_role(database, "file_store", role)
+        with psycopg.connect(database) as connection:
+            connection.execute(f"SET ROLE {role}")
+            assert connection.execute(
+                "SELECT to_regclass('formation.attachment_reference')"
+            ).fetchone() == (None,)
+            assert connection.execute(
+                "SELECT count(*) FROM hangar.attachment_reference"
+            ).fetchone() == (1,)
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                connection.execute("SELECT * FROM hangar.config_target")
+    finally:
+        with psycopg.connect(database, autocommit=True) as connection:
+            connection.execute(f"DROP OWNED BY {role}")
+            connection.execute(f"DROP ROLE {role}")

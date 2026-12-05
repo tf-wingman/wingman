@@ -79,6 +79,22 @@ def grant_service_role(dsn: str, schema: str, role: str) -> None:
                 "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
             ).format(sql.Identifier(schema), sql.Identifier(role))
         )
+        if schema == "file_store":
+            for owner in ("hangar", "formation"):
+                connection.execute(
+                    sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+                        sql.Identifier(owner), sql.Identifier(role)
+                    )
+                )
+                projection = connection.execute(
+                    "SELECT to_regclass(%s)", (f"{owner}.attachment_reference",)
+                ).fetchone()[0]
+                if projection is not None:
+                    connection.execute(
+                        sql.SQL("GRANT SELECT ON {} TO {}").format(
+                            sql.Identifier(owner, "attachment_reference"), sql.Identifier(role)
+                        )
+                    )
 
 
 def main() -> None:
