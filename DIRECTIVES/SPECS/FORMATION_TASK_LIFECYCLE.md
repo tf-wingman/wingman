@@ -95,7 +95,7 @@ flowchart LR
 
     prior["Status at time of user stop"] -->|User stops task| stopped[Stopped by User]
     stopped -->|User or authorized agent resumes before cutoff| prior
-    stopped -->|Current stop reaches cutoff| cancelled([Cancelled])
+    stopped -->|Current stop reaches 12 hours| cancelled([Cancelled])
 
     openTask["Any nonterminal status"] -->|User explicitly cancels| cancelled
     openTask -->|Authorized assignee replacement stops all roles| cancelled
@@ -136,7 +136,8 @@ same agent in the same role once its previous execution has stopped. A
 pending handoff continues with its intended recipient. If the task was
 already Paused, restore Paused with its original reason.
 
-The cutoff applies only while that particular user stop is in effect.
+The cutoff is 12 hours after Formation accepts the current user stop.
+It applies only while that particular user stop is in effect.
 A late cutoff from an earlier stop or a late result from an interrupted
 turn cannot advance the task. Explicit cancellation or expiry of the
 current stop closes the task as Cancelled. All four terminal statuses
