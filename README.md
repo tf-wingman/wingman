@@ -6,7 +6,6 @@ foundation and the specifications for the factory.
 
 - [Wingman specifications](DIRECTIVES/SPECS/INDEX.md)
 - [Formation task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md)
-- [Open design drafts](DIRECTIVES/DRAFTS/README.md)
 
 ## Run the backend locally
 
