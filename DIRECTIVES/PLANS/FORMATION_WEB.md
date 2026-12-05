@@ -1,0 +1,8 @@
+# Implement Formation web
+
+Deliver the [Formation webapp](../FE_SPECS/FORMATION.md) with its board as the landing view. Use the [Formation backend requirements](../NOTES/BE_4_FE.md#formation) and [common release checks](INDEX.md).
+
+1. **Projects and board.** Implement project search, project detail and the six-lane board with totals and paging per lane. Seed one Task for each lifecycle status and a single agent holding multiple roles. Test same-assignment agent/role/node filters, All projects, unknown historical hosts and a Task moving lanes during refresh. Verify unique card IDs and totals at one snapshot.
+2. **Task detail.** Render original payload, immutable assignments, saved phase, ordered appendages and revision selection. Follow a submission through findings, a fix and retest. Inspect a stop request and its confirmation, a correction and a cancelled Task's successor. Resolve attachment and Conversation references when configured, then repeat with those webapps offline.
+3. **Reports.** Build daily Done bars, median elapsed time, current status counts, equivalent tables and board drill-downs. Use a seven-day fixture with Done durations of one and three hours, a paused interval and a Failed Task. Assert a two-hour median for that Done cohort, include the pause in elapsed time, and compare the clicked bucket to board IDs. Test an empty range and a UTC day boundary.
+4. **Config, Commander and delivery.** Bind dispatch settings and profile instruments to Formation alone. Compare Commander totals to the matching unfiltered report. Run the common remote checks and inspect the network trace in Projects, Board, Reports and Task detail to verify browse-only access.
