@@ -64,7 +64,7 @@ flowchart TD
 | --- | --- | --- |
 | Created | Formation recorded the payload and fixed the roles. | In Progress when the Assignee starts. |
 | In Progress | The Assignee is doing the initial work. | Done on success without a Tester, Submitted on delivery with a Tester, or Failed if the Assignee declares the task unachievable. |
-| Submitted | The Assignee delivered an output for the Tester and yielded the turn. | Testing when the Tester starts. |
+| Submitted | The Assignee delivered an output for the Tester and yielded the turn. The [task scope](WINGMAN.md#task-scope) is now fixed. | Testing when the Tester starts. |
 | Testing | The Tester is checking the submission handed to it for this turn against the task's requirements. | Done if the Tester accepts the submission, or Findings Submitted if the Tester records issues. |
 | Findings Submitted | The Tester recorded one or more findings against that submission and yielded the turn. | Fixing when the Fixer starts. |
 | Fixing | The Fixer is addressing those findings. | Fix Submitted when the Fixer delivers the correction, or Failed if the Fixer declares the task unachievable. |

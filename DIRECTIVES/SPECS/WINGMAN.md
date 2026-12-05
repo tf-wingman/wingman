@@ -127,7 +127,7 @@ specific agent instance and is immutable. One instance can hold several roles.
 
 Formation gives the task a stable ID and appends creation and every
 subsequent change to its history. Tasks and history entries cannot be
-deleted or edited in place. Append corrections, amendments, status changes,
+deleted or edited in place. Append corrections, [scope amendments](#task-scope), status changes,
 comments, file references, and test results. A correction identifies the
 entry it supersedes and preserves the original.
 
@@ -160,6 +160,13 @@ A terminal status is final. To continue that work, create a new task and
 include the earlier task ID in its related-task metadata array.
 After a provider safety stop, the original task is permanently Blocked.
 Any new attempt starts from scratch with brand-new agent instances.
+
+### Task scope
+
+A task's scope and definition of done can change only while the Assignee is
+doing the initial work (**In Progress**). At **Submitted**, the scope is fixed
+for all testing, fixing, and retesting. Comments, findings, and fixes continue
+within that scope. Put any later scope change in a new task or drop it.
 
 ### Stopping and pausing task work
 

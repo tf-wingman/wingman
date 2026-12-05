@@ -28,24 +28,18 @@ is responsible for resolving it.
 
 ## Where a real project can get stuck
 
-**Amending the task payload during execution.** Suppose the user clarifies invoice
-rounding over three messages. The coordinator appends each clarification to
-the [task history](../SPECS/WINGMAN.md#formation-task-history) as a comment
-payload. The active worker picks it up. The PM could append a single amendment
+**Collecting a scope change while the Assignee works.** Suppose the user
+clarifies invoice rounding over three messages. The coordinator appends each
+clarification to the [task history](../SPECS/WINGMAN.md#formation-task-history) as a comment
+payload. The Assignee receives it. The PM could append a single amendment
 that cites those entries, states the new rule, and gives a worked example
 for the worker and reviewer. Routine
 comments and milestones leave the effective payload revision unchanged.
 
-Queue the amendment by ID for the affected worker. Steer its active turn
-when the connector supports it, or supply the amendment on the next turn.
-Keep pending delivery recoverable across a restart and reuse the amendment
-ID on retries. A worker's submission identifies the payload revision it
-actually applied and the output version it produced.
-
-At acceptance, check that the submission and review cover the same output
-and the current payload revision. If the worker submitted just before the
-rounding amendment arrived, preserve its submission against the earlier
-revision and request the work or verification needed for the new one.
+The [task scope rule](../SPECS/WINGMAN.md#task-scope) determines when that
+amendment can be submitted. The proposed amendment ID could let Formation
+recover delivery to the Assignee across a restart. The submission could
+identify the payload revision applied and the output produced.
 
 **A project feed is useful even when the manager is asleep.** Suppose a
 frontend task depends on an accepted backend API contract. Record that
