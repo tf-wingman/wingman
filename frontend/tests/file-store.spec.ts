@@ -206,3 +206,23 @@ test("wrong service and incompatible API preserve a usable connection form", asy
   await expect(page.getByRole("alert")).toContainText("formation API 2");
   await expect(page.getByLabel("API URL")).toHaveValue(api);
 });
+
+test("Commander counts and daily instruments open the matching catalog", async ({
+  page,
+}) => {
+  await page.goto("commander");
+  await expect(page.locator(".primary-instrument")).toContainText("10,006");
+  await page
+    .locator(".secondary-instruments a")
+    .filter({ hasText: "Available originals" })
+    .click();
+  await expect(page.getByLabel("Availability", { exact: true })).toHaveValue(
+    "available",
+  );
+  await expect(page.locator("tbody tr")).toHaveCount(6);
+  await page.goto("commander");
+  await expect(page.locator(".activity-day")).toHaveCount(7);
+  await page.locator(".activity-day").last().click();
+  await expect(page.locator("tbody tr")).toHaveCount(6);
+  expect(new URL(page.url()).searchParams.has("stored_from")).toBeTruthy();
+});

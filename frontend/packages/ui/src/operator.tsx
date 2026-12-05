@@ -303,7 +303,7 @@ type Metric = {
   state: string;
   reporting_count: number | null;
   eligible_count: number | null;
-  drill_down: { route?: string } | null;
+  drill_down: { route?: string; query?: Record<string, string> } | null;
 };
 type Commander = {
   deployment: Reference;
@@ -325,6 +325,11 @@ export function CommanderPage({
     1,
     ...(data?.daily.map((day) => day.metrics[0]?.value ?? 0) ?? []),
   );
+  function destination(metric: Metric) {
+    const path = metric.drill_down?.route || landing;
+    const query = new URLSearchParams(metric.drill_down?.query || {});
+    return query.size ? `${path}?${query}` : path;
+  }
   function instrument(metric: Metric) {
     return (
       <div key={metric.code}>
@@ -365,31 +370,37 @@ export function CommanderPage({
             <Link
               className="primary-instrument"
               style={{ display: "block" }}
-              to={landing}
+              to={destination(data.metrics[0])}
             >
               {instrument(data.metrics[0])}
             </Link>
           )}
           <div className="secondary-instruments">
             {data.metrics.slice(1).map((metric) => (
-              <Link key={metric.code} to={landing}>
+              <Link key={metric.code} to={destination(metric)}>
                 {instrument(metric)}
               </Link>
             ))}
           </div>
           <h2>Last seven UTC days</h2>
-          <div className="activity-strip" aria-hidden="true">
+          <div className="activity-strip" aria-label="Daily activity chart">
             {data.daily.map((day) => (
-              <div key={day.date} className="activity-day">
+              <Link
+                key={day.date}
+                className="activity-day"
+                to={day.metrics[0] ? destination(day.metrics[0]) : landing}
+                aria-label={`${day.date}, ${day.metrics[0]?.value ?? "unknown"} ${labels[day.metrics[0]?.code] || "activity"}`}
+              >
                 <span className="mono">{day.metrics[0]?.value ?? "—"}</span>
                 <div
                   className="activity-bar"
+                  aria-hidden="true"
                   style={{
                     height: `${Math.max(2, ((day.metrics[0]?.value ?? 0) / maximum) * 70)}px`,
                   }}
                 />
                 <span>{day.date.slice(5)}</span>
-              </div>
+              </Link>
             ))}
           </div>
           <table>
