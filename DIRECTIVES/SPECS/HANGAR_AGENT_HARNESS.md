@@ -7,7 +7,7 @@ attachment references in Conversation before invoking the Coding Agent
 Connector on the instance's bound thread. Updates to an active turn follow
 the same path.
 
-An agent working on a project can consult the [Project Library and Shared Library](FORMATION_PROJECT.md#document-libraries)
+An agent working on a project can consult the [Project Library and Shared Library](FORMATION_LIBRARY.md)
 indexes and select documents for its turn.
 
 ## Coding Agent Connector
