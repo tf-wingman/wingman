@@ -216,9 +216,9 @@ test("Commander counts and daily instruments open the matching catalog", async (
     .locator(".secondary-instruments a")
     .filter({ hasText: "Available originals" })
     .click();
-  await expect(page.getByLabel("Availability", { exact: true })).toHaveValue(
-    "available",
-  );
+  await expect(
+    page.getByRole("combobox", { name: "Availability", exact: true }),
+  ).toHaveValue("available");
   await expect(page.locator("tbody tr")).toHaveCount(6);
   await page.goto("commander");
   await expect(page.locator(".activity-day")).toHaveCount(7);
