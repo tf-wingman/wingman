@@ -4,11 +4,13 @@ Project Wingman is a monorepo for three independently deployable services.
 Each service owns its data and can scale independently. A single-node
 installation can run all three on one machine.
 
-| Service | Owns | Initial deployment |
-| --- | --- | --- |
-| Hangar | Agent instances and templates, the harness, coding-tool threads and connectors, chat adapters, Conversations, and Shared Memory. | One runtime on each Hangar node. The Main node and any Secondary nodes run the same service. |
-| Formation | Projects, Project Libraries, the Shared Library, append-only Tasks, scheduling, and dispatch. | One standalone instance shared by all Hangar nodes. Its dispatcher runs as a background worker inside Formation. |
-| File Store | Storage and retrieval of immutable files by content hash. | One shared service backed by disk or S3. Hangar and Formation use its file references. |
+Each service specification lists the modules that structure its implementation.
+
+| Service | Initial deployment |
+| --- | --- |
+| [Hangar](HANGAR.md) | One runtime on each Hangar node. The Main node and any Secondary nodes run the same service. |
+| [Formation](FORMATION.md) | One standalone instance shared by all Hangar nodes. Its dispatcher runs as a background worker inside Formation. |
+| [File Store](FILE_STORE.md) | One shared service backed by disk or S3. Hangar and Formation use its file references. |
 
 All three services share one PostgreSQL database. Each service owns one or more
 schemas, named for the service or a domain within it. [Database spec](DATABASE.md)
