@@ -25,6 +25,8 @@ identifies the addressed Agent Instance.
 - **Message order.** The node handling a conversation processes incoming
   messages in the order it receives them across platforms. If the user sends
   the same text twice, both messages are processed in their arrival order.
+- **Message edits.** Hangar uses the message as first received and ignores
+  later edits made in the chat app. Send a new message to correct it.
 - **Direct replies.** The agent replies in the DM where the user sent the
   message, even if the user switches platforms before the reply is ready.
 - **Agent-initiated messages.** For a follow-up or feedback relayed from

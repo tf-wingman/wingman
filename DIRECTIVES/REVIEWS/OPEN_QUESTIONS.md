@@ -3,7 +3,6 @@
 | # | Topic | Remaining question |
 | --- | --- | --- |
 | 2 | Conversation history | When a Conversation exceeds the model’s input limit, what should the Commander still be able to ask the agent to recall from earlier DMs? |
-| 3 | Edited DM | If the Commander edits a message after the agent has received it, what should the agent see on its next turn? |
 | 4 | Missing attachment | If a platform deletes an attachment or its link expires before File Store receives the bytes, what should the agent and Commander see? |
 | 5 | Project creation | When Wingman or a Coordinator receives a request that fits no existing Project, which agent creates the new Project in Formation? |
 | 7 | Cancellation cutoff | How long can a Task remain Stopped by User before Formation cancels it automatically? |
