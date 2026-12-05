@@ -1,0 +1,67 @@
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+const themes = [
+  "material-light",
+  "material-dark",
+  "monokai-light",
+  "monokai-dark",
+  "solarized-light",
+  "solarized-dark",
+];
+
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => {
+    localStorage.setItem(
+      "wingman-file_store-endpoint",
+      "https://127.0.0.1:58412/files-api/api/v1",
+    );
+  });
+});
+
+for (const theme of themes) {
+  test(`${theme} covers catalog, Config, detail and narrow keyboard navigation`, async ({
+    page,
+  }, info) => {
+    await page.goto("config");
+    await page
+      .getByRole("combobox", { name: "Theme", exact: true })
+      .selectOption(theme);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await page.screenshot({
+      path: info.outputPath(`${theme}-config.png`),
+      fullPage: true,
+    });
+    const configAudit = await new AxeBuilder({ page }).analyze();
+    expect(configAudit.violations).toEqual([]);
+    await page.goto("files?name=ledger.csv");
+    await expect(
+      page.getByRole("link", { name: "ledger.csv", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: info.outputPath(`${theme}-catalog.png`),
+      fullPage: true,
+    });
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.getByRole("link", { name: "ledger.csv", exact: true }).click();
+    await expect(page.locator(".preview pre")).toContainText("cash,100");
+    await page.screenshot({
+      path: info.outputPath(`${theme}-detail.png`),
+      fullPage: true,
+    });
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(page.locator(".catalog-panel")).not.toBeVisible();
+    await page.getByRole("link", { name: "Back to files" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Filename", { exact: true })).toHaveValue(
+      "ledger.csv",
+    );
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.screenshot({
+      path: info.outputPath(`${theme}-narrow.png`),
+      fullPage: true,
+    });
+  });
+}
