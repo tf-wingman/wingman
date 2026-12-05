@@ -1,0 +1,50 @@
+# Wingman backend
+
+Use Python 3.14 or later and PostgreSQL 18 or later. The services use separate
+database roles and their own schemas in one database. The migration command
+runs under a deployment role able to create schemas and grant access.
+
+```sh
+uv sync --all-packages
+export WINGMAN_DATABASE_URL='postgresql://deployment-role@localhost/wingman'
+uv run wingman-db migrate
+```
+
+For a new database, `wingman-db install` installs the canonical schema directly.
+`migrate` applies frozen revisions and checks their recorded checksums.
+Both commands acquire the same database migration lock.
+
+Create an operator-managed TOML outside the checkout for each service.
+`config/example.toml` illustrates Formation. Select `hangar` or `file_store` for
+the other services and assign distinct listener ports. Hangar also requires
+`node_id`, `cluster_id`, `node_role`, `ssh_user`, and `ssh_host` at the top level.
+Each node has its own config file and node UUID. The cluster UUID is shared.
+
+```sh
+export FORMATION_DATABASE_URL='postgresql://formation-role@localhost/wingman'
+uv run wingman-formation-server --config /path/to/formation.toml
+uv run wingman-hangar-server --config /path/to/hangar.toml
+uv run wingman-file-store-server --config /path/to/file-store.toml
+```
+
+Set `tls.certificate` and `tls.private_key` for direct HTTPS, or terminate TLS at
+a deployment proxy. `path_prefix` mounts the whole service, including health
+checks, beneath that prefix. The API then lives at `<path_prefix>/api/v1`.
+OpenAPI and Swagger are at its `/openapi.json` and `/docs` paths.
+Liveness and readiness use `<path_prefix>/health/live` and `/health/ready`.
+
+Each runtime role needs USAGE on its schema and DML on its owned tables.
+`wingman_db.migrate.grant_service_role` applies these grants and default
+privileges for future migrations. Cross-service SELECT grants are added only
+for named projections as those projections are implemented.
+
+Run integration checks against a disposable PostgreSQL server with a test
+administration role allowed to create databases and roles. Each test creates
+and drops its own uniquely named database.
+
+```sh
+WINGMAN_TEST_DATABASE_URL='postgresql://test-admin@localhost/postgres' uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+uv build --all-packages
+```
