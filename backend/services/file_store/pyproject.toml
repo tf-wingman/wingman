@@ -2,7 +2,10 @@
 name = "wingman-file-store-backend"
 version = "0.1.0"
 requires-python = ">=3.14"
-dependencies = ["wingman-wire"]
+dependencies = [
+    "boto3>=1.44.19",
+    "wingman-wire",
+]
 
 [project.scripts]
 wingman-file-store-server = "file_store.app:main"

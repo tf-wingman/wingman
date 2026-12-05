@@ -8,7 +8,14 @@ dependencies = []
 members = ["packages/*", "services/*", "db"]
 
 [dependency-groups]
-dev = ["pytest>=9", "pytest-asyncio>=1", "httpx>=0.28", "ruff>=0.14", "jsonschema>=4"]
+dev = [
+    "pytest>=9",
+    "pytest-asyncio>=1",
+    "httpx>=0.28",
+    "ruff>=0.14",
+    "jsonschema>=4",
+    "moto[s3,server]>=5.2.6",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
