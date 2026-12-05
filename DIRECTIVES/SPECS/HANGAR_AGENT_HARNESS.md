@@ -7,6 +7,12 @@ attachment references in Conversation before invoking the Coding Agent
 Connector on the instance's bound thread. Updates to an active turn follow
 the same path.
 
+For a Drone, Hangar accepts Task deliveries only for the Task ID in its
+[lifetime worker assignment](FORMATION_TASK.md#lifetime-worker-assignment).
+It rejects mismatched inputs, including follower updates, before recording
+them in the Drone’s Conversation or passing them to its thread. A stop for
+a different Task must never interrupt the Drone’s turn.
+
 An agent working on a project can consult the [Project Library and Shared Library](FORMATION_LIBRARY.md)
 indexes and select documents for its turn.
 

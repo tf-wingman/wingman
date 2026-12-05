@@ -55,6 +55,8 @@ write to those records is a last resort when no viable alternative exists.
 
 7. **Uniqueness and indexing.** Each business key has a defined scope, such as the entire database, an owner, or a source. Its uniqueness may span all history or only active rows. Composite, partial, and expression indexes enforce these distinctions. Read indexes reflect actual filters, joins, and sort order.
 
+   Formation enforces one Task ID per worker instance across all roles, projects, and history, including closed Tasks. Several worker roles on that Task may reference the same instance. Creator attribution is independent of this constraint. [Lifetime worker assignment](FORMATION_TASK.md#lifetime-worker-assignment)
+
 8. **Facts and payloads.** Core facts have typed columns. Variable payloads use `jsonb`, with validation for fields the application relies on. Public inputs, provider-native payloads, and internal execution details remain distinct.
 
 9. **History and lineage.** Snapshots preserve accepted inputs. Derived records identify their sources, and corrections identify who or what supplied them. Current state is distinct from append-only events and ledgers.

@@ -19,7 +19,7 @@
 - **Wingman** — Agent group with one member who administers the Hangar cluster and serves as the Commander's usual contact.
 - **Coordinator** — Agent group with one member per node who administers that node and handles the Commander's node-specific requests.
 - **Project Manager** — Agent group with one member per Formation project who tracks its tasks, documents, notes, and status.
-- **Drone** — Agent group whose members carry out assigned project work through Formation Tasks. Every Drone can serve as Assignee, Tester, or Fixer.
+- **Drone** — Agent group whose members carry out assigned project work. Each instance can serve as Assignee, Tester, or Fixer on at most one Formation Task in its lifetime.
 
 ## Agent runtime and shared records
 
@@ -42,7 +42,7 @@
 - **Project Library** — An indexed collection of reference documents for one Formation project.
 - **Shared Library** — Formation's indexed collection of reference documents available to agents across all its projects.
 - **Task** — A unit of assigned project work in Formation. Its payload, updates, and outcomes form one append-only history.
-- **Task Role** — An immutable assignment of an agent instance to a particular task as Creator, Assignee, Tester, or Fixer.
+- **Task Role** — An immutable record identifying a Task’s Creator or a Drone assigned to work as Assignee, Tester, or Fixer.
 - **Creator** — The required task role held by the agent that creates the task.
 - **Assignee** — The required task role held by the Drone that performs the initial work and decides the outcome when there is no Tester.
 - **Tester** — The task role that checks a submission and either marks the task Done or sends findings to the Fixer.

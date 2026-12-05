@@ -11,6 +11,8 @@ Scheduling and Dispatch listens for accepted changes across all tasks and
 pushes the corresponding payload to the recipient's Hangar node. Coding
 agents do not poll Formation or initiate their own turns.
 Agents following a task can receive updates without taking the worker turn.
+Formation sends a Drone turns, updates, and stop requests only for its
+[assigned Task](#lifetime-worker-assignment).
 
 A **Task** is a unit of assigned project work. At
 creation, its `payload` contains exactly three fields.
@@ -25,7 +27,28 @@ metadata stay outside the payload for routing, attribution, and tracking.
 
 At creation each task has one creator and one assignee. The tester and
 fixer are either both assigned or both absent. Every role references a
-specific agent instance and is immutable. One instance can hold several roles.
+specific agent instance and is immutable.
+
+### Lifetime worker assignment
+
+An Agent Instance can be assigned work on at most one Task in its entire
+lifetime, across all projects. At creation, Formation permanently binds
+each distinct Assignee, Tester, and Fixer to that Task ID. A Drone can hold
+several worker roles on that same Task. Pauses, handoffs, process restarts,
+thread loss, and terminal outcomes all preserve the binding. A successor
+Task requires its own workers, even when it continues the same work.
+
+Formation accepts the Task and all its worker bindings atomically. If two
+creations compete for the same instance, at most one succeeds. Formation
+rejects the conflicting creation without binding any of its other workers.
+An idempotent retry of an accepted creation returns the original Task.
+
+Creator records who created the Task. Creating, following, or supervising a
+Task does not assign the agent a worker role. A Project Manager may therefore
+create and track many Tasks. If the Creator also fills a worker role, the
+lifetime limit applies to that assignment.
+
+### Task history
 
 Formation gives the task a stable ID and appends creation and every
 subsequent change to its history. Tasks and history entries cannot be

@@ -5,6 +5,9 @@
 ## Roles at creation
 
 Every Drone can serve as Assignee, Tester, or Fixer, regardless of template.
+Only instances with no prior worker assignment are eligible for a new Task.
+Each chosen instance can take successive roles and turns on that Task for
+as long as the lifecycle requires. [Lifetime worker assignment](FORMATION_TASK.md#lifetime-worker-assignment)
 Research, scoping, and implementation Tasks follow the same status transitions.
 The roles assigned at creation determine whether a Task goes through Testing.
 
@@ -151,7 +154,7 @@ are final. Continuing work after a terminal status requires a linked new task.
 ### Permanent thread loss
 
 When Hangar confirms that an instance has permanently lost its bound thread,
-Formation checks its assigned roles on each nonterminal Task. If any of those
+Formation checks its worker roles if its bound Task is still open. If any of those
 worker roles can still take a turn, Formation records **Cancelled** and adds a
 Task history comment naming the instance, the affected role, and the Task status
 when the loss was confirmed. Recorded submissions and findings remain available.

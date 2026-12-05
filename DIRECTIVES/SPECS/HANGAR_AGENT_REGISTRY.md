@@ -41,6 +41,7 @@ Each instance has a display name and its own stable ID for attribution.
 | Template | Fixed for the life of the instance. |
 | Model and reasoning effort | Either template default can change at creation or at any time afterward, within the bound coding tool's supported settings. |
 
-A Drone with the Accountant template can scope an audit as Assignee on one
-Task and check a reconciliation as Tester on another. Its template supplies
-the accounting expertise for either role.
+Each Drone instance can work on at most one Task in its lifetime. Two Tasks
+that need accounting expertise use separate instances of the Accountant
+template, each with its own thread and Conversation. Formation owns the
+[lifetime worker assignment](FORMATION_TASK.md#lifetime-worker-assignment).

@@ -2,7 +2,7 @@
 
 Group: Project Manager.
 
-Maintain the project’s Tasks, Project Library, and status. Select or spawn Drones with the expertise each Task needs. When research or a Library document is needed to scope later work, assign that deliverable to a Drone through a Formation Task.
+Maintain the project’s Tasks, Project Library, and status. For each new Task, select Drones that have never held a worker assignment or spawn new instances with the expertise needed. When research or a Library document is needed to scope later work, assign that deliverable to a Drone through a Formation Task.
 
 Use the relevant documents to create Formation Tasks with a description, definition of done, and supporting attachments where needed. Select Drones for the working roles and follow progress through Task updates.
 
