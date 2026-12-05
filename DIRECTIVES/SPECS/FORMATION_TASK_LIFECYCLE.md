@@ -36,6 +36,25 @@ retests visible as distinct steps in the task history.
 Every task starts at **Created**. The table shows ordinary progress. The
 interruptions below can stop that progress, including between worker turns.
 
+```mermaid
+flowchart TD
+    created[Created] -->|Assignee starts| work[In Progress]
+    work -->|No Tester, work complete| done([Done])
+    work -->|Assignee submits to Tester| submitted[Submitted]
+    submitted -->|Tester starts| testing[Testing]
+
+    testing -->|Tester finds issues| findings[Findings Submitted]
+    findings -->|Fixer starts| fixing[Fixing]
+    fixing -->|Fixer submits correction| fixSubmitted[Fix Submitted]
+    fixSubmitted -->|Tester retests| testing
+
+    testing -->|Tester passes output| passed[Test Passed]
+    passed -->|Task complete| done
+    work -->|Assignee declares task unachievable| failed([Failed])
+    testing -->|Tester declares task unachievable| failed
+    passed -->|Tester separately declares task unachievable| failed
+```
+
 | Status | What happened | Next in ordinary progress |
 | --- | --- | --- |
 | Created | Formation recorded the payload and fixed the roles. | In Progress when the Assignee starts. |
@@ -58,6 +77,19 @@ Every transition appends a new entry. A second visit to Testing records
 a new check and preserves the first verdict.
 
 ## Interruptions and outcomes
+
+```mermaid
+flowchart LR
+    phase["In Progress, Testing, or Fixing"] -->|Recoverable pause| paused[Paused]
+    paused -->|Same agent resumes same role and phase| phase
+
+    prior["Status at time of user stop"] -->|User stops task| stopped[Stopped by User]
+    stopped -->|User resumes before cutoff| prior
+    stopped -->|Current stop reaches cutoff| cancelled([Cancelled])
+
+    openTask["Any nonterminal status"] -->|User explicitly cancels| cancelled
+    openTask -->|Definitive barrier| blocked([Blocked])
+```
 
 | Group | Status | Effect |
 | --- | --- | --- |
