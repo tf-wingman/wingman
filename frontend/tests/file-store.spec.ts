@@ -226,3 +226,95 @@ test("Commander counts and daily instruments open the matching catalog", async (
   await expect(page.locator("tbody tr")).toHaveCount(6);
   expect(new URL(page.url()).searchParams.has("stored_from")).toBeTruthy();
 });
+
+test("failed refresh retains the last successful file list", async ({
+  page,
+}) => {
+  await page.goto("files?name=ledger.csv");
+  const row = page.getByRole("link", { name: "ledger.csv", exact: true });
+  await expect(row).toBeVisible();
+  const endpoint = `${api}/files?name=ledger.csv`;
+  await page.route(endpoint, (route) => route.abort("failed"));
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Last successful read");
+  await expect(row).toBeVisible();
+  await page.unroute(endpoint);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByRole("alert")).not.toBeVisible();
+  await expect(row).toBeVisible();
+});
+
+test("runtime API configuration works on a first visit", async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.route("**/config.js", (route) =>
+      route.fulfill({
+        contentType: "application/javascript",
+        body: `window.WINGMAN_CONFIG={apiBase:${JSON.stringify(api)}};`,
+      }),
+    );
+    await page.goto("http://127.0.0.1:58413/console/files?name=ledger.csv");
+    await expect(
+      page.getByRole("link", { name: "ledger.csv", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Config", exact: true }).click();
+    await expect(page.getByLabel("API URL")).toHaveValue(api);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Config replays the same command after its committed response is lost", async ({
+  page,
+  playwright,
+}) => {
+  await page.goto("config");
+  const input = page.getByLabel("Preview limit (bytes)");
+  await expect(input).toBeVisible();
+  const initial = await page.evaluate(
+    async (base) => (await (await fetch(`${base}/config`)).json()).revision,
+    api,
+  );
+  const proxy = await playwright.request.newContext({
+    ignoreHTTPSErrors: true,
+  });
+  const commands: { key: string | undefined; body: string | null }[] = [];
+  await page.route(`${api}/config`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    commands.push({
+      key: route.request().headers()["idempotency-key"],
+      body: route.request().postData(),
+    });
+    if (commands.length === 1) {
+      const committed = await proxy.fetch(route.request());
+      expect(committed.ok()).toBeTruthy();
+      return route.abort("failed");
+    }
+    return route.continue();
+  });
+  try {
+    await input.fill("144");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Retry update" }),
+    ).toBeVisible();
+    await expect(input).toBeDisabled();
+    await page.getByRole("button", { name: "Retry update" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Configuration applied" }),
+    ).toBeVisible();
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toEqual(commands[1]);
+    const resulting = await page.evaluate(
+      async (base) => (await (await fetch(`${base}/config`)).json()).revision,
+      api,
+    );
+    expect(resulting).toBe(initial + 1);
+  } finally {
+    await proxy.dispose();
+  }
+});
