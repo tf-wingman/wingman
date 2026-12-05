@@ -43,6 +43,13 @@ The template format is open. One option is a TOML entry with the template
 ID, provider settings, and a path to a Markdown instruction file. Whether
 edits apply on the next turn or only in a new conversation is undecided.
 
+### Agent templates
+
+Concrete, named template definitions remain open. The [Coordinator](#node-coordinators)
+has an agreed user-facing role. Formation assigns [Creator, Assignee, Tester,
+and Fixer](FORMATION_TASK_LIFECYCLE.md#roles-at-creation) to agent instances
+on individual tasks.
+
 ## Node coordinators
 
 Each node runs its own coordinators. Each coordinator is a distinct agent
