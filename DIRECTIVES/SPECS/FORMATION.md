@@ -3,7 +3,7 @@
 ## Formation projects and scheduling
 
 Every Formation project has a name, a workspace directory, and exactly one
-[Project Manager](AGENT_GROUPS.md). Optional resources include a database,
+[Project Manager](AGENT.md#agent-groups). Optional resources include a database,
 a cache, and build or artifact directories.
 
 Wingman or the Coordinator receiving the Commander's inquiry identifies
