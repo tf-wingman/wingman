@@ -13,6 +13,8 @@ last idea is resolved, delete the draft and remove links to it.
 
 ## Open drafts
 
+- [Spec and plan review](SPEC_AND_PLAN_REVIEW.md) traces open conflicts,
+  missing handoffs, and gaps across the agreed directives.
 - [Cluster architecture review](CLUSTER_ARCHITECTURE_REVIEW.md) explores
   how to split Formation and which capabilities a large Wingman cluster needs.
 - [Coordinators and project managers](COORDINATORS_AND_PROJECT_MANAGERS.md)
