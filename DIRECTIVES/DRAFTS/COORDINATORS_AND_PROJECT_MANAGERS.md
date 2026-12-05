@@ -5,8 +5,8 @@ project custodian and the agents it works with.
 
 ## Project decisions under discussion
 
-- Can Wingman and a node Coordinator each create a project when an inquiry
-  arrives? How do they choose between opening a task and updating one?
+- The user-facing agent could answer an inquiry, create a project, add a task,
+  or update an existing task.
 - One proposal puts the Project Manager in charge of recruiting every
   Specialist and Drone, breaking the work into tasks, setting dependencies,
   and handling exceptions. A replacement manager could take over using the
