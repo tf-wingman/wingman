@@ -8,4 +8,7 @@ a cache, and build or artifact directories.
 Wingman or the Coordinator receiving the Commander's inquiry identifies
 the relevant project. The Agent Harness implements project selection.
 
+Wingman and Coordinators can create projects in Formation. The agent that
+creates a project assigns its workspace directory and Project Manager.
+
 Each project has a [Project Library](FORMATION_LIBRARY.md) for its reference documents.

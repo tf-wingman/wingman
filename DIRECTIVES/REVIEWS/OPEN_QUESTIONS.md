@@ -3,7 +3,6 @@
 | # | Topic | Remaining question |
 | --- | --- | --- |
 | 2 | Conversation history | When a Conversation exceeds the model’s input limit, what should the Commander still be able to ask the agent to recall from earlier DMs? |
-| 5 | Project creation | When Wingman or a Coordinator receives a request that fits no existing Project, which agent creates the new Project in Formation? |
 | 7 | Cancellation cutoff | How long can a Task remain Stopped by User before Formation cancels it automatically? |
 | 8 | Shared Memory | What triggers extraction of a learning from a Conversation? How is a tentative dictionary meaning confirmed or corrected? |
 
