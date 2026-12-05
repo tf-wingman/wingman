@@ -1,0 +1,18 @@
+[project]
+name = "wingman-formation-backend"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = ["wingman-wire"]
+
+[project.scripts]
+wingman-formation-server = "formation.app:main"
+
+[tool.uv.sources]
+wingman-wire = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/formation"]
