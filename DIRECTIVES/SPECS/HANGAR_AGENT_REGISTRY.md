@@ -25,6 +25,7 @@ access. Agent authentication and permission enforcement are outside current scop
 Agent Registry creates instances from [built-in templates](HANGAR_AGENTS.md) or Commander-provided templates.
 A template defines instructions, a default model, and a default reasoning
 effort. It can include skill setup instructions.
+[Built-in runtime defaults](HANGAR_AGENTS.md#runtime-defaults)
 
 Agents can use capabilities provided by their coding tool, selected by the
 agent or through Hangar defaults. A Hangar-managed inventory of tools,

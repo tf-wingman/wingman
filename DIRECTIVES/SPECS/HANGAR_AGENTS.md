@@ -25,3 +25,14 @@ Its assigned Task role determines what it does during a particular turn.
 
 Each template lists optional skills with their source and setup command.
 Choose the skills relevant to the project when configuring the coding tool.
+
+## Runtime defaults
+
+All built-in templates use OpenCode by default.
+
+| Template or group | Default model | Default reasoning effort |
+| --- | --- | --- |
+| Hangar Administrator (Wingman and Coordinator) | GPT-6.2 Sol | Medium |
+| Project Manager | GPT-6.2 Sol | Medium |
+| Every Specialist template | GPT-6.2 Sol | High |
+| Every Drone template | GPT-6.1 Sol | Medium |

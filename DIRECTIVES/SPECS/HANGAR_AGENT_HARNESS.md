@@ -13,8 +13,9 @@ indexes and select documents for its turn.
 ## Coding Agent Connector
 
 Connectors start or resume threads, run turns, stream results, interrupt
-work, close sessions, and report capabilities and failures. Codex is the
-initial connector. OpenCode and Claude Code are also connector targets.
+work, close sessions, and report capabilities and failures. OpenCode is
+the default coding tool. Codex and Claude Code are also connector targets.
+[Built-in runtime defaults](HANGAR_AGENTS.md#runtime-defaults)
 
 After a pause or restart, Formation supplies the assigned task's history,
 updates, and file references. If the agent cannot continue, Hangar reports
