@@ -2,8 +2,8 @@
 
 Project Wingman is a self-hosted agentic factory for work such as coding,
 research, legal review, and financial audit. Every agent uses a coding tool.
-Examples include Codex, OpenCode, Claude Code, and Antigravity. The monorepo
-owns the agent runtime, Formation, and Files.
+Examples include Codex, OpenCode, Claude Code, and Antigravity. The three
+independently deployable services are [Wingman, Formation, and Files](CODEBASE.md).
 
 ## Deployment
 
