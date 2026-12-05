@@ -58,6 +58,9 @@ def test_independent_https_startup(database, tmp_path, service):
         + '[database]\ndsn_env="WINGMAN_PROCESS_DSN"\n'
         f'[tls]\ncertificate="{certificate}"\nprivate_key="{key}"\n'
     )
+    if service == "file_store":
+        with config.open("a") as stream:
+            stream.write(f'\n[storage]\nbackend="disk"\ndirectory="{tmp_path / "objects"}"\n')
     executable = shutil.which(f"wingman-{service.replace('_', '-')}-server")
     assert executable
     with (tmp_path / "process.log").open("w+") as log:

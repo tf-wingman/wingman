@@ -33,6 +33,9 @@ def test_service_contract_and_config(database, tmp_path, monkeypatch, service, f
         + (node_settings if service == "hangar" else "")
         + '[database]\ndsn_env = "WINGMAN_HTTP_TEST_DSN"\n'
     )
+    if service == "file_store":
+        with path.open("a") as stream:
+            stream.write(f'\n[storage]\nbackend="disk"\ndirectory="{tmp_path / "objects"}"\n')
     settings = load_settings(path, service)
     app = factory(settings, path)
     base = "/wingman/api/v1"
