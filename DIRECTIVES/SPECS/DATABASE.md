@@ -11,6 +11,24 @@ Use the service name for a schema covering the whole service, or
 | Formation | Projects, document libraries, Tasks, task history, and dispatch | `formation`, or schemas such as `formation_projects` and `formation_tasks` |
 | File Store | Content hash, storage location, size, and availability of each stored file | `file_store` |
 
+## Conversation and Shared Memory
+
+PostgreSQL holds the original Conversation records and Shared Memory entries.
+Hangar retrieves Conversation entries in order by Agent Instance or directly
+through their linked Task entries. For Shared Memory, use exact dictionary
+lookup, scope filters, and PostgreSQL full-text search. Full-text search can
+also find earlier Conversation entries by keyword.
+
+If keyword search regularly misses relevant memories expressed in different
+words, use pgvector in the same database as the first option for semantic
+search over selected Shared Memory entries. Evaluate Mem0 if Wingman needs
+its bundled extraction, deduplication, and retrieval. Wingman owns the
+rules for eligible sources, scope, and corrections.
+
+Consider Milvus if measured search load warrants scaling vector retrieval
+independently. In that case, Milvus holds a derived search index and
+PostgreSQL holds the original records.
+
 ## Cross-service access
 
 Each service exposes an API for the operations it supports on its own data.

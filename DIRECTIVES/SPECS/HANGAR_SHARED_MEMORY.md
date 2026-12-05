@@ -27,3 +27,5 @@ Append corrections with their source and use the corrected entry for future
 recall.
 
 DM continuity relies on the original Conversation, independently of extraction.
+
+[Storage and retrieval](DATABASE.md#conversation-and-shared-memory)
