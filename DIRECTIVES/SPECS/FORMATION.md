@@ -9,6 +9,6 @@ the recipient. Formation records the agent's results and dispatches handoffs.
 - [Project](FORMATION_PROJECT.md) — Project identity, workspace, Project Manager assignment, and optional resources.
 - [Library](FORMATION_LIBRARY.md) — Document membership and indexes for the Project Libraries and the Shared Library.
 - [Task](FORMATION_TASK.md) — Append-only history, payloads, scope, and Assignee replacement. The [Task lifecycle](FORMATION_TASK_LIFECYCLE.md) defines roles, serial handoffs, interruptions, and outcomes. [Lifecycle diagram](FORMATION_TASK_LIFECYCLE.html)
-- [Scheduling and Dispatch](FORMATION_TASK.md) — Schedules reminders and pushes eligible Task turns, updates, and handoffs to the recipient's Hangar node. User-facing agents deliver reminders according to the [DM routing rules](HANGAR_CHAT_ADAPTER.md).
+- [Scheduling and Dispatch](FORMATION_TASK.md) — Pushes eligible Task turns, updates, and handoffs to the recipient's Hangar node.
 
 [Formation API payloads](FORMATION_API.md)

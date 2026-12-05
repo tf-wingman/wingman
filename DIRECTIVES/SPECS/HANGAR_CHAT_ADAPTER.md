@@ -27,10 +27,10 @@ identifies the addressed Agent Instance.
   the same text twice, both messages are processed in their arrival order.
 - **Direct replies.** The agent replies in the DM where the user sent the
   message, even if the user switches platforms before the reply is ready.
-- **Agent-initiated messages.** For a follow-up, a scheduled reminder, or
-  feedback relayed from another agent, use the DM where the user most
-  recently messaged this agent as of send time. Only an incoming user
-  message changes that destination.
+- **Agent-initiated messages.** For a follow-up or feedback relayed from
+  another agent, use the DM where the user most recently messaged this
+  agent as of send time. Only an incoming user message changes that
+  destination.
 
 Switching platforms does not repost earlier messages or files. For example,
 the Commander can ask on Discord about a draft previously sent on Telegram.
