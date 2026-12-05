@@ -166,16 +166,16 @@
 
     <section id="interruptions" aria-labelledby="interruptions-title">
       <h2 id="interruptions-title">Interruptions</h2>
-      <p>A recoverable pause interrupts an active turn. A user stop can also hold a handoff between turns.</p>
+      <p>The user and an agent with authority over the work can each stop or resume it. A user stop can also hold a handoff between turns.</p>
       <div class="interrupt">
-        <p class="trigger">Recoverable interruption during In Progress, Testing, or Fixing</p>
+        <p class="trigger">Recoverable interruption or authorized agent hard stop during In Progress, Testing, or Fixing</p>
         <span class="direction" aria-hidden="true">→</span><h3>Paused</h3><span class="direction" aria-hidden="true">→</span>
         <p class="effect">The same agent resumes the same role and phase.</p>
       </div>
       <div class="interrupt">
         <p class="trigger">User orders work to stop</p>
         <span class="direction" aria-hidden="true">→</span><h3>Stopped by User</h3><span class="direction" aria-hidden="true">→</span>
-        <p class="effect">Resume before the cutoff to restore the prior status, including a pending handoff or an existing pause. Explicit cancellation or expiry of the current stop leads to <strong>Cancelled</strong>.</p>
+        <p class="effect">The user or an authorized agent can resume before the cutoff to restore the prior status, including a pending handoff or an existing pause. Explicit cancellation or expiry of the current stop leads to <strong>Cancelled</strong>.</p>
       </div>
       <div class="interrupt">
         <p class="trigger">User explicitly cancels any nonterminal task</p>

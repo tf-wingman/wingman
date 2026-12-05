@@ -83,11 +83,11 @@ earlier results.
 
 ```mermaid
 flowchart LR
-    phase["In Progress, Testing, or Fixing"] -->|Recoverable pause| paused[Paused]
+    phase["In Progress, Testing, or Fixing"] -->|Recoverable pause or authorized agent hard stop| paused[Paused]
     paused -->|Same agent resumes same role and phase| phase
 
     prior["Status at time of user stop"] -->|User stops task| stopped[Stopped by User]
-    stopped -->|User resumes before cutoff| prior
+    stopped -->|User or authorized agent resumes before cutoff| prior
     stopped -->|Current stop reaches cutoff| cancelled([Cancelled])
 
     openTask["Any nonterminal status"] -->|User explicitly cancels| cancelled
@@ -100,7 +100,7 @@ flowchart LR
 | Workflow outcome | Done | Terminal. The Assignee finished a Direct task, or the Tester passed the output and the tested task is complete. |
 | Workflow outcome | Failed | Terminal. The Assignee or Fixer explicitly judged the task unachievable and recorded the reason. |
 | Forced termination | Blocked | Terminal. A condition such as a definitive provider safety refusal prevents further progress on this task. Immediately hard-stop any active work and suppress pending turns and retries. |
-| User interruption | Stopped by User | The user ordered work to stop immediately. Hold all turns and retries. The user can resume the task before the cancellation cutoff or cancel it explicitly. |
+| User interruption | Stopped by User | The user ordered work to stop immediately. Hold all turns and retries. The user or an agent with authority over the work can resume the task before the cancellation cutoff. The user can cancel it explicitly. |
 | User interruption | Cancelled | Terminal. An explicit user cancellation immediately stops active work and suppresses pending turns and retries. Formation also cancels a task still held in Stopped by User when its cutoff expires. |
 
 A pause can interrupt In Progress, Testing, or Fixing. If an agent asks a
@@ -108,10 +108,12 @@ question and can keep working, its current phase continues. A recoverable
 provider interruption can pause a turn. Use Blocked when the condition
 ends the task. A deliberate hard stop ordered by an authorized agent
 pauses unfinished work unless a task-wide stop or terminal outcome applies.
+The user or an agent with authority over that work can release the pause.
 
 When Formation accepts a user stop, record the prior status, hard-stop any
 active turn, and hold pending handoffs. Record the request and confirmation
-that execution stopped separately. On a user-requested resume, append the
+that execution stopped separately. When the user or an authorized agent
+requests resumption before the cutoff, append the
 transition back to the prior status. An interrupted turn continues with the
 same agent in the same role once its previous execution has stopped. A
 pending handoff continues with its intended recipient. If the task was

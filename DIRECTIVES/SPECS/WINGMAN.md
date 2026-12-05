@@ -1,7 +1,7 @@
 # Wingman
 
 Wingman is a self-hosted agent factory that can run on one PC or pool
-several nodes. The Wingman monorepo in `main/` owns the agent runtime,
+several nodes. Each cluster serves one human user. The Wingman monorepo in `main/` owns the agent runtime,
 Tasks (Formation), and Files. The backend uses Python, FastAPI, and SQLite.
 Deployment determines which components run on each node.
 
@@ -104,15 +104,17 @@ presets, handoffs, and outcomes. Every review and fix advances the history.
 When paused work becomes eligible to continue, Formation dispatches the
 same role and agent with the task context and relevant updates. For example,
 an answer to the Fixer's outstanding question can make its turn eligible.
-A task-wide user stop holds dispatch until the user resumes the task.
+A task-wide user stop holds dispatch until the user or an agent with
+authority over the work resumes it, or the task is cancelled.
 A terminal status is final. To continue that work, create a new task and
 include the earlier task ID in its related-task metadata array.
 
 ### Stopping and pausing task work
 
-A worker yields its turn when it finishes. An agent ordering another
-agent to stop unfinished work needs authority over that work. Record who
-issued the signal and when execution actually stopped. Recoverable pauses
+A worker yields its turn when it finishes. The user and any agent with
+authority over the work can each stop or resume it. Either can resume
+work stopped by the other. Record who ordered each action and when
+execution actually stopped. Recoverable pauses
 preserve the active phase. Formation enforces task-wide stops across all
 roles, including pending handoffs, under the
 [interruption and outcome rules](FORMATION_TASK_LIFECYCLE.md#interruptions-and-outcomes).

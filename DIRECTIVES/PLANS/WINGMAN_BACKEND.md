@@ -127,8 +127,10 @@ reason and no Tester turn queued. Check the author, acting role, and
 submitted output on every handoff, including when one agent fills all roles.
 
 Interrupt initial work, testing, and fixing with a recoverable pause. Check
-the reason, restored phase, and agent on resumption. Exercise authorized
-and unauthorized agent hard stops. Verify that a queued retry respects an
+the reason, restored phase, and agent on resumption. Have the user
+resume work stopped by an authorized agent, then have an authorized agent
+resume work stopped by the user. Verify that an agent lacking authority
+over the work can neither stop nor resume it. Verify that a queued retry respects an
 active stop. A definitive block must end the task even with a retry pending.
 Stop and resume during Testing and verify the same Tester continues.
 Repeat after Fix Submitted and verify the pending handoff reaches the Tester
