@@ -140,10 +140,12 @@ These rules apply to Telegram, Discord, and every future chat platform.
 
 - **Who users can reach.** Only agents whose role includes talking to users
   and coordinating other agents can receive direct messages (DMs) from users.
-- **How Wingman recognizes the user.** Each user must configure their own
-  Discord username and Telegram username together under their Wingman user
-  entry in the backend TOML file on every node in the cluster. Every node
-  must have the same mapping. The two usernames can differ. During a
+- **How Wingman recognizes the user.** The user deploys and manages their
+  own cluster. They configure their Discord and Telegram usernames under
+  their Wingman user entry in each node's backend TOML file and keep the
+  mapping accurate and identical across nodes when either handle changes.
+  Wingman recognizes the user by the configured handle for the sending
+  platform. The two usernames can differ. During a
   network partition or a cluster split, a node may run its own Discord,
   Telegram, or other chat accounts. Its local configuration lets it
   recognize the user without contacting another node.

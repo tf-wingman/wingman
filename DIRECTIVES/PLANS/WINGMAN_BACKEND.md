@@ -71,7 +71,8 @@ one conversation per user and agent across platforms.
 
 Keep a single ordered history for the user and agent. The receiving account
 identifies the agent. Each node uses the
-same user-configured mapping of Discord and Telegram usernames. The adapter
+same mapping of Discord and Telegram usernames. The user is responsible
+for keeping the handles current on every node. The adapter
 supplies the sender's platform, username, and originating DM. Once Wingman
 resolves the sender to the configured user, a message from either app
 continues the same conversation. Keep the originating DM with each user
@@ -83,9 +84,6 @@ that conversation to route agent-initiated messages.
 The current DM spec is sufficient to begin adapter work. Revisit these cases
 as the relevant behavior is implemented.
 
-- **Unknown or changed usernames.** Decide how to handle an unrecognized
-  sender or a renamed or reassigned username so that private history stays
-  with its original user.
 - **When a direct reply ends.** A user asks for a review on Telegram, gets
   “I’m working on it,” then messages the coordinator on Discord. Is the
   finished review the answer to the Telegram request or a new follow-up?
