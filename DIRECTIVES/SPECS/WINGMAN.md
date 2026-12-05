@@ -1,9 +1,17 @@
 # Wingman
 
 Wingman is a self-hosted agent factory that can run on one PC or pool
-several nodes. Each cluster serves one human user. The Wingman monorepo in `main/` owns the agent runtime,
+several nodes. The Wingman monorepo in `main/` owns the agent runtime,
 Tasks (Formation), and Files. The backend uses Python, FastAPI, and SQLite.
 Deployment determines which components run on each node.
+
+## User responsibilities
+
+1. **Cluster ownership.** Each Wingman cluster has one human user, who
+   deploys, manages, and uses it themselves.
+2. **Account management.** The user is responsible for managing their own
+   accounts on the chat platforms they connect to Wingman and keeping the
+   corresponding handles current in every node's backend configuration.
 
 ## Agent invocation
 
@@ -140,12 +148,10 @@ These rules apply to Telegram, Discord, and every future chat platform.
 
 - **Who users can reach.** Only agents whose role includes talking to users
   and coordinating other agents can receive direct messages (DMs) from users.
-- **How Wingman recognizes the user.** The user deploys and manages their
-  own cluster. They configure their Discord and Telegram usernames under
-  their Wingman user entry in each node's backend TOML file and keep the
-  mapping accurate and identical across nodes when either handle changes.
-  Wingman recognizes the user by the configured handle for the sending
-  platform. The two usernames can differ. During a
+- **How Wingman recognizes the user.** Each node's backend TOML file maps
+  the user's Discord and Telegram handles to the same Wingman user entry.
+  The handles can differ between platforms. Every node uses the same
+  mapping to recognize the user on the sending platform. During a
   network partition or a cluster split, a node may run its own Discord,
   Telegram, or other chat accounts. Its local configuration lets it
   recognize the user without contacting another node.
