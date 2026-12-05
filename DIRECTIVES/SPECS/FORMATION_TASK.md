@@ -4,10 +4,12 @@ All agents coordinate work through Formation tasks. They call the Formation
 API to create tasks and submit requests, questions,
 answers, progress, and outputs. Formation appends each update to the relevant
 task under the agent's identity.
-Formation acts as scheduler and message queue. It listens
-for changes across all tasks and uses each task's lifecycle and role
-assignments to decide which agent should receive work. Task delivery is
-push-only. Coding agents do not poll Formation or initiate their own turns.
+
+Formation acts as scheduler and message queue. Its Task module uses the current status and fixed
+role assignments to determine which agent is eligible for the next turn.
+Scheduling and Dispatch listens for accepted changes across all tasks and
+pushes the corresponding payload to the recipient's Hangar node. Coding
+agents do not poll Formation or initiate their own turns.
 Agents following a task can receive updates without taking the worker turn.
 
 A **Task** is a unit of assigned project work. At
