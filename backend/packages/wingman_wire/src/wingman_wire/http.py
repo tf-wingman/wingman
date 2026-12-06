@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from wingman_wire import API_MAJOR
 from wingman_wire.config import ConfigManager, view_etag
 from wingman_wire.database import Database, fingerprint
+from wingman_wire.diagnostics import OperationLog, configure_logging
 from wingman_wire.errors import ApiError, install_errors
 from wingman_wire.models import ConfigPatch, ConfigResult, ConfigView, ErrorBody, Meta, Service
 from wingman_wire.protocol import FRAME_ADAPTER
@@ -97,6 +98,7 @@ def create_service(
             "X-Hash-Algorithm",
         ],
     )
+    app.add_middleware(OperationLog, service=service)
 
     @app.exception_handler(psycopg.Error)
     async def database_error(request: Request, error: psycopg.Error):
@@ -198,6 +200,7 @@ def run(service: Service, factory: Callable) -> None:
     if args.config is None:
         parser.error("Supply --config or the service-specific configuration environment variable")
     settings = load_settings(args.config, service)
+    configure_logging()
     uvicorn.run(
         factory(settings, args.config),
         host=settings.host,
