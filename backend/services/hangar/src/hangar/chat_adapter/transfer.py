@@ -109,7 +109,9 @@ class Transfer:
                     )
                     path.unlink(missing_ok=True)
         except TransportError as error:
-            await self.failed(message_id, error.code, retryable=error.retryable)
+            await self.failed(
+                message_id, error.code, retryable=error.retryable, delay=error.retry_after
+            )
             return
         except ApiError as error:
             await self.failed(message_id, error.body.code, retryable=error.body.retryable)
@@ -124,11 +126,11 @@ class Transfer:
                 (message_id,),
             )
 
-    async def failed(self, message_id, code, *, retryable):
+    async def failed(self, message_id, code, *, retryable, delay=None):
         async with self.database.transaction() as connection:
             await connection.execute(
                 "UPDATE hangar.inbound_delivery SET state_id=%s,error_code=%s,"
-                "retry_at=CASE WHEN %s THEN clock_timestamp()+interval '2 seconds' END,"
+                "retry_at=CASE WHEN %s THEN clock_timestamp()+%s*interval '1 second' END,"
                 "updated_at=clock_timestamp() WHERE message_id=%s AND state_id=1",
-                (1 if retryable else 4, code, retryable, message_id),
+                (1 if retryable else 4, code, retryable, max(2, delay or 0), message_id),
             )

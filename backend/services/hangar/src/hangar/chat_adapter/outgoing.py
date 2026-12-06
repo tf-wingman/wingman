@@ -177,7 +177,7 @@ class Outgoing:
     async def finish(self, message_id, part_id, *, external_id=None, error=None):
         state = 3 if external_id else 4 if error.uncertain else 1 if error.retryable else 5
         code = error.code if error else None
-        delay = max(2, min(error.retry_after or 2, 3600)) if error else 0
+        delay = max(2, error.retry_after or 2) if error else 0
         async with self.database.transaction() as connection:
             await connection.execute(
                 "SELECT id FROM hangar.outgoing_message WHERE id=%s FOR UPDATE",

@@ -158,15 +158,26 @@ async def test_lost_reply_is_retained_as_uncertain_and_never_sent_again(chat_out
         )["state_id"] == 4
 
 
-async def test_known_failure_retries_the_same_part_only_after_its_retry_time(chat_output):
+@pytest.mark.parametrize("retry_after", [None, 25])
+async def test_known_failure_retries_the_same_part_only_after_its_retry_time(
+    chat_output, retry_after
+):
     data = chat_output
     message_id = await data.output(source=data.original["id"])
     sink = data.sinks[data.telegram]
-    sink.failure = TransportError("platform_unreachable", retryable=True)
+    sink.failure = TransportError("platform_unreachable", retryable=True, retry_after=retry_after)
     await data.outbox.process(message_id)
     await data.outbox.process(message_id)
     assert len(sink.calls) == 1
     async with data.job.database.transaction() as connection:
+        delayed = await (
+            await connection.execute(
+                "SELECT extract(epoch FROM retry_at-last_attempt_at) AS delay "
+                "FROM hangar.outgoing_part WHERE message_id=%s",
+                (message_id,),
+            )
+        ).fetchone()
+        assert delayed["delay"] >= (retry_after or 2)
         await connection.execute(
             "UPDATE hangar.outgoing_part SET retry_at=clock_timestamp()-interval '1 second' "
             "WHERE message_id=%s",

@@ -183,3 +183,38 @@ async def test_permanent_platform_failure_stays_pending_for_inspection_without_o
             )
         ).fetchone()
         assert row == {"state_id": 4, "error_code": "platform_file_unavailable"}
+
+
+async def test_rate_limited_download_waits_for_the_platform_delay(transfer_store):
+    data = transfer_store
+    original = await receive(
+        data.job.database,
+        data.settings,
+        incoming(
+            data.telegram,
+            files=[
+                {"filename": "Original.pdf", "remote_id": "a"},
+            ],
+        ),
+    )
+
+    class Limited:
+        calls = 0
+
+        async def download(self, remote_id, path):
+            self.calls += 1
+            raise TransportError("platform_rate_limited", retryable=True, retry_after=25)
+
+    source = Limited()
+    await data.worker.process(original["id"], source)
+    await data.worker.process(original["id"], source)
+    assert source.calls == 1
+    async with data.job.database.transaction() as connection:
+        delayed = await (
+            await connection.execute(
+                "SELECT extract(epoch FROM retry_at-last_attempt_at) AS delay "
+                "FROM hangar.inbound_delivery WHERE message_id=%s",
+                (original["id"],),
+            )
+        ).fetchone()
+        assert delayed["delay"] >= 25
