@@ -510,6 +510,7 @@ export function CommanderPage({
                     }}
                   />
                   <span>{day.date.slice(5)}</span>
+                  <span className="sr-only"> · {label}</span>
                 </>
               );
               return metric?.drill_down ? (
@@ -517,7 +518,6 @@ export function CommanderPage({
                   key={day.date}
                   className="activity-day"
                   to={destination(metric)}
-                  aria-label={label}
                 >
                   {content}
                 </Link>
