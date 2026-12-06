@@ -74,9 +74,20 @@ checks the six-lane board, snapshot paging, combined assignment filters,
 project browsing, immutable Task history/revisions, completion Reports,
 Formation-targeted Config recovery, Commander drill-downs and six-theme accessibility.
 History retains exact handoff references, corrections and separate stop evidence.
-Live, scale and full keyboard qualification remain in progress.
+Keyboard journeys cover Project search through Task revision, Report drill-down
+and modal focus at wide and narrow widths. The scale fixture pages 10,000 Tasks.
 The fixture tests serve only Formation under `/formation-console/`
 and do not claim live backend or physical remote-node qualification.
+
+`npm run test:formation:live` starts the three actual services and two isolated
+Hangar host/workspace namespaces. OpenCode completes a reviewed Task through
+two fix rounds, publishing immutable files. Formation web verifies its history,
+reports, Config conflict and restoration while the other webapps are absent.
+It then follows the exact File Store download and Hangar Conversation output,
+and repeats the local Task read after those webapps shut down. It uses the same
+PostgreSQL selection and namespace/OpenCode prerequisites as the Hangar runner.
+Artifacts stay under `/srv/build/wingman-implementation/formation-web-live-*`;
+the owned database, services and coding threads are cleaned up.
 
 Each client's screenshots and traces stay in its own directory under
 `test-results/`, so running another service suite preserves the preceding

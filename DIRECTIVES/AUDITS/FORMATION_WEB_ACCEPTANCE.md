@@ -6,14 +6,14 @@ Hangar web and CLI passed their preceding checkpoints.
 
 | Plan item | Current evidence | Remaining acceptance |
 | --- | --- | --- |
-| Projects and board | Project search, detail, workspace/resources, Project Manager and Task counts. Six lanes contain all 13 lifecycle statuses. Independent lane totals and pages use one snapshot. Combined participant/role/node filters match one assignment. Historical unknown host, one agent holding three worker roles, All projects, deep-link reload/Back, mobile lane selection, retained failed-refresh data and selected-card lane movement pass browser checks. Expired snapshots refresh all lane cursors together while retaining the selected Task. | Live Formation integration; scale and full keyboard qualification. |
-| Task detail | Original/effective payload, immutable assignments, exact status and saved phase. Ordered history pages are pinned to the displayed entry sequence. Two review/fix rounds, exact submission and finding references, preserved corrections, revision selection/reload, separate stop request/confirmation/cutoff and no later confirmation or successor in an earlier revision all pass. A UUID link finds an entry outside the loaded history page. Optional File Store/Conversation links preserve the local record when the other webapps are offline. | Live Formation history and actual cross-webapp integration; broader error/recovery and keyboard qualification. |
-| Reports | Daily Done bars, pause-inclusive median elapsed time, independent current-status counts, matching tables and snapshot-preserving board links pass. The two-Task Done cohort has one- and three-hour elapsed durations, producing a two-hour median. Failed is excluded. A midnight UTC completion stays in the next day's bucket in a browser set to Los Angeles. Empty ranges show no median; assignment filters, reload, failed-refresh retention and expired-snapshot recovery pass. All six themes pass accessibility at wide and narrow widths. | Live Formation API and cross-client totals; remaining scale/keyboard release checks. |
-| Config, Commander and delivery | Formation-targeted dispatch settings retain conflicting drafts and replay the exact command after a lost response. Accepted updates remain locked until the target, revision and saved values are confirmed; readback retries issue no additional PATCH. Commander totals and its daily drill-downs match the same unfiltered Report snapshot. Config review and Commander pass six-theme accessibility checks. | Real HTTPS Formation service and different-computer deployment. |
+| Projects and board | Project search, detail, workspace/resources, Project Manager and Task counts. Six lanes contain all 13 lifecycle statuses. Independent lane totals and pages use one snapshot. Combined participant/role/node filters match one assignment. Historical unknown host, one agent holding three worker roles, All projects, deep-link reload/Back, mobile lane selection, retained failed-refresh data and selected-card lane movement pass browser checks. Expired snapshots refresh all lane cursors together while retaining the selected Task. Live Project and Done board reads, keyboard-only navigation and bounded paging across 10,000 fixture Tasks pass. | Physical remote-client check, followed by final integrated deployment validation. |
+| Task detail | Original/effective payload, immutable assignments, exact status and saved phase. Ordered history pages are pinned to the displayed entry sequence. Two review/fix rounds, exact submission and finding references, preserved corrections, revision selection/reload, separate stop request/confirmation/cutoff and no later confirmation or successor in an earlier revision all pass. A UUID link finds an entry outside the loaded history page. Live file download and Conversation entry/reload pass, and the local history survives shutting down both external webapps. Keyboard-only revision selection passes at both widths. | Physical remote-client check and final integrated validation. |
+| Reports | Daily Done bars, pause-inclusive median elapsed time, independent current-status counts, matching tables and snapshot-preserving board links pass. The two-Task Done cohort has one- and three-hour elapsed durations, producing a two-hour median. Failed is excluded. A midnight UTC completion stays in the next day's bucket in a browser set to Los Angeles. Empty ranges show no median; assignment filters, reload, failed-refresh retention and expired-snapshot recovery pass. All six themes pass accessibility at wide and narrow widths. Live Report and Commander agree at one snapshot; a daily link opens the real Done Task. Keyboard-only drill-down passes. | Web/CLI same-snapshot comparison after Formation CLI implementation; final integrated validation. |
+| Config, Commander and delivery | Formation-targeted dispatch settings retain conflicting drafts and replay the exact command after a lost response. Accepted updates remain locked until the target, revision and saved values are confirmed; readback retries issue no additional PATCH. Commander totals and its daily drill-downs match the same unfiltered Report snapshot. Config review and Commander pass six-theme accessibility checks. Real HTTPS Config conflict, effective readback and restoration pass with Formation web alone. | Physical remote-client check and final integrated validation. |
 
-Forty-one Formation checks passed: thirty-nine browser journeys with system
+Forty-four Formation checks passed: forty-two browser journeys with system
 Chromium and two isolated Config readback checks. The browser coverage comprises
-twenty-one functional and eighteen theme/accessibility journeys. They use a separate HTTPS API
+twenty-four functional and eighteen theme/accessibility journeys. They use a separate HTTPS API
 fixture and the built Formation bundle at
 http://127.0.0.1:58424/formation-console/.
 The fixture includes 69 Tasks and two Projects; Queue has 56 Tasks but loads
@@ -74,8 +74,52 @@ Conversation reference contains an entry UUID, while Hangar previously accepted
 only a sequence anchor. Hangar now also accepts `around_entry_id` and its web
 route accepts `?entry=<UUID>`. Three targeted backend Conversation checks and
 all eleven Conversation browser checks passed, including UUID reload, existing
-numeric anchors and invalid mixed-anchor rejection. This is covered behavior,
-not a claim that the full live cross-app journey has run yet.
+numeric anchors and invalid mixed-anchor rejection. The live journey described
+below now also proves the stored UUID link against the actual Hangar webapp.
+
+Live qualification passed against backend package `0.1.0`, API major `1`, with
+Formation web served at https://127.0.0.1:58441/formation-console/ and its API at
+https://127.0.0.1:33117/formation/api/v1.
+The owned Task `01a24d66-bd17-7c85-9391-b18a1e81be15` completed six real OpenCode
+turns through two testing/fixing rounds and Done. The browser displayed all
+thirteen ordered lifecycle entries and reloaded revision five. Its Report and
+Commander agreed at one snapshot; a Done-day drill-down returned that exact Task.
+
+With Formation web alone, a concurrent Config write produced a conflict without
+losing the draft. Applying and restoring dispatch concurrency read effective
+revisions three and four. Browsing issued GET requests only; the explicit Config
+actions issued PATCH requests only to Formation Config.
+
+The other two independent web bundles were then started on separate HTTPS
+origins. A Task attachment opened File Store and downloaded eight bytes exactly
+equal to `VALUE=1` plus a newline, with SHA-256
+`ddced955472eca8cf0eea19edf798c43514e97feae458369b17732a4a6453e4b`.
+The Done entry opened and highlighted its exact Hangar Conversation output,
+including after reload. After shutting down both external webapps, failed links
+left all thirteen local Task entries and their file references readable.
+Reports and file-detail screenshots were visually inspected.
+
+Artifacts are retained under
+`/srv/build/wingman-implementation/formation-web-live-zglqy6vl/`, including
+`qualification.json`, per-phase browser traces and screenshots. The first attempt
+passed Formation's own reads and Config but failed on an ambiguous test selector
+matching both file detail and its loading placeholder. The corrected exact
+selector passed the complete journey. The database, services and owned coding
+threads were cleaned up after each attempt. These are two host/workspace
+namespaces on one physical machine; physical remote-browser proof is separate.
+
+The keyboard journeys use Tab, Shift-Tab, Enter, Escape and text entry from
+Project search through board cards, Task revision, Report drill-down and Config
+review at 1440px and 390px. A shared Dialog correction explicitly wraps focus
+between the first and last visible enabled controls and restores the invoking
+button after Escape. Hangar's Material Dark Config and File Store's Material Dark
+catalog/Config/detail regression journeys also passed.
+
+The scale fixture holds 10,000 Tasks, including 9,987 in Queue. Eight successive
+pages retain one snapshot and at most twenty-five Queue cards in the DOM, with
+unique IDs across all visible lanes. Filtering removes old cursors and finds the
+two Done Tasks. This is browser paging qualification with synthetic API data;
+the live reviewed Task is a separate real-service proof.
 
 Run `npm run test:formation` from `frontend/`. The dedicated Playwright config
 builds and serves only Formation. Screenshots and traces are under the ignored
