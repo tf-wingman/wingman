@@ -3,6 +3,7 @@
 use clap::{CommandFactory, FromArgMatches, Parser};
 use std::path::PathBuf;
 
+pub mod api;
 pub mod profile;
 
 #[derive(Debug, Parser)]
