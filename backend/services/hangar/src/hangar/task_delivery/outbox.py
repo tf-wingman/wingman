@@ -42,7 +42,8 @@ class TaskOutbox:
                     "SELECT o.*,d.instance_id,d.node_id FROM hangar.task_outcome o "
                     "JOIN hangar.task_delivery d ON d.dispatch_id=o.dispatch_id "
                     "WHERE d.node_id=%s AND o.state_id=1 "
-                    "AND (d.state_id=2 OR o.body->>'kind'='provider_safety_stop') "
+                    "AND (d.state_id=2 OR o.body->>'kind' IN "
+                    "('provider_safety_stop','execution_error')) "
                     "AND (o.last_attempt_at IS NULL OR "
                     "o.last_attempt_at<clock_timestamp()-interval '2 seconds') "
                     "ORDER BY o.created_at,o.id LIMIT 100",
@@ -155,12 +156,13 @@ class TaskOutbox:
                         row["id"],
                     ),
                 )
-                await connection.execute(
-                    "UPDATE hangar.task_delivery SET "
-                    "resolved_at=clock_timestamp(),updated_at=clock_timestamp() "
-                    "WHERE dispatch_id=%s AND resolved_at IS NULL",
-                    (row["dispatch_id"],),
-                )
+                if row["body"]["kind"] != "execution_error":
+                    await connection.execute(
+                        "UPDATE hangar.task_delivery SET "
+                        "resolved_at=clock_timestamp(),updated_at=clock_timestamp() "
+                        "WHERE dispatch_id=%s AND resolved_at IS NULL",
+                        (row["dispatch_id"],),
+                    )
             return None
 
     async def drain(self):

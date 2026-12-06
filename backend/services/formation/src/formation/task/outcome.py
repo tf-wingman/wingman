@@ -26,6 +26,7 @@ class Outcome(WireModel):
         "fix_submitted",
         "paused",
         "provider_safety_stop",
+        "execution_error",
     ]
     role: Role
     start_dispatch_id: UUID
@@ -38,10 +39,10 @@ class Outcome(WireModel):
         if self.actor.kind != "agent":
             raise ValueError("The acting worker submits its outcome")
         if (
-            self.kind in ("failed", "paused", "provider_safety_stop")
+            self.kind in ("failed", "paused", "provider_safety_stop", "execution_error")
             and not self.payload.comment.strip()
         ):
-            raise ValueError("Failed, Paused and provider safety stops require a reason")
+            raise ValueError("An interruption, failure or execution error requires a reason")
         return self
 
 
@@ -90,7 +91,12 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
             raise ApiError(
                 409, "execution_mismatch", "Outcome does not belong to the assigned worker"
             )
-        transition = decide(task, active, request)
+        is_error = request.kind == "execution_error"
+        if is_error and active["role_id"] != ROLE_ID[request.role]:
+            raise ApiError(
+                409, "execution_mismatch", "Error does not match the recorded worker role"
+            )
+        transition = None if is_error else decide(task, active, request)
         pending = await (
             await connection.execute(
                 "SELECT id FROM formation.dispatch WHERE target_start_dispatch_id=%s "
@@ -98,11 +104,11 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
                 (request.start_dispatch_id,),
             )
         ).fetchone()
-        if pending and request.kind != "provider_safety_stop":
+        if pending and request.kind not in ("provider_safety_stop", "execution_error"):
             raise ApiError(
                 409, "updates_pending", "Accepted input must be delivered before this outcome"
             )
-        status_id = transition.status_id
+        status_id = task["status_id"] if is_error else transition.status_id
         kind_id = {
             "submitted": 3,
             "findings_submitted": 4,
@@ -111,6 +117,7 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
             "failed": 7,
             "paused": 8,
             "provider_safety_stop": 9,
+            "execution_error": 10,
         }[request.kind]
         sequence = task["latest_sequence"] + 1
         entry = await (
@@ -141,6 +148,26 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
                 "VALUES (%s,%s,%s,%s)",
                 (entry["id"], attachment.hash, attachment.filename, position),
             )
+        if is_error:
+            await connection.execute(
+                "UPDATE formation.task SET latest_sequence=%s,updated_at=clock_timestamp() "
+                "WHERE id=%s",
+                (sequence, task_id),
+            )
+            status = await (
+                await connection.execute(
+                    "SELECT code FROM formation.task_status WHERE id=%s",
+                    (status_id,),
+                )
+            ).fetchone()
+            body = {
+                "task_id": str(task_id),
+                "entry_id": str(entry["id"]),
+                "sequence": sequence,
+                "status": status["code"],
+            }
+            await receipt.finish(connection, 201, body)
+            return 201, body
         await connection.execute(
             "UPDATE formation.task SET status_id=%s,latest_sequence=%s,active_dispatch_id=NULL,"
             "pause_entry_id=%s,paused_status_id=%s,"
