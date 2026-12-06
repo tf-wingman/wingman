@@ -72,6 +72,7 @@ def test_canonical_matches_migrations(empty_database):
         "0013_hangar_instance_creation.sql",
         "0014_hangar_thread_loss.sql",
         "0015_hangar_thread_turn.sql",
+        "0016_formation_project.sql",
     ]
     canonical = schema_dump(dsn)
     canonical_seeds = lookup_seeds(dsn)
@@ -95,6 +96,7 @@ def test_canonical_matches_migrations(empty_database):
         "0013_hangar_instance_creation.sql",
         "0014_hangar_thread_loss.sql",
         "0015_hangar_thread_turn.sql",
+        "0016_formation_project.sql",
     ]
     assert schema_dump(dsn) == canonical
     assert lookup_seeds(dsn) == canonical_seeds
@@ -171,6 +173,26 @@ def test_file_store_role_reads_only_named_projections(database):
             ).fetchone() == (1,)
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 connection.execute("SELECT * FROM hangar.config_target")
+    finally:
+        with psycopg.connect(database, autocommit=True) as connection:
+            connection.execute(f"DROP OWNED BY {role}")
+            connection.execute(f"DROP ROLE {role}")
+
+
+def test_formation_reads_hosting_projection_without_hangar_write_access(database):
+    role = "wingman_test_role_" + uuid4().hex
+    with psycopg.connect(database, autocommit=True) as connection:
+        connection.execute(f"CREATE ROLE {role}")
+    try:
+        grant_service_role(database, "formation", role)
+        with psycopg.connect(database) as connection:
+            connection.execute(f"SET ROLE {role}")
+            assert connection.execute(
+                "SELECT count(*) FROM hangar.formation_instance"
+            ).fetchone() == (0,)
+            connection.execute("INSERT INTO formation.library DEFAULT VALUES")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                connection.execute("UPDATE hangar.agent_instance SET model=model")
     finally:
         with psycopg.connect(database, autocommit=True) as connection:
             connection.execute(f"DROP OWNED BY {role}")
