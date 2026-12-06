@@ -46,6 +46,26 @@ class AppendagePayload(WireModel):
     attachments: list[Attachment]
 
 
+class TaskAmendment(WireModel):
+    title: Annotated[str, Field(min_length=1, max_length=500)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    description: Annotated[str, Field(min_length=1)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    attachments: list[Attachment] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def concrete_changes(self):
+        if not self.model_fields_set or any(
+            getattr(self, name) is None for name in self.model_fields_set
+        ):
+            raise ValueError("Supply at least one non-null amended field")
+        return self
+
+
 class Target(WireModel):
     service: Service
     id: UUID

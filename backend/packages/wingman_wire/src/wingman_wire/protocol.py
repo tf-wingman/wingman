@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, TypeAdapter, model_validator
 
-from wingman_wire.models import Actor, AppendagePayload, TaskPayload, WireModel
+from wingman_wire.models import Actor, AppendagePayload, TaskAmendment, TaskPayload, WireModel
 
 Role = Literal["assignee", "tester", "fixer"]
 
@@ -44,6 +44,7 @@ class HistoryEntry(WireModel):
     role: Role | None = None
     payload: TaskPayload | AppendagePayload
     links: dict[str, UUID] = Field(default_factory=dict)
+    amendment: TaskAmendment | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class FrozenScope(WireModel):

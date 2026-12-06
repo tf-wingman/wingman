@@ -43,3 +43,29 @@ def test_update_requires_exact_appendage_payload():
     body["payload"]["routing"] = "must live outside payload"
     with pytest.raises(ValidationError):
         FRAME_ADAPTER.validate_python(body)
+
+
+def test_adding_optional_amendment_metadata_preserves_old_history_bytes_and_fingerprints():
+    from wingman_wire.database import canonical, fingerprint
+    from wingman_wire.protocol import HistoryEntry
+
+    original = {
+        "id": str(uuid4()),
+        "sequence": 3,
+        "kind": "submitted",
+        "actor": {"kind": "agent", "id": str(uuid4())},
+        "role": "assignee",
+        "payload": {"comment": "Original output", "attachments": []},
+        "links": {},
+    }
+    restored = HistoryEntry.model_validate(original).model_dump(mode="json")
+    assert canonical(restored) == canonical(original)
+    assert fingerprint(restored) == fingerprint(original)
+
+
+@pytest.mark.parametrize("amendment", [{}, {"title": None}, {"attachments": None}])
+def test_scope_amendment_rejects_empty_and_explicit_null_changes(amendment):
+    from wingman_wire.models import TaskAmendment
+
+    with pytest.raises(ValidationError):
+        TaskAmendment.model_validate(amendment)

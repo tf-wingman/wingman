@@ -1743,6 +1743,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "psycopg", extra = ["binary", "pool"] },
+    { name = "pydantic" },
     { name = "tomlkit" },
     { name = "uvicorn" },
 ]
@@ -1752,6 +1753,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tomlkit", specifier = ">=0.13" },
     { name = "uvicorn", specifier = ">=0.34" },
 ]

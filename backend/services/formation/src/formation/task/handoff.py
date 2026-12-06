@@ -23,6 +23,7 @@ def wire(row):
         role=row["role"],
         payload=row["payload"],
         links=row["links"],
+        amendment=row["amendment"],
     )
 
 

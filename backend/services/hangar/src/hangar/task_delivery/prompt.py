@@ -5,7 +5,8 @@ from wingman_wire.protocol import Dispatch
 
 
 def attachment_refs(frame: Dispatch):
-    payloads = [frame.payload, *[entry.payload for entry in frame.history]]
+    entries = list(frame.history)
+    payloads = [frame.payload]
     if frame.handoff:
         handoff = frame.handoff
         payloads.extend(
@@ -13,7 +14,20 @@ def attachment_refs(frame: Dispatch):
             + [entry.payload for entry in (handoff.findings, handoff.fix) if entry]
             + [entry.payload for entry in handoff.intervening_entries]
         )
-    return [attachment for payload in payloads for attachment in payload.attachments]
+        entries.extend(
+            [
+                handoff.submission,
+                *[entry for entry in (handoff.findings, handoff.fix) if entry],
+                *handoff.intervening_entries,
+            ]
+        )
+    # The handoff payloads are already represented above; history is separate ordered context.
+    payloads.extend(entry.payload for entry in frame.history)
+    attachments = [attachment for payload in payloads for attachment in payload.attachments]
+    for entry in entries:
+        if entry.amendment and entry.amendment.attachments is not None:
+            attachments.extend(entry.amendment.attachments)
+    return attachments
 
 
 def instructions(frame: Dispatch, *, tested: bool, files=(), file_store_url=None, ca_file=None):
