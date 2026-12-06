@@ -19,15 +19,23 @@ from hangar.task_delivery.admission import accept_start
 from hangar.task_delivery.outbox import TaskOutbox
 from hangar.task_delivery.state import refresh
 from hangar.task_delivery.updates import UpdateController
+from test_attached_input import attached_task as attached_task
 from test_review_lifecycle import active
 from test_task_annotation import annotate
 from wingman_wire.protocol import Dispatch
 
 
 @pytest.fixture
-def updating(formation_client, project_agents, accepted_task, hosting_database, database):
+def updating(formation_client, project_agents, hosting_database, database, request):
     client, agents = formation_client, project_agents
-    source = active(database, UUID(accepted_task["task_id"]))
+    file_fixture = None
+    if getattr(request, "param", None) == "files":
+        file_fixture = request.getfixturevalue("attached_task")
+        source, settings, files = file_fixture.frame, file_fixture.settings, file_fixture.cache
+    else:
+        accepted_task = request.getfixturevalue("accepted_task")
+        source = active(database, UUID(accepted_task["task_id"]))
+        settings, files = agents.settings, None
     release, running = asyncio.Event(), threading.Event()
     received = []
 
@@ -62,14 +70,18 @@ def updating(formation_client, project_agents, accepted_task, hosting_database, 
         interrupt=AsyncMock(side_effect=lambda *args: release.set()),
     )
     runtime = SimpleNamespace(bind=AsyncMock(return_value=(provider, SimpleNamespace())))
-    harness = AgentHarness(hosting_database, agents.settings, runtime)
-    controller = UpdateController(hosting_database, agents.settings, harness)
+    harness = AgentHarness(hosting_database, settings, runtime, files=files)
+    controller = UpdateController(hosting_database, settings, harness, files=files)
     outbox = TaskOutbox(
         hosting_database,
-        agents.settings.model_copy(update={"formation_url": "https://formation.test/api/v1"}),
+        settings.model_copy(update={"formation_url": "https://formation.test/api/v1"}),
         transport=httpx.ASGITransport(client.app),
     )
-    client.portal.call(accept_start, hosting_database, agents.settings, source)
+
+    async def initial():
+        return await accept_start(hosting_database, settings, source, files=files)
+
+    client.portal.call(initial)
     future = client.portal.start_task_soon(harness.process, source.dispatch_id)
     assert running.wait(3)
     for _ in range(150):
@@ -79,10 +91,12 @@ def updating(formation_client, project_agents, accepted_task, hosting_database, 
     reports = client.portal.call(refresh, hosting_database, agents.settings.node_id)
     client.portal.call(delivery, client.app.state.database, agents.settings.node_id, reports[0])
 
-    def input_frame(*, amendment=None):
+    def input_frame(*, amendment=None, attachments=None):
         metadata = {}
+        if attachments is not None:
+            metadata["payload"] = {"comment": "Use revised input", "attachments": attachments}
         if amendment:
-            metadata = {
+            metadata |= {
                 "actor": {"kind": "agent", "id": str(agents.manager)},
                 "kind": "scope_amendment",
                 "amendment": amendment,
@@ -113,6 +127,7 @@ def updating(formation_client, project_agents, accepted_task, hosting_database, 
             release=release,
             received=received,
             input_frame=input_frame,
+            file_fixture=file_fixture,
         )
     finally:
         client.portal.call(release.set)
@@ -261,3 +276,30 @@ def test_task_wide_stop_suppresses_an_accepted_update_before_steering(updating):
     assert case.provider.steer.await_count == 0
     assert case.client.portal.call(case.controller.reports) == []
     assert case.client.get(f"/api/v1/tasks/{frame.task_id}").json()["status"] == "stopped_by_user"
+
+
+@pytest.mark.parametrize("updating", ["files"], indirect=True)
+def test_an_attached_update_has_no_input_or_steering_until_all_bytes_are_available(updating):
+    from wingman_wire.errors import ApiError
+
+    case, fixture = updating, updating.file_fixture
+    reference = fixture.attachments[0]
+    local = fixture.cache.directory / reference["hash"]
+    local.unlink()
+    frame = case.input_frame(attachments=[reference])
+    fixture.transport.failed_hash = reference["hash"]
+    with pytest.raises(ApiError) as error:
+        case.client.portal.call(case.controller.accept, frame)
+    assert error.value.status == 503 and case.provider.steer.await_count == 0
+    with psycopg.connect(case.database) as connection:
+        assert connection.execute("SELECT count(*) FROM hangar.conversation_entry").fetchone() == (
+            1,
+        )
+        assert connection.execute(
+            "SELECT count(*) FROM hangar.task_delivery WHERE operation='update'"
+        ).fetchone() == (0,)
+    fixture.transport.failed_hash = None
+    case.client.portal.call(case.controller.accept, frame)
+    assert local.read_bytes() == fixture.contents[0]
+    assert case.client.portal.call(case.controller.process, frame.dispatch_id)["state_id"] == 3
+    assert case.provider.steer.await_count == 1 and str(local) in case.received[0]
