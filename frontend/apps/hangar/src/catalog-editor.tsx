@@ -5,6 +5,7 @@ import { CommandNotice } from "./command-notice";
 import { CatalogFields } from "./catalog-fields";
 import {
   definitionFields,
+  definitionChanges,
   draftFrom,
   useDefinition,
   type CatalogRecord,
@@ -32,6 +33,8 @@ export function CatalogEditor({
   const [draft, setDraft] = useState(() =>
     draftFrom(initial, action.mode === "clone"),
   );
+  const [baseline] = useState(() => draftFrom(initial));
+  const changes = definitionChanges(collection, draft, baseline);
   const command = useCommand<{ id: string }>();
   const locked = command.busy || command.uncertain;
   const removing = action.mode === "remove";
@@ -60,7 +63,7 @@ export function CatalogEditor({
           : action.mode === "clone"
             ? { source_revision: source!.revision, overrides: fields }
             : action.mode === "edit"
-              ? { changes: fields }
+              ? { changes }
               : {}),
       },
     });
@@ -132,7 +135,8 @@ export function CatalogEditor({
             disabled={
               command.busy ||
               (action.mode !== "add" && !current.data) ||
-              (!removing && !draft.compatible_template_ids.length)
+              (!removing && !draft.compatible_template_ids.length) ||
+              (action.mode === "edit" && !Object.keys(changes).length)
             }
           >
             {command.uncertain

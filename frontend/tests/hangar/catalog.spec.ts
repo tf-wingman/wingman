@@ -106,6 +106,7 @@ async function catalogFixture(page: Page, collection: Collection) {
       state.custom = {
         ...state.custom!,
         revision: 2,
+        name: "Concurrent server name",
         description: "Concurrent change",
       };
       return respond(
@@ -296,6 +297,10 @@ for (const collection of ["groups", "harnesses"] as const) {
       '"definition-2"',
     ]);
     expect(state.commands[1].key).not.toBe(state.commands[0].key);
+    expect(state.commands[1].body.changes).toEqual({
+      description: "My retained draft",
+    });
+    expect(state.custom?.name).toBe("Concurrent server name");
     state.blocked = true;
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page

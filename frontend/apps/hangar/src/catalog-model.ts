@@ -77,6 +77,22 @@ export function definitionFields(collection: Collection, draft: Draft) {
     : { ...common, connector, instructions, default_model, default_effort };
 }
 
+export function definitionChanges(
+  collection: Collection,
+  draft: Draft,
+  baseline: Draft,
+) {
+  const fields = definitionFields(collection, draft);
+  const original = definitionFields(collection, baseline);
+  return Object.fromEntries(
+    Object.entries(fields).filter(
+      ([key, value]) =>
+        JSON.stringify(value) !==
+        JSON.stringify(original[key as keyof typeof original]),
+    ),
+  );
+}
+
 export function useDefinition(collection: Collection, id?: string) {
   const { api } = useConnection();
   const path = `${collection}/${id}`;
