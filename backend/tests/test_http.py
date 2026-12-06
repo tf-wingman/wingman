@@ -45,6 +45,15 @@ def test_service_contract_and_config(database, tmp_path, monkeypatch, service, f
         meta = client.get(base + "/meta").json()
         assert meta["service"] == service
         assert meta["api_major"] == 1
+        assert "config" in meta["capabilities"]
+        if service == "file_store":
+            assert {
+                "file_catalog",
+                "file_upload",
+                "file_preview",
+                "file_download",
+                "commander",
+            } <= set(meta["capabilities"])
         assert meta["deployment"]["id"] == str(deployment)
         schema = client.get(base + "/openapi.json").json()
         for model in schema["components"]["schemas"].values():

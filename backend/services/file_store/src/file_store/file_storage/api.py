@@ -147,6 +147,9 @@ async def lifespan(app: FastAPI):
 
 
 def configure(app: FastAPI):
+    app.state.capabilities.extend(
+        ["file_catalog", "file_upload", "file_preview", "file_download", "commander"]
+    )
     router = APIRouter(prefix=app.state.settings.api_prefix)
 
     async def storage_error(request, error):

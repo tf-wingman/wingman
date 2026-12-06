@@ -81,6 +81,7 @@ def create_service(
     app.state.config_path = config_path
     app.state.ready = False
     app.state.supervisors = []
+    app.state.capabilities = ["config"]
     install_errors(app)
     app.add_middleware(
         CORSMiddleware,
@@ -132,7 +133,7 @@ def create_service(
             deployment={"id": settings.deployment_id, "label": settings.deployment_label},
             api_major=API_MAJOR,
             server_time=datetime.now(UTC),
-            capabilities=["config"],
+            capabilities=list(app.state.capabilities),
             public_web_bases=settings.public_web_bases,
             node={"id": settings.node_id, "label": f"{settings.ssh_user}@{settings.ssh_host}"}
             if settings.node_id
