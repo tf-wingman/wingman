@@ -1,0 +1,172 @@
+"""DM text/files over the Bot API; credentials never appear in reported errors or logs."""
+
+import asyncio
+import logging
+import re
+from pathlib import PurePosixPath
+from urllib.parse import quote
+
+import httpx
+from pydantic import SecretStr
+
+from hangar.chat_adapter.inbox import Incoming, RemoteAttachment
+from hangar.chat_adapter.transport import TransportError
+
+
+class RedactBotURL(logging.Filter):
+    def filter(self, record):
+        record.msg = re.sub(r"/bot[^/\s\"']+", "/bot[redacted]", record.getMessage())
+        record.args = ()
+        return True
+
+
+def sent_id(result):
+    value = result.get("message_id") if isinstance(result, dict) else None
+    if type(value) is not int or value <= 0:
+        raise TransportError("platform_invalid_reply", uncertain=True)
+    return str(value)
+
+
+def decode(account_id, update):
+    message = update.get("message")
+    if not message or message.get("chat", {}).get("type") != "private":
+        return None
+    author = message.get("from") or {}
+    if author.get("is_bot") or not author.get("id"):
+        return None
+    attachments = []
+    for kind in ("document", "animation", "video", "audio", "voice", "video_note"):
+        if item := message.get(kind):
+            attachments.append(
+                RemoteAttachment(
+                    filename=item.get("file_name")
+                    or f"{kind}-{item.get('file_unique_id', item['file_id'])}",
+                    remote_id=item["file_id"],
+                )
+            )
+            break
+    if not attachments and message.get("photo"):
+        item = message["photo"][-1]
+        attachments.append(
+            RemoteAttachment(
+                filename=f"photo-{item.get('file_unique_id', item['file_id'])}.jpg",
+                remote_id=item["file_id"],
+            )
+        )
+    return Incoming(
+        account_id=account_id,
+        message_id=str(message["message_id"]),
+        dm_id=str(message["chat"]["id"]),
+        sender_handle=author.get("username") or str(author["id"]),
+        text=message.get("text", message.get("caption", "")),
+        attachments=attachments,
+    )
+
+
+class Telegram:
+    def __init__(self, token: SecretStr, *, account_id=None, transport=None):
+        self.token, self.account_id = token, account_id
+        self.http = httpx.AsyncClient(
+            base_url="https://api.telegram.org",
+            timeout=40,
+            transport=transport,
+            follow_redirects=False,
+        )
+        logger = logging.getLogger("httpx")
+        if not any(isinstance(item, RedactBotURL) for item in logger.filters):
+            logger.addFilter(RedactBotURL())
+
+    async def call(self, method, *, data=None, files=None, writing=False):
+        url = f"/bot{quote(self.token.get_secret_value(), safe=':')}/{method}"
+        try:
+            response = await self.http.post(url, data=data, files=files)
+            body = response.json()
+            if not isinstance(body, dict):
+                raise ValueError("Invalid Bot API response")
+            if response.status_code == 200 and body.get("ok") is True:
+                return body["result"]
+            status = body.get("error_code", response.status_code)
+            raise TransportError(
+                "platform_rate_limited" if status == 429 else "platform_rejected",
+                retryable=status == 429 or status >= 500,
+                uncertain=writing and status >= 500,
+                retry_after=(body.get("parameters") or {}).get("retry_after"),
+            )
+        except httpx.ConnectError, httpx.ConnectTimeout:
+            raise TransportError("platform_unreachable", retryable=True) from None
+        except httpx.HTTPError:
+            raise TransportError(
+                "platform_reply_unconfirmed", retryable=True, uncertain=writing
+            ) from None
+        except ValueError, KeyError, TypeError:
+            raise TransportError(
+                "platform_invalid_reply", retryable=True, uncertain=writing
+            ) from None
+
+    async def identity(self):
+        result = await self.call("getMe")
+        if not isinstance(result, dict) or not result.get("is_bot") or not result.get("id"):
+            raise TransportError("platform_account_mismatch")
+        return str(result["id"])
+
+    async def listen(self, accept, *, cursor=None, checkpoint=None):
+        while True:
+            data = {"timeout": 25, "allowed_updates": '["message"]'}
+            if cursor is not None:
+                data["offset"] = cursor
+            updates = await self.call("getUpdates", data=data)
+            if not isinstance(updates, list):
+                raise TransportError("platform_invalid_reply", retryable=True)
+            for update in updates:
+                if message := decode(self.account_id, update):
+                    await accept(message)
+                # Advance only after the original committed or was deliberately ignored.
+                following = int(update["update_id"]) + 1
+                if checkpoint:
+                    await checkpoint(following)
+                cursor = following
+            await asyncio.sleep(0)
+
+    async def download(self, remote_id, path):
+        result = await self.call("getFile", data={"file_id": remote_id})
+        name = result.get("file_path") if isinstance(result, dict) else None
+        if not name or PurePosixPath(name).is_absolute() or ".." in PurePosixPath(name).parts:
+            raise TransportError("platform_file_unavailable", retryable=True)
+        url = f"/file/bot{quote(self.token.get_secret_value(), safe=':')}/{quote(name, safe='/')}"
+        try:
+            with path.open("wb") as output:
+                count = 0
+                async with self.http.stream("GET", url) as response:
+                    if response.status_code != 200:
+                        raise TransportError("platform_file_unavailable", retryable=True)
+                    async for part in response.aiter_bytes(65536):
+                        count += len(part)
+                        await asyncio.to_thread(output.write, part)
+                    advertised = response.headers.get("content-length")
+                if (advertised is not None and count != int(advertised)) or (
+                    result.get("file_size") is not None and count != result["file_size"]
+                ):
+                    raise TransportError("platform_file_incomplete", retryable=True)
+        except httpx.HTTPError, ValueError:
+            path.unlink(missing_ok=True)
+            raise TransportError("platform_file_unavailable", retryable=True) from None
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+
+    async def send_text(self, dm_id, text):
+        result = await self.call("sendMessage", data={"chat_id": dm_id, "text": text}, writing=True)
+        return sent_id(result)
+
+    async def send_file(self, dm_id, path, filename):
+        with path.open("rb") as source:
+            result = await self.call(
+                "sendDocument",
+                data={"chat_id": dm_id},
+                files={"document": (filename, source)},
+                writing=True,
+            )
+        return sent_id(result)
+
+    async def close(self):
+        await self.http.aclose()
