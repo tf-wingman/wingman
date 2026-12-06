@@ -515,6 +515,14 @@ td .subline {
   line-height: 1.8;
   padding: 8px;
 }
+.metric-coverage {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.activity-bar.unknown {
+  background: var(--line);
+}
 .alias-list {
   padding-left: 17px;
   font-size: 12px;
@@ -644,6 +652,7 @@ dialog .dialog-actions {
     monospace;
   letter-spacing: -2px;
   margin: 10px 0;
+  font-size: clamp(28px, 4vw, 52px);
 }
 .metric-label {
   color: var(--muted);
@@ -657,12 +666,12 @@ dialog .dialog-actions {
   padding: 28px 0;
 }
 .secondary-instruments .metric-value {
-  font-size: 28px;
+  font-size: clamp(18px, 3vw, 28px);
   letter-spacing: -1px;
 }
 .activity-strip {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 16px;
   align-items: end;
   height: 125px;
@@ -811,5 +820,8 @@ dialog .dialog-actions {
   }
   .secondary-instruments {
     gap: 15px;
+  }
+  .activity-strip {
+    gap: 6px;
   }
 }

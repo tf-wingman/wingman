@@ -388,15 +388,31 @@ type Commander = {
 export function CommanderPage({
   labels,
   landing,
+  primaryCode,
+  dailyCode,
+  dailyColumns,
 }: {
   labels: Record<string, string>;
   landing: string;
+  primaryCode?: string;
+  dailyCode?: string;
+  dailyColumns?: string[];
 }) {
   const result = useServiceQuery<Commander>("commander");
   const data = result.data;
+  const primary =
+    data?.metrics.find((metric) => metric.code === primaryCode) ||
+    data?.metrics[0];
+  const dailyMetric = (day: Commander["daily"][number]) =>
+    dailyCode
+      ? day.metrics.find((metric) => metric.code === dailyCode)
+      : day.metrics[0];
+  const columns = dailyColumns || [
+    dailyCode || data?.daily[0]?.metrics[0]?.code || "activity",
+  ];
   const maximum = Math.max(
     1,
-    ...(data?.daily.map((day) => day.metrics[0]?.value ?? 0) ?? []),
+    ...(data?.daily.map((day) => dailyMetric(day)?.value ?? 0) ?? []),
   );
   function destination(metric: Metric) {
     const path = metric.drill_down?.route || landing;
@@ -420,6 +436,21 @@ export function CommanderPage({
       </div>
     );
   }
+  function renderInstrument(metric: Metric, primary = false) {
+    const props = {
+      className: primary ? "primary-instrument" : undefined,
+      style: primary ? { display: "block" } : undefined,
+    };
+    return metric.drill_down ? (
+      <Link key={metric.code} {...props} to={destination(metric)}>
+        {instrument(metric)}
+      </Link>
+    ) : (
+      <div key={metric.code} {...props}>
+        {instrument(metric)}
+      </div>
+    );
+  }
   return (
     <div className="page">
       <div className="page-heading">
@@ -439,62 +470,102 @@ export function CommanderPage({
             <strong>{data.deployment.label}</strong>
             <span>Observed {new Date(data.as_of).toLocaleString()}</span>
           </div>
-          {data.metrics[0] && (
-            <Link
-              className="primary-instrument"
-              style={{ display: "block" }}
-              to={destination(data.metrics[0])}
-            >
-              {instrument(data.metrics[0])}
-            </Link>
-          )}
+          {primary && renderInstrument(primary, true)}
           <div className="secondary-instruments">
-            {data.metrics.slice(1).map((metric) => (
-              <Link key={metric.code} to={destination(metric)}>
-                {instrument(metric)}
-              </Link>
-            ))}
+            {data.metrics
+              .filter((metric) => metric.code !== primary?.code)
+              .map((metric) => renderInstrument(metric))}
           </div>
           <h2>Last seven UTC days</h2>
           <div className="activity-strip" aria-label="Daily activity chart">
-            {data.daily.map((day) => (
-              <Link
-                key={day.date}
-                className="activity-day"
-                to={day.metrics[0] ? destination(day.metrics[0]) : landing}
-                aria-label={`${day.date}, ${day.metrics[0]?.value ?? "unknown"} ${labels[day.metrics[0]?.code] || "activity"}`}
-              >
-                <span className="mono">{day.metrics[0]?.value ?? "—"}</span>
+            {data.daily.map((day) => {
+              const metric = dailyMetric(day);
+              const label = `${day.date}, ${metric?.value ?? "unknown"} ${labels[metric?.code || ""] || "activity"}`;
+              const content = (
+                <>
+                  <span className="mono">
+                    {metric?.value == null
+                      ? "—"
+                      : new Intl.NumberFormat(undefined, {
+                          notation: "compact",
+                          maximumFractionDigits: 1,
+                        }).format(metric.value)}
+                  </span>
+                  <div
+                    className={`activity-bar${metric?.value == null ? " unknown" : ""}`}
+                    aria-hidden="true"
+                    style={{
+                      height: `${Math.max(2, ((metric?.value ?? 0) / maximum) * 70)}px`,
+                    }}
+                  />
+                  <span>{day.date.slice(5)}</span>
+                </>
+              );
+              return metric?.drill_down ? (
+                <Link
+                  key={day.date}
+                  className="activity-day"
+                  to={destination(metric)}
+                  aria-label={label}
+                >
+                  {content}
+                </Link>
+              ) : (
                 <div
-                  className="activity-bar"
-                  aria-hidden="true"
-                  style={{
-                    height: `${Math.max(2, ((day.metrics[0]?.value ?? 0) / maximum) * 70)}px`,
-                  }}
-                />
-                <span>{day.date.slice(5)}</span>
-              </Link>
-            ))}
+                  key={day.date}
+                  className="activity-day"
+                  role="group"
+                  aria-label={label}
+                >
+                  {content}
+                </div>
+              );
+            })}
           </div>
-          <table>
-            <caption className="sr-only">Daily activity</caption>
-            <thead>
-              <tr>
-                <th>UTC date</th>
-                <th className="numeric">
-                  {labels[data.daily[0]?.metrics[0]?.code] || "Activity"}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.daily.map((day) => (
-                <tr key={day.date}>
-                  <td>{day.date}</td>
-                  <td className="numeric">{day.metrics[0]?.value ?? "—"}</td>
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Daily activity data"
+          >
+            <table>
+              <caption className="sr-only">Daily activity</caption>
+              <thead>
+                <tr>
+                  <th>UTC date</th>
+                  {columns.map((code) => (
+                    <th key={code} className="numeric">
+                      {labels[code] || "Activity"}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.daily.map((day) => (
+                  <tr key={day.date}>
+                    <td>{day.date}</td>
+                    {columns.map((code) => {
+                      const metric = day.metrics.find(
+                        (item) => item.code === code,
+                      );
+                      return (
+                        <td className="numeric" key={code}>
+                          {metric?.value?.toLocaleString() ?? "—"}
+                          {dailyColumns && metric && (
+                            <small className="metric-coverage">
+                              {metric.state}
+                              {metric.reporting_count !== null &&
+                                ` · ${metric.reporting_count}/${metric.eligible_count} turns reporting`}
+                            </small>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
     </div>

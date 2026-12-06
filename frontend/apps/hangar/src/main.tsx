@@ -95,6 +95,9 @@ const router = createBrowserRouter(
         element={
           <CommanderPage
             landing="/nodes"
+            primaryCode="total_tokens_7d"
+            dailyCode="total_tokens"
+            dailyColumns={["input_tokens", "output_tokens", "total_tokens"]}
             labels={{
               agent_count: "Registered agents",
               reachable_node_count: "Reachable nodes",
