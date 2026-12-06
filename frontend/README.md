@@ -71,10 +71,11 @@ This local namespace proof does not claim a deployment across physical computers
 Formation's independent bundle is `apps/formation/dist`, with its own runtime
 `config.js`, endpoint and theme preferences. `npm run test:formation` currently
 checks the six-lane board, snapshot paging, combined assignment filters,
-project browsing, immutable Task history/revisions and six-theme accessibility.
+project browsing, immutable Task history/revisions, completion Reports,
+Formation-targeted Config recovery, Commander drill-downs and six-theme accessibility.
 History retains exact handoff references, corrections and separate stop evidence.
-Reports, Formation-specific operator checks and live qualification remain in
-progress. The fixture tests serve only Formation under `/formation-console/`
+Live, scale and full keyboard qualification remain in progress.
+The fixture tests serve only Formation under `/formation-console/`
 and do not claim live backend or physical remote-node qualification.
 
 Each client's screenshots and traces stay in its own directory under
