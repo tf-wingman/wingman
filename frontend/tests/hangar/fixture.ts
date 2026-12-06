@@ -41,8 +41,14 @@ export const nodes: NodeRecord[] = Array.from({ length: 60 }, (_, index) => ({
   role: index === 0 ? "main" : "secondary",
   https_base: `${endpoint}/node-${index}`,
   reachability:
-    index === 2 ? "offline" : index > 2 ? "never_seen" : "reachable",
-  observed_at: index > 2 ? null : observed,
+    index === 2
+      ? "offline"
+      : index === 3
+        ? "stale"
+        : index > 3
+          ? "never_seen"
+          : "reachable",
+  observed_at: index > 3 ? null : observed,
   instance_count: index === 2 ? 1 : 0,
   membership_revision: 1,
   revision: 1,

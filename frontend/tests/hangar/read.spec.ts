@@ -8,6 +8,13 @@ test("node and instance inspection preserve offline records, filters and deep li
   const methods = await fixture(page);
   await page.goto("nodes");
   await expect(page.locator("tbody tr")).toHaveCount(50);
+  await expect(
+    page
+      .getByRole("row")
+      .filter({
+        has: page.getByRole("link", { name: "owner@secondary-3", exact: true }),
+      }),
+  ).toContainText("Stale");
   await page
     .getByRole("link", { name: "owner@endurance", exact: true })
     .click();
