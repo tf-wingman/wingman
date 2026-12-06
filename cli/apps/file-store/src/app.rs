@@ -1,6 +1,10 @@
 //! Event-driven catalog and inspector. Network work never owns terminal input.
 
 use crate::model::{Alias, FILTER_FIELDS, Filters, Preview, StoredFile};
+use crate::{
+    download::{DownloadRequest, Outcome, Progress},
+    transfer::Transfer,
+};
 use anyhow::Result;
 use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
@@ -35,6 +39,8 @@ pub enum Action {
     Filter,
     Connection,
     SaveConnection,
+    Download,
+    CancelTransfer,
     Edit(FormAction),
 }
 
@@ -43,12 +49,16 @@ pub enum Message {
     Catalog(u64, String, Result<Page<StoredFile>>),
     Names(u64, Result<Page<Alias>>),
     Preview(u64, Result<Preview>),
+    Downloaded(Result<Outcome>),
+    Progress(Progress),
 }
 
 #[derive(Clone, Copy)]
 pub enum FormKind {
     Filters,
     Connection,
+    Download,
+    Quit,
 }
 
 pub struct App {
@@ -77,6 +87,10 @@ pub struct App {
     pub dirty: bool,
     pub form: Option<Form>,
     pub form_kind: FormKind,
+    pub transfer: Option<Transfer>,
+    pub download_directory: PathBuf,
+    download_request: Option<DownloadRequest>,
+    quit_after_transfer: bool,
     cursor: Option<String>,
     history: Vec<Option<String>>,
     pages: PageCache<Page<StoredFile>>,
@@ -135,6 +149,10 @@ impl App {
             dirty: true,
             form: None,
             form_kind: FormKind::Filters,
+            transfer: None,
+            download_directory: std::env::current_dir()?,
+            download_request: None,
+            quit_after_transfer: false,
             cursor: None,
             history: vec![],
             pages: PageCache::new(4),
@@ -182,6 +200,11 @@ impl App {
     }
 
     fn connection_form(&mut self) {
+        if self.transfer.is_some() {
+            self.error =
+                Some("Finish or cancel the active download before switching connection.".into());
+            return;
+        }
         self.form_kind = FormKind::Connection;
         self.form = Some(Form::new(
             "Local Connection",
@@ -339,6 +362,26 @@ impl App {
 
     pub fn receive(&mut self, message: Message) {
         match message {
+            Message::Progress(progress) => {
+                if let Some(transfer) = &mut self.transfer {
+                    transfer.progress = progress;
+                }
+            }
+            Message::Downloaded(result) => {
+                self.transfer = None;
+                match result {
+                    Ok(Outcome::Published(path)) => {
+                        self.status = format!("Verified download saved: {}", path.display())
+                    }
+                    Ok(Outcome::Cancelled) => {
+                        self.status = "Download cancelled. Partial bytes removed.".into()
+                    }
+                    Err(error) => self.error = Some(format!("Download failed: {error:#}")),
+                }
+                if self.quit_after_transfer {
+                    self.quit = true;
+                }
+            }
             Message::Connected(generation, result) if generation == self.connection_generation => {
                 match result {
                     Ok(meta) => {
@@ -402,6 +445,35 @@ impl App {
 
     pub fn action(&mut self, action: Action) {
         match action {
+            Action::Download => {
+                if self.meta.is_none() || self.transfer.is_some() {
+                    self.error = Some("Connect first and finish any active transfer.".into());
+                } else if let Some(file) = self.current() {
+                    let filename = crate::model::download_name(&file.display_name, &file.hash);
+                    let destination = self.download_directory.join(&filename);
+                    self.download_request = Some(DownloadRequest {
+                        hash: file.hash.clone(),
+                        filename,
+                        expected_bytes: file.bytes,
+                        destination: destination.clone(),
+                    });
+                    self.form_kind = FormKind::Download;
+                    self.form = Some(Form::new(
+                        "Download original — existing files are preserved",
+                        [(
+                            "Destination filename".into(),
+                            destination.display().to_string(),
+                        )],
+                        "Download",
+                    ));
+                }
+            }
+            Action::CancelTransfer => {
+                if let Some(transfer) = &self.transfer {
+                    transfer.cancellation.cancel();
+                    self.status = "Cancelling download…".into();
+                }
+            }
             Action::Connection => self.connection_form(),
             Action::SaveConnection => {
                 if self.meta.is_none() {
@@ -441,6 +513,32 @@ impl App {
                 FormAction::Cancel => self.form = None,
                 FormAction::Submit => {
                     if let Some(form) = self.form.take() {
+                        match self.form_kind {
+                            FormKind::Quit => {
+                                self.quit_after_transfer = true;
+                                self.action(Action::CancelTransfer);
+                                self.dirty = true;
+                                return;
+                            }
+                            FormKind::Download => {
+                                if let (Some(mut request), Some(client)) =
+                                    (self.download_request.take(), self.client.clone())
+                                {
+                                    request.destination = PathBuf::from(&form.values()[0]);
+                                    self.download_directory = request
+                                        .destination
+                                        .parent()
+                                        .unwrap_or(std::path::Path::new("."))
+                                        .to_owned();
+                                    self.error = None;
+                                    self.transfer =
+                                        Some(Transfer::start(client, request, self.sender.clone()));
+                                }
+                                self.dirty = true;
+                                return;
+                            }
+                            _ => {}
+                        }
                         if matches!(self.form_kind, FormKind::Connection) {
                             self.submit_connection(form);
                             self.dirty = true;
@@ -508,7 +606,18 @@ impl App {
             }
             Action::Refresh => self.refresh(false),
             Action::Help => self.help = !self.help,
-            Action::Quit => self.quit = true,
+            Action::Quit => {
+                if self.transfer.is_some() {
+                    self.form_kind = FormKind::Quit;
+                    self.form = Some(Form::new(
+                        "Download active — cancel transfer and quit?",
+                        [],
+                        "Cancel transfer and quit",
+                    ));
+                } else {
+                    self.quit = true;
+                }
+            }
         }
         self.dirty = true;
     }
@@ -569,6 +678,8 @@ impl App {
             KeyCode::Char('/') => self.action(Action::Filter),
             KeyCode::Char('e') if self.section == 3 => self.action(Action::Connection),
             KeyCode::Char('s') if self.section == 3 => self.action(Action::SaveConnection),
+            KeyCode::Char('d') if self.section == 0 => self.action(Action::Download),
+            KeyCode::Char('x') => self.action(Action::CancelTransfer),
             KeyCode::Down | KeyCode::Char('j') => self.move_selection(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_selection(-1),
             KeyCode::PageDown => self.action(Action::Next),
@@ -660,6 +771,15 @@ pub async fn run(arguments: Arguments) -> Result<()> {
             _ = tokio::time::sleep_until(next_paint.into()), if app.dirty => {},
             _ = terminate.recv() => break,
             _ = suspend.recv() => { terminal.suspend_process()?; app.dirty = true; },
+        }
+    }
+    if let Some(transfer) = app.transfer.take() {
+        transfer.cancellation.cancel();
+        // Drain the final acknowledgement while waiting so a full result queue
+        // cannot prevent the transfer from cleaning up on termination.
+        let mut handle = transfer.handle;
+        loop {
+            tokio::select! { _ = &mut handle => break, _ = receiver.recv() => {} }
         }
     }
     drop(terminal);

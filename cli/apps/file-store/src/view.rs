@@ -38,7 +38,16 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         })
         .unwrap_or("Disconnected")
         .to_owned();
-    let status = app.error.as_deref().unwrap_or(&app.status).to_owned();
+    let status = app
+        .transfer
+        .as_ref()
+        .map(|transfer| {
+            format!(
+                "Download {} / {} bytes · x Cancel · q Quit",
+                transfer.progress.received, transfer.progress.total
+            )
+        })
+        .unwrap_or_else(|| app.error.as_deref().unwrap_or(&app.status).to_owned());
     let shell = Shell {
         title: "File Store",
         deployment: &deployment,
@@ -224,6 +233,19 @@ fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
     if app.inspector {
         let detail_area = if side_by_side { panes[1] } else { rows[1] };
         inspector(frame, app, detail_area, palette);
+        button(
+            frame,
+            app,
+            Rect::new(
+                detail_area.x + 1,
+                detail_area.y,
+                detail_area.width.saturating_sub(2).min(24),
+                1,
+            ),
+            "[d Download original]",
+            Action::Download,
+            palette,
+        );
     }
     let paging = Layout::horizontal([
         Constraint::Length(20),
