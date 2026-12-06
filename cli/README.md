@@ -11,8 +11,8 @@ an explicitly selected node's Config; and shows reported token usage with
 measurement coverage. Each terminal client runs independently of its webapp.
 
 `wingman-formation` is in progress. Its installed client currently provides the
-read-only board, Project search/detail, basic Task payload/assignment inspection,
-and connection/profile settings. History/revision controls, Reports, Commander
+read-only board, Project search/detail, Task payloads, immutable roles and
+revision-pinned history, plus connection/profile settings. Reports, Commander
 and Formation Config remain to be implemented.
 
 ## Install and connect
@@ -171,7 +171,7 @@ Left/Right changes board lane; Up/Down or j/k selects a card. Enter or clicking
 opens its Task payload and fixed roles. Wide terminals show as many readable
 lanes as fit; narrow terminals show one lane. Projects has search, resources and
 a Project board action. All projects clears only the Project filter. `/` opens
-board filters or Project search. Esc closes detail, and Left/Right then chooses
+board filters or Project search. Esc closes detail. Left/Right chooses
 list/detail focus while an inspector is open. Server reads run independently of
 local input. Queue pages request twenty-five cards at one snapshot.
 
@@ -187,3 +187,19 @@ paths, basic Task inspection, Project selection, resize during delayed reads,
 failed-refresh retention, service/version guards, browse-only requests and clean
 terminal restoration. This fixture check does not close Formation's live-service,
 remote-client or complete terminal release qualification.
+
+In a Task inspector, `h` opens history and `b` returns to payloads. `[` and `]`
+select an entry; Up/Down scroll its body. Page Up/Down changes the history page.
+`v` selects a revision, `c` loads current state, and `l` opens entry and Task
+links. Esc returns from a reference or successor to the prior reading position.
+A newer head is announced without replacing the displayed revision or entry.
+
+```sh
+uv run --python 3.15 --script cli/tests/formation_history_acceptance.py --binary /path/to/wingman-formation --report-directory /tmp/wingman-formation-history
+```
+
+This installed-client journey uses the web lifecycle handlers over HTTPS. It
+covers repeated test/fix rounds, exact attachment hashes, immutable corrections,
+revision-pinned pages, reference failures, new-entry observation, separate stop
+request/confirmation, successor navigation and terminal Blocked. Both scripts
+record read-only request traces and check terminal restoration.
