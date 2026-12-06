@@ -11,9 +11,18 @@ from websockets.exceptions import WebSocketException
 from wingman_wire import API_MAJOR
 from wingman_wire.client import ServiceClient, ServiceMismatch
 from wingman_wire.errors import ApiError
-from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Dispatch, Register, Registered, Stop
+from wingman_wire.protocol import (
+    FRAME_ADAPTER,
+    Delivery,
+    Dispatch,
+    Notice,
+    Register,
+    Registered,
+    Stop,
+)
 
 from hangar.task_delivery.admission import accept_start
+from hangar.task_delivery.notice import accept_notice
 from hangar.task_delivery.outbox import TaskOutbox
 from hangar.task_delivery.state import STATE, refresh
 from hangar.task_delivery.stopping import StopController
@@ -130,6 +139,36 @@ class FormationConnection:
                 self.harness.start(frame.dispatch_id)
         self.wake.set()
 
+    async def notice(self, frame):
+        try:
+            stored = await accept_notice(
+                self.database, self.settings, frame, files=self.harness.files
+            )
+        except ApiError as error:
+            self.last_error = error.body.code
+            if error.status != 503:
+                await self.socket.close(code=1008, reason=error.body.code)
+            return
+        reports = await refresh(self.database, self.settings.node_id)
+        current = next(
+            (report for report in reports if report.dispatch_id == frame.dispatch_id), None
+        )
+        if current is None:
+            current = Delivery(
+                type="delivery",
+                dispatch_id=frame.dispatch_id,
+                agent_id=frame.agent_id,
+                state=STATE[stored["state_id"]],
+                observed_at=stored["confirmed_at"] or stored["updated_at"],
+                conversation_entry_id=stored["input_entry_id"],
+                provider_turn_ref=stored["provider_turn_ref"],
+                reason=stored["reason"],
+            )
+        await self.report(current, force=True)
+        if current.state == "accepted":
+            self.harness.start(frame.dispatch_id)
+        self.wake.set()
+
     async def report_stop(self, frame, *, force=False):
         encoded = frame.model_dump_json()
         if force or self.stop_sent.get(frame.stop_id) != encoded:
@@ -148,6 +187,10 @@ class FormationConnection:
                 self.registrations.discard(frame.registration_id)
                 self.registered.set()
                 self.wake.set()
+            elif isinstance(frame, Notice):
+                if not self.registered.is_set():
+                    raise ServiceMismatch("Formation notified before accepting registration")
+                await self.notice(frame)
             elif isinstance(frame, Dispatch):
                 if not self.registered.is_set():
                     raise ServiceMismatch("Formation dispatched before accepting registration")

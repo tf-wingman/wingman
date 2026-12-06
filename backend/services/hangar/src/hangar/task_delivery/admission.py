@@ -75,7 +75,8 @@ async def require_no_safety_stop(connection, task_id):
         await connection.execute(
             "SELECT t.id FROM hangar.thread_turn t "
             "JOIN hangar.task_delivery d ON d.dispatch_id=t.request_id "
-            "WHERE d.task_id=%s AND t.error_code='provider_safety_stop' LIMIT 1",
+            "WHERE d.task_id=%s AND d.operation IN ('start','resume') "
+            "AND t.error_code='provider_safety_stop' LIMIT 1",
             (task_id,),
         )
     ).fetchone()

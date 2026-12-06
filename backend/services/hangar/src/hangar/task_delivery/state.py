@@ -8,14 +8,22 @@ STATE = {1: "accepted", 2: "started", 3: "delivered", 4: "uncertain", 5: "reject
 async def refresh(database, node_id):
     reports = []
     async with database.transaction() as connection:
+        await connection.execute(
+            "UPDATE hangar.task_delivery d SET resolved_at=clock_timestamp(),"
+            "updated_at=clock_timestamp() FROM formation.follower_notice f "
+            "WHERE d.dispatch_id=f.id AND d.node_id=%s AND d.operation='notice' "
+            "AND d.resolved_at IS NULL AND f.state_id IN (4,6,7) AND d.state_id IN (3,5)",
+            (node_id,),
+        )
         rows = await (
             await connection.execute(
                 "SELECT d.*,t.attempted_at AS turn_attempted_at,t.started_at AS turn_started_at,"
-                "t.state_id AS turn_state,t.error_code,t.provider_turn_ref AS native_turn "
+                "t.state_id AS turn_state,t.completed_at,t.error_code,"
+                "t.provider_turn_ref AS native_turn "
                 "FROM hangar.task_delivery d JOIN hangar.thread_turn t "
                 "ON t.request_id=d.dispatch_id "
                 "WHERE d.node_id=%s AND d.resolved_at IS NULL "
-                "AND d.operation IN ('start','resume') "
+                "AND d.operation IN ('start','resume','notice') "
                 "ORDER BY d.created_at,d.id FOR UPDATE OF d",
                 (node_id,),
             )
@@ -23,6 +31,10 @@ async def refresh(database, node_id):
         for row in rows:
             if row["turn_state"] == 5:
                 state = 5
+            elif row["operation"] == "notice" and row["turn_state"] == 4:
+                state = 4
+            elif row["operation"] == "notice" and row["turn_state"] == 3:
+                state = 3
             elif row["turn_started_at"] is not None:
                 state = 2
             elif row["turn_state"] == 4:

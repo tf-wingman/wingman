@@ -197,7 +197,7 @@ class AgentHarness:
             return
         attachments = []
         decision = None
-        if turn["task_id"]:
+        if turn["task_id"] and turn.get("delivery_operation") != "notice":
             try:
                 decision = TurnDecision.model_validate_json(result.text)
                 attachments = decision.payload.attachments
@@ -232,7 +232,8 @@ class AgentHarness:
             await queue(
                 connection, turn, output["id"], result.text, validation_error=validation_error
             )
-            await enqueue_chat(connection, turn["instance_id"], output["id"])
+            if turn.get("delivery_operation") != "notice":
+                await enqueue_chat(connection, turn["instance_id"], output["id"])
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
                 "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,"
@@ -268,7 +269,8 @@ class AgentHarness:
                 ),
             )
             await queue(connection, turn, output["id"], text, error_kind="provider_safety_stop")
-            await enqueue_chat(connection, turn["instance_id"], output["id"])
+            if turn.get("delivery_operation") != "notice":
+                await enqueue_chat(connection, turn["instance_id"], output["id"])
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
                 "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,"
@@ -312,7 +314,8 @@ class AgentHarness:
                 text,
                 error_kind="provider_safety_stop" if kind == "safety_error" else "execution_error",
             )
-            await enqueue_chat(connection, turn["instance_id"], output["id"])
+            if turn.get("delivery_operation") != "notice":
+                await enqueue_chat(connection, turn["instance_id"], output["id"])
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=%s,output_entry_id=%s,error_code=%s,"
                 "completed_at=CASE WHEN %s THEN clock_timestamp() ELSE NULL END,"

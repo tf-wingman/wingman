@@ -33,12 +33,13 @@ async def read(connection, request_id, node_id):
     row = await (
         await connection.execute(
             "SELECT t.*,s.code AS state,v.id AS conversation_id,i.text AS prompt,"
-            "i.task_id,i.dispatch_id,i.source_message_id,"
+            "i.task_id,i.dispatch_id,i.source_message_id,d.operation AS delivery_operation,"
             "a.workspace,a.node_id,b.provider_thread_ref,b.connector_id,o.text AS output "
             "FROM hangar.thread_turn t JOIN hangar.turn_state s ON s.id=t.state_id "
             "JOIN hangar.agent_instance a ON a.id=t.instance_id "
             "JOIN hangar.conversation v ON v.instance_id=a.id "
             "JOIN hangar.conversation_entry i ON i.id=t.input_entry_id "
+            "LEFT JOIN hangar.task_delivery d ON d.dispatch_id=i.dispatch_id "
             "LEFT JOIN hangar.thread_binding b ON b.instance_id=a.id "
             "LEFT JOIN hangar.conversation_entry o ON o.id=t.output_entry_id "
             "WHERE t.request_id=%s AND a.node_id=%s",

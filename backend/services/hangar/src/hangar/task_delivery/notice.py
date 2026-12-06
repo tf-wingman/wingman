@@ -79,6 +79,14 @@ async def accept_notice(database, settings, frame: Notice, *, files=None):
             )
         instructions = (
             "Formation follower notice. This input does not assign you a Task worker role.\n"
+            "Your final reply is stored only in Conversation, with no automatic Task or chat post. "
+            "If action is needed, use the owning service API explicitly. "
+            "For a meaningful Task update, POST an entry with your actor, an appendage kind "
+            "such as comment, question or progress, and payload {comment,attachments}. "
+            "Do not supply a worker role or start_dispatch_id for a follower update. "
+            "Use an Idempotency-Key stable for that update. To contact the Commander, use "
+            "Hangar POST /chat/outbox explicitly; omit source_message_id for a follow-up. "
+            "An acknowledgement requires neither call.\n"
             + canonical(body)
             + "\nLocal attachments:\n"
             + canonical(manifest)

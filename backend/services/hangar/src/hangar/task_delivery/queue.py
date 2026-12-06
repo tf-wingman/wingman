@@ -25,6 +25,9 @@ async def queue(connection, turn, entry_id, text, *, error_kind=None, validation
     ).fetchone()
     if not source:
         raise ValueError("Task output has no accepted delivery")
+    if source["body"].get("type") == "notice":
+        # Followers make meaningful Task changes explicitly through Formation's API.
+        return
     body = None
     error = validation_error
     try:
