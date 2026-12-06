@@ -1,5 +1,6 @@
 """Responsibility cardinality covers custom groups and ended instances keep their bindings."""
 
+import asyncio
 from uuid import uuid4
 
 import psycopg
@@ -7,6 +8,8 @@ import pytest
 from hangar.agent_registry.catalog import Catalog
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.seed import seed_catalog
+from hangar.conversation.record import EntryDraft, append, create, link_task_result
+from wingman_wire.errors import ApiError
 from wingman_wire.settings import Settings
 
 
@@ -230,3 +233,76 @@ async def test_directory_usage_counts_only_non_ended_instances(
         assert next(group for group in groups if group["base_group"] == "drone")["live_usage"] == 1
         assert sum(profile["live_usage"] for profile in profiles) == 1
         assert (await directory.read(connection))[0]["instance_count"] == 1
+
+
+async def test_conversation_append_serializes_concurrent_inputs_and_rolls_back_head(
+    instance_schema, database, hangar_db
+):
+    with psycopg.connect(database) as connection:
+        instance_id = insert_instance(connection, instance_schema, 4)
+    async with hangar_db.transaction() as connection:
+        conversation_id = await create(connection, instance_id)
+
+    async def write(index):
+        async with hangar_db.transaction() as connection:
+            return await append(
+                connection,
+                conversation_id,
+                EntryDraft(
+                    kind="input",
+                    actor={"kind": "system"},
+                    text=f"input {index}",
+                    attachments=[],
+                ),
+            )
+
+    entries = await asyncio.gather(*(write(index) for index in range(20)))
+    assert sorted(entry["sequence"] for entry in entries) == list(range(1, 21))
+    with pytest.raises(RuntimeError):
+        async with hangar_db.transaction() as connection:
+            await append(
+                connection,
+                conversation_id,
+                EntryDraft(
+                    kind="error",
+                    actor={"kind": "system"},
+                    text="Not committed",
+                    attachments=[],
+                ),
+            )
+            raise RuntimeError("Simulated failure before the atomic delivery commit")
+    result = await write(21)
+    assert result["sequence"] == 21
+    with psycopg.connect(database) as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM hangar.conversation_entry WHERE conversation_id=%s",
+            (conversation_id,),
+        ).fetchone() == (21,)
+
+
+async def test_outgoing_task_link_replays_and_rejects_different_task(
+    instance_schema, database, hangar_db
+):
+    with psycopg.connect(database) as connection:
+        instance_id = insert_instance(connection, instance_schema, 4)
+    task_id, task_entry_id = uuid4(), uuid4()
+    async with hangar_db.transaction() as connection:
+        conversation_id = await create(connection, instance_id)
+        outcome = await append(
+            connection,
+            conversation_id,
+            EntryDraft(
+                kind="result",
+                actor={"kind": "agent", "id": instance_id},
+                text="Done",
+                attachments=[],
+                task_id=task_id,
+            ),
+        )
+        await link_task_result(connection, outcome["id"], task_id, task_entry_id)
+        await link_task_result(connection, outcome["id"], task_id, task_entry_id)
+    for changed_task, changed_entry in [(uuid4(), task_entry_id), (task_id, uuid4())]:
+        with pytest.raises(ApiError) as caught:
+            async with hangar_db.transaction() as connection:
+                await link_task_result(connection, outcome["id"], changed_task, changed_entry)
+        assert caught.value.body.code == "task_link_conflict"
