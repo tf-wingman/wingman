@@ -386,3 +386,60 @@ test("the file journey works with the keyboard alone", async ({ page }) => {
   const download = await pending;
   expect(await readFile((await download.path())!, "utf8")).toBe(ledger);
 });
+
+test("combined filters and both size sort directions survive page boundaries", async ({
+  page,
+}) => {
+  await page.goto("files");
+  await page
+    .getByLabel("Hash prefix", { exact: true })
+    .fill(ledgerHash.slice(0, 16));
+  await page.getByLabel("Media type", { exact: true }).fill("text/plain");
+  await page
+    .getByRole("combobox", { name: "Availability", exact: true })
+    .selectOption("available");
+  await page
+    .getByLabel("Stored from (UTC)", { exact: true })
+    .fill(new Date(Date.now() - 172800000).toISOString().slice(0, 10));
+  await page
+    .getByLabel("Stored before (UTC)", { exact: true })
+    .fill(new Date(Date.now() + 172800000).toISOString().slice(0, 10));
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(
+    page.getByRole("link", { name: "ledger.csv", exact: true }),
+  ).toBeVisible();
+  for (const sort of ["bytes", "-bytes"]) {
+    await page.goto(`files?sort=${sort}`);
+    await expect(page.locator("tbody tr")).toHaveCount(50);
+    const firstIDs = await page
+      .locator("tbody a")
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+    const sizes = (
+      await page.locator("tbody td.numeric").allTextContents()
+    ).map((value) => Number(value.replaceAll(",", "")));
+    const expected = [...sizes].sort((a, b) =>
+      sort === "bytes" ? a - b : b - a,
+    );
+    expect(sizes).toEqual(expected);
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.locator("tbody a").first()).not.toHaveAttribute(
+      "href",
+      firstIDs[0]!,
+    );
+    await expect(page.locator("tbody tr")).toHaveCount(50);
+    const nextIDs = await page
+      .locator("tbody a")
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+    expect(nextIDs.some((id) => firstIDs.includes(id))).toBeFalsy();
+    const nextSize = Number(
+      (await page.locator("tbody td.numeric").first().innerText()).replaceAll(
+        ",",
+        "",
+      ),
+    );
+    if (sort === "bytes")
+      expect(nextSize).toBeGreaterThanOrEqual(sizes.at(-1)!);
+    else expect(nextSize).toBeLessThanOrEqual(sizes.at(-1)!);
+  }
+});
