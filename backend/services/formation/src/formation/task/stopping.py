@@ -59,86 +59,92 @@ async def stop(database, task_id, request: TaskCommand, key):
             body = await result(connection, task["current_stop_id"])
             await receipt.finish(connection, 201, body)
             return 201, body
-        previous = await (
-            await connection.execute(
-                "SELECT * FROM formation.dispatch WHERE id=%s FOR UPDATE",
-                (task["active_dispatch_id"],),
-            )
-        ).fetchone()
-        event = await (
-            await connection.execute(
-                "INSERT INTO formation.task_entry "
-                "(task_id,sequence,kind_id,actor_kind_id,actor_agent_id,"
-                "from_status_id,to_status_id,payload) "
-                "VALUES (%s,%s,17,%s,%s,%s,12,%s) RETURNING id,at",
-                (
-                    task_id,
-                    task["latest_sequence"] + 1,
-                    1 if request.actor.kind == "commander" else 2,
-                    request.actor.id,
-                    task["status_id"],
-                    Jsonb({"comment": request.reason, "attachments": []}),
-                ),
-            )
-        ).fetchone()
-        stop_id = (await (await connection.execute("SELECT uuidv7() AS id")).fetchone())["id"]
-        prevented = (
-            not previous
-            or previous["state_id"] in (6, 7)
-            or (previous["state_id"] == 1 and previous["first_sent_at"] is None)
-        )
-        frame = (
-            None
-            if prevented
-            else Stop(
-                type="stop",
-                stop_id=stop_id,
-                task_id=task_id,
-                agent_id=previous["agent_id"],
-                source_entry_id=event["id"],
-                target_start_dispatch_id=previous["id"],
-                reason=request.reason,
-            ).model_dump(mode="json")
-        )
-        await connection.execute(
-            "INSERT INTO formation.task_stop "
-            "(id,task_id,entry_id,prior_status_id,prior_dispatch_id,agent_id,node_id,body,"
-            "state_id,requested_at,cutoff_at,stopped_at) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::timestamptz+interval '12 hours',%s)",
-            (
-                stop_id,
-                task_id,
-                event["id"],
-                task["status_id"],
-                previous["id"] if previous else None,
-                previous["agent_id"] if previous else None,
-                previous["node_id"] if previous else None,
-                Jsonb(frame) if frame else None,
-                2 if prevented else 1,
-                event["at"],
-                event["at"],
-                event["at"] if prevented else None,
-            ),
-        )
-        await connection.execute(
-            "UPDATE formation.dispatch SET state_id=7,updated_at=clock_timestamp() "
-            "WHERE task_id=%s AND state_id IN (1,2,5) "
-            "AND (id<>%s::uuid OR %s)",
-            (task_id, task["active_dispatch_id"], prevented),
-        )
-        await connection.execute(
-            "UPDATE formation.task SET status_id=12,current_stop_id=%s,latest_sequence=%s,"
-            "active_dispatch_id=%s,updated_at=clock_timestamp() WHERE id=%s",
-            (
-                stop_id,
-                task["latest_sequence"] + 1,
-                None if prevented else task["active_dispatch_id"],
-                task_id,
-            ),
-        )
+        stop_id = await establish_stop(connection, task, request)
         body = await result(connection, stop_id)
         await receipt.finish(connection, 201, body)
         return 201, body
+
+
+async def establish_stop(connection, task, request):
+    task_id = task["id"]
+    previous = await (
+        await connection.execute(
+            "SELECT * FROM formation.dispatch WHERE id=%s FOR UPDATE",
+            (task["active_dispatch_id"],),
+        )
+    ).fetchone()
+    event = await (
+        await connection.execute(
+            "INSERT INTO formation.task_entry "
+            "(task_id,sequence,kind_id,actor_kind_id,actor_agent_id,"
+            "from_status_id,to_status_id,payload) "
+            "VALUES (%s,%s,17,%s,%s,%s,12,%s) RETURNING id,at",
+            (
+                task_id,
+                task["latest_sequence"] + 1,
+                1 if request.actor.kind == "commander" else 2,
+                request.actor.id,
+                task["status_id"],
+                Jsonb({"comment": request.reason, "attachments": []}),
+            ),
+        )
+    ).fetchone()
+    stop_id = (await (await connection.execute("SELECT uuidv7() AS id")).fetchone())["id"]
+    prevented = (
+        not previous
+        or previous["state_id"] in (6, 7)
+        or (previous["state_id"] == 1 and previous["first_sent_at"] is None)
+    )
+    frame = (
+        None
+        if prevented
+        else Stop(
+            type="stop",
+            stop_id=stop_id,
+            task_id=task_id,
+            agent_id=previous["agent_id"],
+            source_entry_id=event["id"],
+            target_start_dispatch_id=previous["id"],
+            reason=request.reason,
+        ).model_dump(mode="json")
+    )
+    await connection.execute(
+        "INSERT INTO formation.task_stop "
+        "(id,task_id,entry_id,prior_status_id,prior_dispatch_id,agent_id,node_id,body,"
+        "state_id,requested_at,cutoff_at,stopped_at) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::timestamptz+interval '12 hours',%s)",
+        (
+            stop_id,
+            task_id,
+            event["id"],
+            task["status_id"],
+            previous["id"] if previous else None,
+            previous["agent_id"] if previous else None,
+            previous["node_id"] if previous else None,
+            Jsonb(frame) if frame else None,
+            2 if prevented else 1,
+            event["at"],
+            event["at"],
+            event["at"] if prevented else None,
+        ),
+    )
+    await connection.execute(
+        "UPDATE formation.dispatch SET state_id=7,updated_at=clock_timestamp() "
+        "WHERE task_id=%s AND state_id IN (1,2,5) "
+        "AND (id<>%s::uuid OR %s)",
+        (task_id, task["active_dispatch_id"], prevented),
+    )
+    await connection.execute(
+        "UPDATE formation.task SET status_id=12,current_stop_id=%s,latest_sequence=%s,"
+        "active_dispatch_id=%s,updated_at=clock_timestamp() WHERE id=%s",
+        (
+            stop_id,
+            task["latest_sequence"] + 1,
+            None if prevented else task["active_dispatch_id"],
+            task_id,
+        ),
+    )
+    return stop_id
 
 
 async def expire(database, *, at=None):
