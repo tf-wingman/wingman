@@ -96,7 +96,9 @@ class AgentHarness:
                     if turn["attempted_at"] or turn["state"] != "pending":
                         return turn
                 provider, session = await self.runtime.bind(
-                    turn["provider_thread_ref"], Path(turn["workspace"])
+                    turn["provider_thread_ref"],
+                    Path(turn["workspace"]),
+                    connector_id=turn["connector_id"],
                 )
                 effective = await provider.settings(
                     session, model=turn["model"], effort=turn["effort"]

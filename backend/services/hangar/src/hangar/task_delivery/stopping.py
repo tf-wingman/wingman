@@ -20,7 +20,7 @@ class StopController:
     async def target(self, connection, frame):
         row = await (
             await connection.execute(
-                "SELECT t.*,e.task_id,a.node_id,b.provider_thread_ref,a.workspace "
+                "SELECT t.*,e.task_id,a.node_id,b.provider_thread_ref,b.connector_id,a.workspace "
                 "FROM hangar.thread_turn t JOIN hangar.agent_instance a ON a.id=t.instance_id "
                 "JOIN hangar.conversation_entry e ON e.id=t.input_entry_id "
                 "LEFT JOIN hangar.thread_binding b ON b.instance_id=t.instance_id "
@@ -168,7 +168,9 @@ class StopController:
             if turn and turn["state_id"] not in (3, 5) and job is not None:
                 try:
                     provider, session = await self.harness.runtime.bind(
-                        turn["provider_thread_ref"], Path(turn["workspace"])
+                        turn["provider_thread_ref"],
+                        Path(turn["workspace"]),
+                        connector_id=turn["connector_id"],
                     )
                     await provider.interrupt(session, str(frame.target_start_dispatch_id))
                 except Exception:

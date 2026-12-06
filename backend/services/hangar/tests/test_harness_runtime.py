@@ -43,7 +43,8 @@ class Runtime:
         self.client = Provider()
         self.failure = None
 
-    async def bind(self, thread_ref, workspace):
+    async def bind(self, thread_ref, workspace, *, connector_id=1):
+        assert connector_id == 1
         if self.failure:
             raise self.failure
         return self.client, SimpleNamespace(thread_id=thread_ref)

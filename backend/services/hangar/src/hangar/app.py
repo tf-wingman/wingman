@@ -21,7 +21,7 @@ from hangar.agent_registry.preflight import NodePreflight
 from hangar.agent_registry.thread_loss_reporter import ThreadLossReporter
 from hangar.chat_adapter import api as chat_api
 from hangar.chat_adapter.service import ChatService
-from hangar.coding_agent_connector.runtime import OpenCodeRuntime
+from hangar.coding_agent_connector.runtime import ConnectorRuntime
 from hangar.conversation import api as conversation_api
 from hangar.shared_memory import api as memory_api
 from hangar.task_delivery.connection import FormationConnection
@@ -48,7 +48,7 @@ async def lifespan(app):
         tool_environment.pop(app.state.settings.database.dsn_env, None)
         for account in app.state.settings.chat_accounts:
             tool_environment.pop(account.token_env, None)
-        runtime = OpenCodeRuntime(env=tool_environment)
+        runtime = ConnectorRuntime(env=tool_environment)
         app.state.runtime = runtime
         app.state.instance_commands = InstanceCommands(
             app.state.database, app.state.settings, runtime

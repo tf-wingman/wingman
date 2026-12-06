@@ -132,9 +132,11 @@ class InstanceCreation:
                         "SELECT c.id AS creation_id,c.operation_receipt_id,c.attempted_at,"
                         "c.confirmed_at,"
                         "c.failure_code,a.id AS instance_id,a.label,a.workspace,a.model,a.effort,"
+                        "h.connector_id,"
                         "a.ended_at,n.spawning_fenced,n.deleted_at,v.id AS conversation_id,"
                         "b.provider_thread_ref FROM hangar.instance_creation c "
                         "JOIN hangar.agent_instance a ON a.id=c.instance_id "
+                        "JOIN hangar.harness_profile_revision h ON h.id=a.harness_revision_id "
                         "JOIN hangar.node n ON n.id=a.node_id "
                         "JOIN hangar.conversation v ON v.instance_id=a.id "
                         "LEFT JOIN hangar.thread_binding b ON b.instance_id=a.id "
@@ -156,10 +158,12 @@ class InstanceCreation:
             try:
                 if job["provider_thread_ref"]:
                     provider, session = await self.runtime.bind(
-                        job["provider_thread_ref"], workspace
+                        job["provider_thread_ref"], workspace, connector_id=job["connector_id"]
                     )
                 else:
-                    provider = await self.runtime.provider(workspace)
+                    provider = await self.runtime.provider(
+                        workspace, connector_id=job["connector_id"]
+                    )
                     # This commit precedes the first operation that can create a native thread.
                     async with connection.transaction():
                         row = await (
@@ -177,8 +181,13 @@ class InstanceCreation:
                         await connection.execute(
                             "INSERT INTO hangar.thread_binding "
                             "(instance_id,node_id,connector_id,provider_thread_ref) "
-                            "VALUES (%s,%s,1,%s)",
-                            (instance_id, self.settings.node_id, session.thread_id),
+                            "VALUES (%s,%s,%s,%s)",
+                            (
+                                instance_id,
+                                self.settings.node_id,
+                                job["connector_id"],
+                                session.thread_id,
+                            ),
                         )
                     job["provider_thread_ref"] = session.thread_id
                 effective = await provider.settings(
@@ -213,6 +222,13 @@ class InstanceCreation:
                     "observed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=%s",
                     (effective["model"], effective["effort"], instance_id),
                 )
-                await observe(connection, self.settings.node_id, provider, session, effective)
+                await observe(
+                    connection,
+                    self.settings.node_id,
+                    provider,
+                    session,
+                    effective,
+                    connector_id=job["connector_id"],
+                )
                 body = await self.directory.read(connection, instance_id)
                 return await self.result(connection, job, 201, body)

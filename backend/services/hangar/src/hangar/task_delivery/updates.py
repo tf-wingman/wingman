@@ -152,7 +152,8 @@ class UpdateController:
             return await (
                 await connection.execute(
                     "SELECT d.*,e.text AS prompt,t.state_id AS parent_state,"
-                    "t.request_id AS parent_id,a.workspace,a.ended_at,b.provider_thread_ref "
+                    "t.request_id AS parent_id,a.workspace,a.ended_at,b.provider_thread_ref,"
+                    "b.connector_id "
                     "FROM hangar.task_delivery d "
                     "JOIN hangar.agent_instance a ON a.id=d.instance_id "
                     "JOIN hangar.thread_binding b ON b.instance_id=a.id "
@@ -243,7 +244,9 @@ class UpdateController:
                 return await self.current(dispatch_id)
             try:
                 provider, session = await self.harness.runtime.bind(
-                    row["provider_thread_ref"], Path(row["workspace"])
+                    row["provider_thread_ref"],
+                    Path(row["workspace"]),
+                    connector_id=row["connector_id"],
                 )
                 result = await provider.steer(
                     session, [{"type": "text", "text": row["prompt"]}], str(row["parent_id"])

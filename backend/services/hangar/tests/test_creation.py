@@ -59,12 +59,14 @@ class Runtime:
         self.binds = 0
         self.failure = None
 
-    async def provider(self, *args):
+    async def provider(self, *args, connector_id=1):
+        assert connector_id == 1
         if self.failure:
             raise self.failure
         return self.client
 
-    async def bind(self, thread_ref, workspace):
+    async def bind(self, thread_ref, workspace, *, connector_id=1):
+        assert connector_id == 1
         self.binds += 1
         assert thread_ref == self.client.session.thread_id
         assert workspace == self.client.session.workspace

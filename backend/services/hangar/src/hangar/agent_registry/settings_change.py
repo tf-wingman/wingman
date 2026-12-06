@@ -11,6 +11,7 @@ from wingman_wire.models import Actor, ErrorBody, WireModel
 from hangar.agent_registry.capabilities import observe
 from hangar.agent_registry.instances import InstanceView
 from hangar.agent_registry.lifecycle import record_thread_loss
+from hangar.coding_agent_connector.runtime import CONNECTOR_IDS
 from hangar.coding_agent_connector.types import ThreadMissing, UnsupportedSetting
 
 
@@ -98,7 +99,9 @@ async def apply(commands, instance_id, change, key, if_match):
                 raise ApiError(409, "turn_pending", "Settings cannot change during a pending turn")
             try:
                 provider, session = await commands.creation.runtime.bind(
-                    current["thread_ref"], Path(current["workspace"])
+                    current["thread_ref"],
+                    Path(current["workspace"]),
+                    connector_id=CONNECTOR_IDS[current["connector"]],
                 )
                 effective = await provider.settings(
                     session,
@@ -147,7 +150,14 @@ async def apply(commands, instance_id, change, key, if_match):
                 "observed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=%s",
                 (effective["model"], effective["effort"], instance_id),
             )
-            await observe(connection, commands.settings.node_id, provider, session, effective)
+            await observe(
+                connection,
+                commands.settings.node_id,
+                provider,
+                session,
+                effective,
+                connector_id=CONNECTOR_IDS[current["connector"]],
+            )
             body = await commands.directory.read(connection, instance_id)
             await receipt.finish(connection, 200, body)
             return 200, body

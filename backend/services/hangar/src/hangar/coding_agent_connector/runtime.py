@@ -3,27 +3,36 @@
 import asyncio
 from pathlib import Path
 
+from hangar.coding_agent_connector.codex import Codex
 from hangar.coding_agent_connector.opencode import OpenCode
 
+CONNECTOR_IDS = {"opencode": 1, "codex": 2}
+PROVIDERS = {1: OpenCode, 2: Codex}
 
-class OpenCodeRuntime:
+
+class ConnectorRuntime:
     def __init__(self, *, env=None):
-        self._provider = None
+        self._providers = {}
         self._lock = asyncio.Lock()
         self.env = env
 
-    async def provider(self, workspace: Path):
+    async def provider(self, workspace: Path, *, connector_id=1):
         async with self._lock:
-            if self._provider is not None and self._provider.rpc.closed:
-                await self._provider.close()
-                self._provider = None
-            if self._provider is None:
-                self._provider = await OpenCode.start(workspace, env=self.env)
-            return self._provider
+            if connector_id not in PROVIDERS:
+                raise ValueError("The runtime has not qualified this connector")
+            provider = self._providers.get(connector_id)
+            if provider is not None and provider.rpc.closed:
+                await provider.close()
+                self._providers.pop(connector_id)
+                provider = None
+            if provider is None:
+                provider = await PROVIDERS[connector_id].start(workspace, env=self.env)
+                self._providers[connector_id] = provider
+            return provider
 
-    async def bind(self, thread_ref: str, workspace: Path):
+    async def bind(self, thread_ref: str, workspace: Path, *, connector_id=1):
         workspace = workspace.resolve(strict=True)
-        provider = await self.provider(workspace)
+        provider = await self.provider(workspace, connector_id=connector_id)
         session = provider.sessions.get(thread_ref)
         if session is None:
             session = await provider.resume_thread(thread_ref, workspace)
@@ -33,6 +42,9 @@ class OpenCodeRuntime:
 
     async def close(self):
         async with self._lock:
-            if self._provider is not None:
-                await self._provider.close()
-                self._provider = None
+            providers, self._providers = self._providers, {}
+            await asyncio.gather(*(provider.close() for provider in providers.values()))
+
+
+# Existing users of the default OpenCode runtime keep the same public entry point.
+OpenCodeRuntime = ConnectorRuntime
