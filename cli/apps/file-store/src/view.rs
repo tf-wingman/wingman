@@ -1,0 +1,291 @@
+//! Terminal presentation; all remote strings pass through inert rendering.
+
+use crate::app::{Action, App};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use wingman_terminal::shell::{HitTarget, Shell};
+use wingman_terminal::text::{cell, inert};
+use wingman_terminal::theme::Palette;
+
+pub const NAVIGATION: [&str; 4] = ["Files", "Config", "Commander", "Connection"];
+
+pub fn button(
+    frame: &mut Frame,
+    app: &mut App,
+    area: Rect,
+    text: &str,
+    action: Action,
+    palette: Palette,
+) {
+    frame.render_widget(
+        Paragraph::new(cell(text, area.width.into())).style(palette.base().fg(palette.accent)),
+        area,
+    );
+    app.hits.push(HitTarget { area, action });
+}
+
+pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
+    app.hits.clear();
+    let deployment = app
+        .meta
+        .as_ref()
+        .map(|meta| {
+            meta.deployment
+                .label
+                .as_deref()
+                .unwrap_or(&meta.deployment.id)
+        })
+        .unwrap_or("Disconnected")
+        .to_owned();
+    let status = app.error.as_deref().unwrap_or(&app.status).to_owned();
+    let shell = Shell {
+        title: "File Store",
+        deployment: &deployment,
+        navigation: &NAVIGATION,
+        selected: app.section,
+        navigation_open: app.navigation,
+        status: &status,
+    };
+    let areas = shell.draw(frame, palette);
+    app.hits.push(HitTarget {
+        area: areas.menu,
+        action: Action::Menu,
+    });
+    match app.section {
+        0 => files(frame, app, areas.body, palette),
+        3 => frame.render_widget(Paragraph::new(format!("Connection\n\nProfile: {}\nEndpoint: {}\nCA: {}\nTheme: {}\n\nPress r to retry. Press m for navigation.", inert(&app.profile_name), inert(app.settings.url.as_deref().unwrap_or("Not set")), inert(&app.settings.ca_file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Host trust".into())), app.settings.theme)).style(palette.base()).wrap(Wrap { trim: false }), areas.body),
+        _ => frame.render_widget(Paragraph::new("This operator surface is being connected.").style(palette.base()), areas.body),
+    }
+    // A drawer covers the catalog. Only the drawer's stable targets remain active.
+    if app.navigation {
+        if frame.area().width < 120 {
+            app.hits.retain(|hit| hit.action == Action::Menu);
+        }
+        shell.draw_navigation(frame, areas.navigation, palette);
+        for index in 0..4 {
+            if index < usize::from(areas.navigation.height) {
+                app.hits.push(HitTarget {
+                    area: Rect::new(
+                        areas.navigation.x,
+                        areas.navigation.y + index as u16,
+                        areas.navigation.width,
+                        1,
+                    ),
+                    action: Action::Navigate(index),
+                });
+            }
+        }
+    }
+    if app.help {
+        app.hits.clear();
+        let area = centered(frame.area(), 76, 18);
+        frame.render_widget(Clear, area);
+        frame.render_widget(Paragraph::new("j/k or arrows  Move selection / scroll details\nEnter          Open file\nTab            Switch list / inspector\nPage Up/Down   Previous / next page\nHome/End       First / last row\nr              Refresh / reconnect\nm              Navigation\nEsc            Close details / help\nq or Ctrl-C    Quit\nCtrl-Z         Suspend and restore terminal\n\nMouse: click a row; wheel scrolls.\n? or Esc closes help.").block(Block::bordered().title("Help")).style(palette.base()).wrap(Wrap { trim: false }), area);
+    }
+}
+
+fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
+    let rows = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Min(1),
+        Constraint::Length(1),
+    ])
+    .split(area);
+    let toolbar = Layout::horizontal([Constraint::Length(15), Constraint::Min(0)]).split(rows[0]);
+    button(
+        frame,
+        app,
+        toolbar[0],
+        "[r Refresh]",
+        Action::Refresh,
+        palette,
+    );
+    frame.render_widget(
+        Paragraph::new(if app.loading {
+            "Loading…"
+        } else {
+            "Read-only immutable files"
+        })
+        .style(palette.base().fg(palette.muted)),
+        toolbar[1],
+    );
+    let side_by_side = frame.area().width >= 120 && app.inspector;
+    let panes = Layout::horizontal([
+        Constraint::Percentage(if side_by_side { 52 } else { 100 }),
+        Constraint::Min(0),
+    ])
+    .split(rows[1]);
+    if !app.inspector || side_by_side {
+        let height = panes[0].height.saturating_sub(2) as usize;
+        let start = app.selected.saturating_sub(height.saturating_sub(1));
+        let mut hits = vec![];
+        let items: Vec<_> = app
+            .files
+            .as_ref()
+            .map(|page| {
+                page.items
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .take(height)
+                    .map(|(index, file)| {
+                        hits.push(HitTarget {
+                            area: Rect::new(
+                                panes[0].x + 1,
+                                panes[0].y + 1 + (index - start) as u16,
+                                panes[0].width.saturating_sub(2),
+                                1,
+                            ),
+                            action: Action::Select(file.hash.clone()),
+                        });
+                        let name_width = panes[0].width.saturating_sub(27) as usize;
+                        ListItem::new(format!(
+                            "{:<width$} {:>10} {}",
+                            cell(&file.display_name, name_width),
+                            file.bytes,
+                            if file.availability == "available" {
+                                "[ready]"
+                            } else {
+                                "[missing]"
+                            },
+                            width = name_width
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let label = if app.files.as_ref().is_some_and(|page| page.items.is_empty()) {
+            "Files — no matches"
+        } else {
+            "Files — filename / bytes / availability"
+        };
+        let list = List::new(items)
+            .block(
+                Block::new()
+                    .borders(Borders::ALL)
+                    .title(label)
+                    .border_style(palette.base().fg(if app.detail_focus {
+                        palette.border
+                    } else {
+                        palette.accent
+                    })),
+            )
+            .style(palette.base())
+            .highlight_style(palette.selected())
+            .highlight_symbol("› ");
+        let mut state = ListState::default().with_selected(Some(app.selected - start));
+        frame.render_stateful_widget(list, panes[0], &mut state);
+        app.hits.extend(hits);
+    }
+    if app.inspector {
+        let detail_area = if side_by_side { panes[1] } else { rows[1] };
+        inspector(frame, app, detail_area, palette);
+    }
+    let paging = Layout::horizontal([
+        Constraint::Length(20),
+        Constraint::Length(20),
+        Constraint::Min(0),
+    ])
+    .split(rows[2]);
+    button(
+        frame,
+        app,
+        paging[0],
+        "[PgUp Previous]",
+        Action::Previous,
+        palette,
+    );
+    button(frame, app, paging[1], "[PgDn Next]", Action::Next, palette);
+    button(frame, app, paging[2], "[? Help]", Action::Help, palette);
+}
+
+fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
+    let Some(file) = app.current() else {
+        return;
+    };
+    let aliases = app
+        .aliases
+        .as_ref()
+        .map(|page| {
+            page.items
+                .iter()
+                .map(|alias| inert(&alias.filename))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_else(|| {
+            if file.alias_count == 0 {
+                "No attachment names recorded.".into()
+            } else {
+                "Loading names…".into()
+            }
+        });
+    let preview = app
+        .preview
+        .as_ref()
+        .map(|preview| {
+            if preview.kind == "text" {
+                format!(
+                    "{}{}",
+                    inert(preview.text.as_deref().unwrap_or_default()),
+                    if preview.truncated {
+                        "\n[Excerpt truncated — download contains full original]"
+                    } else {
+                        ""
+                    }
+                )
+            } else {
+                format!("[{} — {}]", inert(&preview.kind), inert(&preview.state))
+            }
+        })
+        .unwrap_or_else(|| {
+            if file.media_type == "text/plain" {
+                "Loading bounded text…".into()
+            } else {
+                format!(
+                    "[{} — original available for download]",
+                    inert(&file.media_type)
+                )
+            }
+        });
+    let text = format!(
+        "{}\n{}\n\nSHA-256\n{}\n\n{} bytes · {}\nStored UTC: {}\n\nNames ({})\n{}\n\nPreview\n{}",
+        inert(&file.display_name),
+        inert(&file.availability),
+        file.hash,
+        file.bytes,
+        inert(&file.media_type),
+        inert(&file.first_stored_at),
+        file.alias_count,
+        aliases,
+        preview
+    );
+    frame.render_widget(
+        Paragraph::new(text)
+            .style(palette.base())
+            .block(
+                Block::bordered()
+                    .title("File details · Esc Back")
+                    .border_style(palette.base().fg(if app.detail_focus {
+                        palette.accent
+                    } else {
+                        palette.border
+                    })),
+            )
+            .wrap(Wrap { trim: false })
+            .scroll((app.detail_scroll, 0)),
+        area,
+    );
+}
+
+pub fn centered(area: Rect, width: u16, height: u16) -> Rect {
+    let width = width.min(area.width);
+    let height = height.min(area.height);
+    Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    )
+}

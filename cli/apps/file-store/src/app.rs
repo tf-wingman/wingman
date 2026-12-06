@@ -1,0 +1,587 @@
+//! Event-driven catalog and inspector. Network work never owns terminal input.
+
+use crate::model::{Alias, Filters, Preview, StoredFile};
+use anyhow::Result;
+use crossterm::event::{
+    Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+};
+use futures_util::StreamExt;
+use ratatui::layout::Position;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use wingman_terminal::api::{ApiFailure, Meta, Page, ServiceClient};
+use wingman_terminal::cache::PageCache;
+use wingman_terminal::profile::{self, ConnectionSettings, Service};
+use wingman_terminal::shell::{HitTarget, Pointer};
+use wingman_terminal::terminal::TerminalSession;
+use wingman_terminal::theme::{ColorDepth, Palette};
+use wingman_terminal::{Arguments, text::inert};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Action {
+    Menu,
+    Navigate(usize),
+    Select(String),
+    Open,
+    Back,
+    Next,
+    Previous,
+    Refresh,
+    Help,
+    Quit,
+}
+
+pub enum Message {
+    Connected(u64, Result<Meta>),
+    Catalog(u64, String, Result<Page<StoredFile>>),
+    Names(u64, Result<Page<Alias>>),
+    Preview(u64, Result<Preview>),
+}
+
+pub struct App {
+    pub client: Option<ServiceClient>,
+    pub meta: Option<Meta>,
+    pub settings: ConnectionSettings,
+    pub profile_path: PathBuf,
+    pub profile_name: String,
+    pub section: usize,
+    pub navigation: bool,
+    pub help: bool,
+    pub status: String,
+    pub error: Option<String>,
+    pub filters: Filters,
+    pub files: Option<Page<StoredFile>>,
+    pub selected: usize,
+    pub inspector: bool,
+    pub preview: Option<Preview>,
+    pub aliases: Option<Page<Alias>>,
+    pub detail_scroll: u16,
+    pub detail_focus: bool,
+    pub hits: Vec<HitTarget<Action>>,
+    pub pointer: Pointer<Action>,
+    pub loading: bool,
+    pub quit: bool,
+    pub dirty: bool,
+    cursor: Option<String>,
+    history: Vec<Option<String>>,
+    pages: PageCache<Page<StoredFile>>,
+    catalog_generation: u64,
+    detail_generation: u64,
+    connection_generation: u64,
+    catalog_read: Option<JoinHandle<()>>,
+    detail_reads: Vec<JoinHandle<()>>,
+    connection_read: Option<JoinHandle<()>>,
+    sender: mpsc::Sender<Message>,
+}
+
+impl App {
+    pub fn new(arguments: Arguments, sender: mpsc::Sender<Message>) -> Result<Self> {
+        let profile_path = arguments
+            .config
+            .map(Ok)
+            .unwrap_or_else(profile::default_path)?;
+        let mut settings = profile::load(&profile_path, &arguments.profile, Service::FileStore)?;
+        settings.url = profile::resolve_endpoint(
+            arguments.url.as_deref(),
+            std::env::var(Service::FileStore.environment_key())
+                .ok()
+                .as_deref(),
+            settings.url.as_deref(),
+        );
+        if arguments.ca_file.is_some() {
+            settings.ca_file = arguments.ca_file;
+        }
+        if arguments.no_mouse {
+            settings.mouse = false;
+        }
+        let mut app = Self {
+            client: None,
+            meta: None,
+            settings,
+            profile_path,
+            profile_name: arguments.profile,
+            section: 0,
+            navigation: false,
+            help: false,
+            status: "Connecting…".into(),
+            error: None,
+            filters: Filters::default(),
+            files: None,
+            selected: 0,
+            inspector: false,
+            preview: None,
+            aliases: None,
+            detail_scroll: 0,
+            detail_focus: false,
+            hits: vec![],
+            pointer: Pointer::default(),
+            loading: false,
+            quit: false,
+            dirty: true,
+            cursor: None,
+            history: vec![],
+            pages: PageCache::new(4),
+            catalog_generation: 0,
+            detail_generation: 0,
+            connection_generation: 0,
+            catalog_read: None,
+            detail_reads: vec![],
+            connection_read: None,
+            sender,
+        };
+        app.connect();
+        Ok(app)
+    }
+
+    pub fn connect(&mut self) {
+        self.connection_generation += 1;
+        if let Some(read) = self.connection_read.take() {
+            read.abort();
+        }
+        self.error = None;
+        let Some(endpoint) = self.settings.url.as_deref() else {
+            self.status = "No endpoint. Open Connection to choose an HTTPS service.".into();
+            self.section = 3;
+            return;
+        };
+        match ServiceClient::new(
+            endpoint,
+            Service::FileStore,
+            self.settings.ca_file.as_deref(),
+        ) {
+            Err(error) => self.error = Some(format!("{error:#}")),
+            Ok(client) => {
+                self.client = Some(client.clone());
+                let sender = self.sender.clone();
+                let generation = self.connection_generation;
+                self.status = "Connecting…".into();
+                self.connection_read = Some(tokio::spawn(async move {
+                    let result = client.connect().await;
+                    let _ = sender.send(Message::Connected(generation, result)).await;
+                }));
+            }
+        }
+    }
+
+    pub fn current(&self) -> Option<&StoredFile> {
+        self.files.as_ref()?.items.get(self.selected)
+    }
+
+    pub fn refresh(&mut self, cached: bool) {
+        if self.meta.is_none() {
+            self.connect();
+            return;
+        }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        self.catalog_generation += 1;
+        if let Some(read) = self.catalog_read.take() {
+            read.abort();
+        }
+        self.error = None;
+        let path = self.filters.path(self.cursor.as_deref());
+        if cached && let Some(page) = self.pages.get(&path) {
+            self.files = Some(page.clone());
+            self.selected = 0;
+            self.open_selection();
+            return;
+        }
+        self.loading = true;
+        self.status = "Loading catalog… Existing view retained.".into();
+        let generation = self.catalog_generation;
+        let sender = self.sender.clone();
+        self.catalog_read = Some(tokio::spawn(async move {
+            let result = client.get(&path).await;
+            let _ = sender
+                .send(Message::Catalog(generation, path, result))
+                .await;
+        }));
+    }
+
+    pub fn open_selection(&mut self) {
+        self.detail_generation += 1;
+        for read in self.detail_reads.drain(..) {
+            read.abort();
+        }
+        self.preview = None;
+        self.aliases = None;
+        self.detail_scroll = 0;
+        if !self.inspector {
+            return;
+        }
+        let (Some(client), Some(row)) = (self.client.clone(), self.current()) else {
+            return;
+        };
+        let hash = row.hash.clone();
+        let media = row.media_type.clone();
+        let generation = self.detail_generation;
+        let sender = self.sender.clone();
+        let aliases_client = client.clone();
+        let alias_hash = hash.clone();
+        self.detail_reads.push(tokio::spawn(async move {
+            let result = aliases_client
+                .get(&format!("files/{alias_hash}/names?limit=50"))
+                .await;
+            let _ = sender.send(Message::Names(generation, result)).await;
+        }));
+        if media == "text/plain" {
+            let sender = self.sender.clone();
+            self.detail_reads.push(tokio::spawn(async move {
+                let result = client.get(&format!("files/{hash}/preview")).await;
+                let _ = sender.send(Message::Preview(generation, result)).await;
+            }));
+        }
+    }
+
+    pub fn receive(&mut self, message: Message) {
+        match message {
+            Message::Connected(generation, result) if generation == self.connection_generation => {
+                match result {
+                    Ok(meta) => {
+                        self.status = format!("Connected · {}", meta.server_time);
+                        self.meta = Some(meta);
+                        self.refresh(false);
+                    }
+                    Err(error) => {
+                        self.meta = None;
+                        self.error =
+                            Some(format!("Connection failed: {error:#}. Press r to retry."));
+                    }
+                }
+            }
+            Message::Catalog(generation, path, result) if generation == self.catalog_generation => {
+                self.loading = false;
+                match result {
+                    Ok(page) => {
+                        let selected_hash = self.current().map(|row| row.hash.clone());
+                        self.selected = selected_hash
+                            .and_then(|hash| page.items.iter().position(|row| row.hash == hash))
+                            .unwrap_or(0);
+                        self.status = format!(
+                            "{} files · as of {} · / Filters · ? Help",
+                            page.items.len(),
+                            page.as_of
+                        );
+                        self.pages.insert(path, page.clone());
+                        self.files = Some(page);
+                        self.open_selection();
+                    }
+                    Err(error) => {
+                        if error
+                            .downcast_ref::<ApiFailure>()
+                            .is_some_and(|error| error.status == 410)
+                        {
+                            self.cursor = None;
+                            self.history.clear();
+                            self.pages.clear();
+                        }
+                        self.error = Some(format!("Catalog failed: {error:#}. Press r to retry."));
+                    }
+                }
+            }
+            Message::Names(generation, result) if generation == self.detail_generation => {
+                match result {
+                    Ok(page) => self.aliases = Some(page),
+                    Err(error) => self.error = Some(format!("Names failed: {error:#}")),
+                }
+            }
+            Message::Preview(generation, result) if generation == self.detail_generation => {
+                match result {
+                    Ok(preview) => self.preview = Some(preview),
+                    Err(error) => self.error = Some(format!("Preview failed: {error:#}")),
+                }
+            }
+            _ => return,
+        }
+        self.dirty = true;
+    }
+
+    pub fn action(&mut self, action: Action) {
+        match action {
+            Action::Menu => self.navigation = !self.navigation,
+            Action::Navigate(section) => {
+                self.section = section;
+                self.navigation = false;
+                self.help = false;
+            }
+            Action::Select(hash) => {
+                if let Some(index) = self
+                    .files
+                    .as_ref()
+                    .and_then(|page| page.items.iter().position(|row| row.hash == hash))
+                {
+                    self.selected = index;
+                    self.inspector = true;
+                    self.detail_focus = true;
+                    self.open_selection();
+                }
+            }
+            Action::Open => {
+                self.inspector = true;
+                self.detail_focus = true;
+                self.open_selection();
+            }
+            Action::Back => {
+                self.inspector = false;
+                self.detail_focus = false;
+                self.open_selection();
+            }
+            Action::Next => {
+                if let Some(next) = self
+                    .files
+                    .as_ref()
+                    .and_then(|page| page.next_cursor.clone())
+                {
+                    self.history.push(self.cursor.take());
+                    self.cursor = Some(next);
+                    self.refresh(true);
+                }
+            }
+            Action::Previous => {
+                if let Some(previous) = self.history.pop() {
+                    self.cursor = previous;
+                    self.refresh(true);
+                }
+            }
+            Action::Refresh => self.refresh(false),
+            Action::Help => self.help = !self.help,
+            Action::Quit => self.quit = true,
+        }
+        self.dirty = true;
+    }
+
+    pub fn move_selection(&mut self, delta: isize) {
+        if self.detail_focus {
+            self.detail_scroll = self
+                .detail_scroll
+                .saturating_add_signed(delta.clamp(-100, 100) as i16);
+        } else if let Some(page) = &self.files {
+            self.selected = self
+                .selected
+                .saturating_add_signed(delta)
+                .min(page.items.len().saturating_sub(1));
+            self.open_selection();
+        }
+        self.dirty = true;
+    }
+
+    pub fn key(&mut self, key: KeyEvent) {
+        if key.kind == KeyEventKind::Release {
+            return;
+        }
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('c') {
+            self.action(Action::Quit);
+            return;
+        }
+        if self.help {
+            if matches!(key.code, KeyCode::Esc | KeyCode::Char('?')) {
+                self.help = false;
+                self.dirty = true;
+            }
+            return;
+        }
+        if self.navigation {
+            match key.code {
+                KeyCode::Down | KeyCode::Char('j') => self.section = (self.section + 1) % 4,
+                KeyCode::Up | KeyCode::Char('k') => self.section = (self.section + 3) % 4,
+                KeyCode::Enter | KeyCode::Esc => self.navigation = false,
+                _ => {}
+            }
+            self.dirty = true;
+            return;
+        }
+        match key.code {
+            KeyCode::Char('q') => self.action(Action::Quit),
+            KeyCode::Char('?') => self.action(Action::Help),
+            KeyCode::Char('m') => self.action(Action::Menu),
+            KeyCode::Char('r') => self.action(Action::Refresh),
+            KeyCode::Down | KeyCode::Char('j') => self.move_selection(1),
+            KeyCode::Up | KeyCode::Char('k') => self.move_selection(-1),
+            KeyCode::PageDown => self.action(Action::Next),
+            KeyCode::PageUp => self.action(Action::Previous),
+            KeyCode::Home => {
+                self.selected = 0;
+                self.detail_scroll = 0;
+                self.open_selection();
+            }
+            KeyCode::End => {
+                self.selected = self
+                    .files
+                    .as_ref()
+                    .map_or(0, |page| page.items.len().saturating_sub(1));
+                self.open_selection();
+            }
+            KeyCode::Enter if self.section == 0 => self.action(Action::Open),
+            KeyCode::Tab | KeyCode::BackTab => {
+                self.detail_focus = self.inspector && !self.detail_focus
+            }
+            KeyCode::Esc if self.inspector => self.action(Action::Back),
+            _ => {}
+        }
+        self.dirty = true;
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        if let Some(read) = self.catalog_read.take() {
+            read.abort();
+        }
+        if let Some(read) = self.connection_read.take() {
+            read.abort();
+        }
+        for read in self.detail_reads.drain(..) {
+            read.abort();
+        }
+    }
+}
+
+pub async fn run(arguments: Arguments) -> Result<()> {
+    let (sender, mut receiver) = mpsc::channel(16);
+    let mut app = App::new(arguments, sender)?;
+    let mut terminal = TerminalSession::enter(app.settings.mouse)?;
+    let mut events = EventStream::new();
+    let mut next_paint = Instant::now();
+    #[cfg(unix)]
+    let mut suspend = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::from_raw(20))?;
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    while !app.quit {
+        if app.dirty && Instant::now() >= next_paint {
+            let palette = Palette::new(&app.settings.theme, ColorDepth::detect())?;
+            terminal
+                .screen
+                .draw(|frame| crate::view::draw(frame, &mut app, palette))?;
+            app.dirty = false;
+            next_paint = Instant::now() + Duration::from_millis(33);
+        }
+        tokio::select! {
+            event = events.next() => match event {
+                Some(Ok(Event::Key(key))) if key.code == KeyCode::Char('z') && key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    terminal.suspend_process()?; app.dirty = true;
+                }
+                Some(Ok(Event::Key(key))) => app.key(key),
+                Some(Ok(Event::Resize(_, _))) => { app.pointer.clear(); app.dirty = true; }
+                Some(Ok(Event::Mouse(event))) if app.settings.mouse => {
+                    let position = Position::new(event.column, event.row);
+                    match event.kind {
+                        MouseEventKind::Down(MouseButton::Left) => app.pointer.press(position, &app.hits),
+                        MouseEventKind::Up(MouseButton::Left) => if let Some(action) = app.pointer.release(position, &app.hits) { app.action(action); },
+                        MouseEventKind::ScrollDown => app.move_selection(3),
+                        MouseEventKind::ScrollUp => app.move_selection(-3),
+                        _ => {},
+                    }
+                }
+                Some(Err(error)) => return Err(error.into()),
+                None => break,
+                _ => {},
+            },
+            Some(message) = receiver.recv() => app.receive(message),
+            _ = tokio::time::sleep_until(next_paint.into()), if app.dirty => {},
+            _ = terminate.recv() => break,
+            _ = suspend.recv() => { terminal.suspend_process()?; app.dirty = true; },
+        }
+    }
+    drop(terminal);
+    if let Some(error) = &app.error {
+        eprintln!("{}", inert(error));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app() -> App {
+        let (sender, _) = mpsc::channel(16);
+        App::new(
+            Arguments {
+                url: None,
+                profile: "test".into(),
+                no_mouse: true,
+                ca_file: None,
+                config: Some(PathBuf::from("/nonexistent/wingman-test-profiles.toml")),
+            },
+            sender,
+        )
+        .unwrap()
+    }
+
+    fn page(hash: &str) -> Page<StoredFile> {
+        Page {
+            items: vec![StoredFile {
+                hash: hash.repeat(64),
+                display_name: "\x1b[31mcontract.txt".into(),
+                alias_count: 0,
+                media_type: "text/plain".into(),
+                bytes: 10,
+                first_stored_at: "2026-12-01T00:00:00Z".into(),
+                availability: "available".into(),
+            }],
+            next_cursor: None,
+            as_of: "now".into(),
+            snapshot: "snapshot".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn superseded_catalog_and_preview_cannot_replace_current_selection() {
+        let mut app = app();
+        app.catalog_generation = 2;
+        app.receive(Message::Catalog(2, "current".into(), Ok(page("b"))));
+        app.receive(Message::Catalog(1, "old".into(), Ok(page("a"))));
+        assert_eq!(app.current().unwrap().hash, "b".repeat(64));
+        let generation = app.detail_generation;
+        app.receive(Message::Preview(
+            generation - 1,
+            Ok(Preview {
+                kind: "text".into(),
+                state: "available".into(),
+                text: Some("old output".into()),
+                truncated: false,
+            }),
+        ));
+        assert!(app.preview.is_none());
+    }
+
+    #[tokio::test]
+    async fn narrow_and_wide_frames_render_remote_names_inertly() {
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut app = app();
+        app.section = 0;
+        app.files = Some(page("a"));
+        app.inspector = true;
+        for (width, height) in [(60, 16), (80, 24), (160, 48)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| {
+                    crate::view::draw(
+                        frame,
+                        &mut app,
+                        Palette::new("material-dark", ColorDepth::Monochrome).unwrap(),
+                    )
+                })
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            assert!(
+                buffer
+                    .content()
+                    .iter()
+                    .all(|cell| !cell.symbol().contains('\x1b'))
+            );
+            assert!(
+                buffer
+                    .content()
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>()
+                    .contains("contract.txt")
+            );
+        }
+    }
+}

@@ -2482,7 +2482,10 @@ name = "wingman-file-store"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "crossterm",
+ "futures-util",
  "hex",
+ "ratatui",
  "serde",
  "sha2",
  "tempfile",
