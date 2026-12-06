@@ -330,6 +330,7 @@ def test_hangar_executes_two_fix_rounds_and_replays_each_committed_result_once(
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
+    import httpx
     from hangar.agent_harness.runtime import AgentHarness
     from hangar.coding_agent_connector.opencode import TurnResult
     from hangar.task_delivery.admission import accept_start
@@ -392,6 +393,13 @@ def test_hangar_executes_two_fix_rounds_and_replays_each_committed_result_once(
         assert provider.run_turn.call_args.args[1] == [{"type": "text", "text": prompt}]
         reports = client.portal.call(refresh, hosting_database, agents.settings.node_id)
         assert len(reports) == 1 and reports[0].state == "started"
+        early = TaskOutbox(
+            hosting_database,
+            agents.settings.model_copy(update={"formation_url": "https://formation.test/api/v1"}),
+            transport=httpx.ASGITransport(client.app),
+        )
+        assert client.portal.call(early.drain) == {frame.dispatch_id}
+        allow_retry(database)
         client.portal.call(delivery, client.app.state.database, agents.settings.node_id, reports[0])
         transport = LostResponse(client.app)
         outbox = TaskOutbox(

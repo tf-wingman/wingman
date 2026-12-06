@@ -82,7 +82,7 @@ class TaskOutbox:
                     if (
                         assignment
                         and assignment["active_dispatch_id"] == row["dispatch_id"]
-                        and assignment["status_id"] == 1
+                        and assignment["status_id"] in (1, 3, 5, 7)
                     ):
                         await self.condition(row["id"], "waiting_for_start", status=409)
                         return row["dispatch_id"]
