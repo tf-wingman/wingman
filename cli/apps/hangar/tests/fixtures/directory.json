@@ -186,6 +186,292 @@
     "snapshot": "019b2a9e-c600-7000-8000-000000000900",
     "as_of": "2026-12-06T03:00:00Z"
   },
+  "commander": {
+    "deployment": {
+      "id": "fleet",
+      "label": "Test fleet"
+    },
+    "as_of": "2026-12-07T08:00:00Z",
+    "metrics": [
+      {
+        "code": "agent_count",
+        "value": 32,
+        "unit": "agents",
+        "state": "measured",
+        "reporting_count": null,
+        "eligible_count": null,
+        "drill_down": {
+          "route": "/instances",
+          "query": {}
+        }
+      },
+      {
+        "code": "reachable_node_count",
+        "value": 2,
+        "unit": "nodes",
+        "state": "measured",
+        "reporting_count": null,
+        "eligible_count": null,
+        "drill_down": {
+          "route": "/nodes",
+          "query": {}
+        }
+      },
+      {
+        "code": "input_tokens_7d",
+        "value": 1200000,
+        "unit": "tokens",
+        "state": "partial",
+        "reporting_count": 1,
+        "eligible_count": 3,
+        "drill_down": null
+      },
+      {
+        "code": "output_tokens_7d",
+        "value": 600000,
+        "unit": "tokens",
+        "state": "partial",
+        "reporting_count": 1,
+        "eligible_count": 3,
+        "drill_down": null
+      },
+      {
+        "code": "total_tokens_7d",
+        "value": 1800000,
+        "unit": "tokens",
+        "state": "partial",
+        "reporting_count": 1,
+        "eligible_count": 3,
+        "drill_down": null
+      }
+    ],
+    "daily": [
+      {
+        "date": "2026-12-01",
+        "metrics": [
+          {
+            "code": "input_tokens",
+            "value": 1200000,
+            "unit": "tokens",
+            "state": "partial",
+            "reporting_count": 1,
+            "eligible_count": 2,
+            "drill_down": null
+          },
+          {
+            "code": "output_tokens",
+            "value": 600000,
+            "unit": "tokens",
+            "state": "partial",
+            "reporting_count": 1,
+            "eligible_count": 2,
+            "drill_down": null
+          },
+          {
+            "code": "total_tokens",
+            "value": 1800000,
+            "unit": "tokens",
+            "state": "partial",
+            "reporting_count": 1,
+            "eligible_count": 2,
+            "drill_down": null
+          }
+        ]
+      },
+      {
+        "date": "2026-12-02",
+        "metrics": [
+          {
+            "code": "input_tokens",
+            "value": null,
+            "unit": "tokens",
+            "state": "missing",
+            "reporting_count": 0,
+            "eligible_count": 1,
+            "drill_down": null
+          },
+          {
+            "code": "output_tokens",
+            "value": null,
+            "unit": "tokens",
+            "state": "missing",
+            "reporting_count": 0,
+            "eligible_count": 1,
+            "drill_down": null
+          },
+          {
+            "code": "total_tokens",
+            "value": null,
+            "unit": "tokens",
+            "state": "missing",
+            "reporting_count": 0,
+            "eligible_count": 1,
+            "drill_down": null
+          }
+        ]
+      },
+      {
+        "date": "2026-12-03",
+        "metrics": [
+          {
+            "code": "input_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "output_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "total_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          }
+        ]
+      },
+      {
+        "date": "2026-12-04",
+        "metrics": [
+          {
+            "code": "input_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "output_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "total_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          }
+        ]
+      },
+      {
+        "date": "2026-12-05",
+        "metrics": [
+          {
+            "code": "input_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "output_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "total_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          }
+        ]
+      },
+      {
+        "date": "2026-12-06",
+        "metrics": [
+          {
+            "code": "input_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "output_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "total_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          }
+        ]
+      },
+      {
+        "date": "2026-12-07",
+        "metrics": [
+          {
+            "code": "input_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "output_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          },
+          {
+            "code": "total_tokens",
+            "value": 0,
+            "unit": "tokens",
+            "state": "measured",
+            "reporting_count": 0,
+            "eligible_count": 0,
+            "drill_down": null
+          }
+        ]
+      }
+    ]
+  },
   "configs": [
     {
       "target": {
