@@ -8,7 +8,10 @@ async def detail(connection, task_id):
         await connection.execute(
             "SELECT t.*,p.name AS project_name,s.code AS status,d.code AS dispatch_state,"
             "r.code AS active_role,ps.code AS paused_phase,"
-            "pe.payload AS pause_payload,pe.at AS paused_at,pr.code AS paused_role "
+            "pe.payload AS pause_payload,pe.at AS paused_at,pr.code AS paused_role,"
+            "u.entry_id AS stop_entry_id,u.requested_at,u.stopped_at,u.cutoff_at,"
+            "us.code AS stop_prior_phase,ss.code AS stop_state,ue.payload AS stop_payload,"
+            "ua.code AS stop_actor_kind,ue.actor_agent_id AS stop_actor_id "
             "FROM formation.task t JOIN formation.project p ON p.id=t.project_id "
             "JOIN formation.task_status s ON s.id=t.status_id "
             "LEFT JOIN formation.dispatch x ON x.id=t.active_dispatch_id "
@@ -16,7 +19,12 @@ async def detail(connection, task_id):
             "LEFT JOIN formation.worker_role r ON r.id=x.role_id "
             "LEFT JOIN formation.task_status ps ON ps.id=t.paused_status_id "
             "LEFT JOIN formation.task_entry pe ON pe.id=t.pause_entry_id "
-            "LEFT JOIN formation.worker_role pr ON pr.id=pe.role_id WHERE t.id=%s",
+            "LEFT JOIN formation.worker_role pr ON pr.id=pe.role_id "
+            "LEFT JOIN formation.task_stop u ON u.id=t.current_stop_id "
+            "LEFT JOIN formation.task_entry ue ON ue.id=u.entry_id "
+            "LEFT JOIN formation.actor_kind ua ON ua.id=ue.actor_kind_id "
+            "LEFT JOIN formation.task_status us ON us.id=u.prior_status_id "
+            "LEFT JOIN formation.stop_state ss ON ss.id=u.state_id WHERE t.id=%s",
             (task_id,),
         )
     ).fetchone()
@@ -67,7 +75,7 @@ async def detail(connection, task_id):
         "roles": roles,
         "status": task["status"],
         "active_role": task["active_role"] if task["status_id"] in (2, 4, 6) else None,
-        "prior_phase": task["paused_phase"],
+        "prior_phase": task["stop_prior_phase"] or task["paused_phase"],
         "pause": {
             "entry_id": str(task["pause_entry_id"]),
             "role": task["paused_role"],
@@ -76,7 +84,21 @@ async def detail(connection, task_id):
         }
         if task["pause_entry_id"]
         else None,
-        "stop": None,
+        "stop": {
+            "id": str(task["current_stop_id"]),
+            "entry_id": str(task["stop_entry_id"]),
+            "state": task["stop_state"],
+            "reason": task["stop_payload"]["comment"],
+            "issuer": {
+                "kind": task["stop_actor_kind"],
+                "id": str(task["stop_actor_id"]) if task["stop_actor_id"] else None,
+            },
+            "requested_at": task["requested_at"],
+            "stopped_at": task["stopped_at"],
+            "cutoff_at": task["cutoff_at"],
+        }
+        if task["current_stop_id"]
+        else None,
         "related_task_ids": [str(row["related_task_id"]) for row in related],
         "successor_id": None,
         "dispatch_state": task["dispatch_state"],

@@ -9,10 +9,12 @@ from wingman_wire.http import representation
 from wingman_wire.models import Page, WireModel
 from wingman_wire.paging import Snapshots
 
+from formation.task.control import TaskCommand
 from formation.task.create import TaskCreate, create
 from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
 from formation.task.outcome import Appended, Outcome, append_outcome
 from formation.task.resumption import Resume, Resumed, resume
+from formation.task.stopping import stop
 from formation.task.views import detail, history
 
 
@@ -61,6 +63,17 @@ def configure(app):
         key: Annotated[str, Header(alias="Idempotency-Key")],
     ):
         status, result = await resume(app.state.database, task_id, body, key)
+        app.state.dispatcher.wake.set()
+        return representation(request, Resumed.model_validate(result), status=status)
+
+    @router.post("/tasks/{task_id}/stops", response_model=Resumed, status_code=201)
+    async def stop_task(
+        task_id: UUID,
+        body: TaskCommand,
+        request: Request,
+        key: Annotated[str, Header(alias="Idempotency-Key")],
+    ):
+        status, result = await stop(app.state.database, task_id, body, key)
         app.state.dispatcher.wake.set()
         return representation(request, Resumed.model_validate(result), status=status)
 

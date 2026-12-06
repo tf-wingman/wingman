@@ -70,6 +70,7 @@ class TaskOutbox:
                     headers={"Idempotency-Key": row["operation_key"]},
                 )
                 if response.status_code == 409:
+                    rejection = response.json()
                     async with self.database.transaction() as connection:
                         assignment = await (
                             await connection.execute(
@@ -82,7 +83,9 @@ class TaskOutbox:
                     if (
                         assignment
                         and assignment["active_dispatch_id"] == row["dispatch_id"]
-                        and assignment["status_id"] in (1, 3, 5, 7, 8)
+                        and assignment["status_id"] in (1, 2, 3, 4, 5, 6, 7, 8)
+                        and isinstance(rejection, dict)
+                        and rejection.get("code") == "execution_mismatch"
                     ):
                         await self.condition(row["id"], "waiting_for_start", status=409)
                         return row["dispatch_id"]

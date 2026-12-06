@@ -41,7 +41,8 @@ async def require_assignment(connection, settings, frame, body):
             "The Drone is not assigned to this Task and role on this node",
         )
     waiting = {"assignee": (1,), "tester": (3, 7), "fixer": (5,)}
-    statuses = (8,) if frame.operation == "resume" else waiting[frame.role]
+    working = {"assignee": 2, "tester": 4, "fixer": 6}
+    statuses = (8, working[frame.role]) if frame.operation == "resume" else waiting[frame.role]
     if (
         assignment["active_dispatch_id"] != frame.dispatch_id
         or assignment["status_id"] not in statuses

@@ -39,6 +39,8 @@ async def delivery(database, node_id, report: Delivery, generation=None):
             raise ApiError(
                 409, "dispatch_target_mismatch", "Delivery does not match the hosted dispatch"
             )
+        if row["state_id"] == 7:
+            return  # A stop fence cannot be undone by a late acceptance or start report.
         state = report.state
         if state == "delivered":
             raise ApiError(
@@ -92,7 +94,9 @@ async def delivery(database, node_id, report: Delivery, generation=None):
         role = {1: "assignee", 2: "tester", 3: "fixer"}[row["role_id"]]
         next_status = WORKING_STATUS[role]
         if row["body"]["operation"] == "resume":
-            if row["task_status"] != 8 or row["paused_status_id"] != next_status:
+            if row["task_status"] != next_status and not (
+                row["task_status"] == 8 and row["paused_status_id"] == next_status
+            ):
                 return
         elif row["task_status"] not in eligible[row["role_id"]]:
             return

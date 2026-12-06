@@ -13,6 +13,7 @@ from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Register
 
 from formation.scheduling_dispatch import backlog, registry
 from formation.task.execution import delivery
+from formation.task.stopping import expire
 
 
 @dataclass
@@ -88,6 +89,7 @@ class DispatchHub:
     async def run(self):
         while True:
             self.wake.clear()
+            await expire(self.database)
             outgoing = await backlog.ready(
                 self.database,
                 {node_id: peer.generation for node_id, peer in self.peers.items()},
