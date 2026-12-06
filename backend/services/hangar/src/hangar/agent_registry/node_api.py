@@ -1,0 +1,45 @@
+"""Membership directory reads from any Hangar member."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Request
+from wingman_wire.http import representation
+from wingman_wire.paging import Snapshots
+
+from hangar.agent_registry.api import CatalogQuery
+from hangar.agent_registry.nodes import NodePage, NodeView
+
+
+def configure(app):
+    app.state.capabilities.append("node_directory")
+    router = APIRouter(prefix=app.state.settings.api_prefix)
+
+    @router.get("/nodes", response_model=NodePage)
+    async def list_nodes(request: Request, query: Annotated[CatalogQuery, Query()]):
+        database = app.state.database
+        directory = app.state.nodes
+        async with database.transaction() as connection:
+            await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            query_key = {"collection": "nodes", "cluster_id": str(directory.settings.cluster_id)}
+            rows = None if query.cursor else await directory.read(connection)
+            body = await Snapshots(database).page(
+                connection,
+                query_key,
+                rows,
+                cursor=query.cursor,
+                limit=query.limit,
+                context={"membership_revision": await directory.membership_revision(connection)},
+            )
+            # The revision belongs to the snapshot, even if membership changed between pages.
+            snapshot = await Snapshots(database).load(connection, body["snapshot"])
+            body["membership_revision"] = snapshot["context"]["membership_revision"]
+        return representation(request, body)
+
+    @router.get("/nodes/{node_id}", response_model=NodeView)
+    async def get_node(node_id: UUID, request: Request):
+        async with app.state.database.transaction() as connection:
+            body = await app.state.nodes.read(connection, node_id)
+        return representation(request, body)
+
+    app.include_router(router)
