@@ -19,6 +19,7 @@ from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.preflight import NodePreflight
 from hangar.coding_agent_connector.runtime import OpenCodeRuntime
 from hangar.conversation import api as conversation_api
+from hangar.task_delivery.connection import FormationConnection
 
 
 def configure(app):
@@ -43,18 +44,27 @@ async def lifespan(app):
         )
         harness = AgentHarness(app.state.database, app.state.settings, runtime)
         app.state.harness = harness
+        formation = FormationConnection(
+            app.state.database,
+            app.state.settings,
+            harness,
+            app.state.instance_commands.registry_changed,
+        )
+        app.state.formation = formation
+        deliveries = asyncio.create_task(formation.run())
         turns = asyncio.create_task(harness.run())
         worker = asyncio.create_task(app.state.instance_commands.run())
         observer = NodeObserver(app.state.database, app.state.settings)
         observations = asyncio.create_task(observer.run())
-        app.state.supervisors.extend([worker, observations, turns])
+        app.state.supervisors.extend([worker, observations, turns, deliveries])
         try:
             yield
         finally:
             worker.cancel()
             observations.cancel()
             turns.cancel()
-            await asyncio.gather(worker, observations, turns, return_exceptions=True)
+            deliveries.cancel()
+            await asyncio.gather(worker, observations, turns, deliveries, return_exceptions=True)
             try:
                 await observer.stop()
             finally:

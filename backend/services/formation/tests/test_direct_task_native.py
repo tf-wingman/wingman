@@ -1,0 +1,284 @@
+"""Real TLS services, WSS dispatch and OpenCode execute one Direct Task through Done."""
+
+import asyncio
+import getpass
+import json
+import os
+import shutil
+import signal
+import socket
+import ssl
+import subprocess
+import sys
+import time
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import psycopg
+import pytest
+import tomlkit
+from hangar.coding_agent_connector.runtime import OpenCodeRuntime
+from wingman_wire.settings import Settings
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("WINGMAN_TEST_OPENCODE") != "1" or os.environ.get("WINGMAN_TEST_LLM") != "1",
+    reason="Enable installed OpenCode and real model turns",
+)
+
+
+def port():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, disconnect):
+    certificate, key = tmp_path / "certificate.pem", tmp_path / "key.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=DNS:localhost,IP:127.0.0.1",
+            "-keyout",
+            str(key),
+            "-out",
+            str(certificate),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    context = ssl.create_default_context(cafile=certificate)
+    node_id, cluster_id = uuid4(), uuid4()
+    formation_port, hangar_port = port(), port()
+    formation_url = f"https://127.0.0.1:{formation_port}/formation/api/v1"
+    hangar_url = f"https://127.0.0.1:{hangar_port}/hangar/api/v1"
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    common = {
+        "database": {"dsn_env": "WINGMAN_DIRECT_TASK_DSN"},
+        "tls": {"certificate": certificate, "private_key": key, "ca_file": certificate},
+    }
+    formation = Settings(
+        service="formation",
+        deployment_id=uuid4(),
+        deployment_label="Direct Task Formation",
+        port=formation_port,
+        path_prefix="/formation",
+        **common,
+    )
+    hangar = Settings(
+        service="hangar",
+        deployment_id=uuid4(),
+        deployment_label="Direct Task Hangar",
+        port=hangar_port,
+        path_prefix="/hangar",
+        node_id=node_id,
+        cluster_id=cluster_id,
+        node_role="main",
+        ssh_user=getpass.getuser(),
+        ssh_host="127.0.0.1",
+        https_base=hangar_url,
+        formation_url=formation_url,
+        heartbeat_interval=2,
+        **common,
+    )
+    processes, logs, threads = [], [], []
+    clients = []
+    marker = tmp_path / "accepted-disconnect"
+
+    def launch(settings):
+        config = tmp_path / (settings.service + ".toml")
+        config.write_text(tomlkit.dumps(settings.model_dump(mode="json", exclude_none=True)))
+        log = (tmp_path / (settings.service + ".log")).open("w+")
+        logs.append(log)
+        executable = shutil.which("wingman-" + settings.service + "-server")
+        assert executable
+        command = [executable, "--config", str(config)]
+        if settings.service == "hangar" and disconnect:
+            command = [
+                sys.executable,
+                str(Path(__file__).parent / "support/native_hangar.py"),
+                "--disconnect-marker",
+                str(marker),
+                "--config",
+                str(config),
+            ]
+        environment = os.environ.copy()
+        environment.pop("WINGMAN_TEST_DATABASE_URL", None)
+        environment["WINGMAN_DIRECT_TASK_DSN"] = database
+        process = subprocess.Popen(
+            command, stdout=log, stderr=log, env=environment, start_new_session=True
+        )
+        processes.append(process)
+        base = formation_url if settings.service == "formation" else hangar_url
+        client = httpx.Client(base_url=base + "/", verify=context, timeout=20)
+        clients.append(client)
+        for _ in range(200):
+            if process.poll() is not None:
+                log.seek(0)
+                raise AssertionError(log.read())
+            try:
+                if client.get("meta").status_code == 200:
+                    return client
+            except httpx.TransportError:
+                pass
+            time.sleep(0.05)
+        raise AssertionError("Service did not become ready")
+
+    try:
+        formation_client = launch(formation)
+        hangar_client = launch(hangar)
+        templates = {item["code"]: item for item in hangar_client.get("templates").json()["items"]}
+        groups = {item["base_group"]: item for item in hangar_client.get("groups").json()["items"]}
+        project_id = uuid4()
+
+        def spawn(group, code):
+            template = templates[code]
+            request = {
+                "actor": {"kind": "commander"},
+                "node_id": str(node_id),
+                "label": group,
+                "group_id": groups[group]["id"],
+                "template_id": template["id"],
+                "harness_id": template["recommended_profile"]["id"],
+                "workspace": str(workspace),
+                "model": "openai/gpt-6.1-terra" if group == "drone" else "openai/gpt-6.1-sol",
+                "effort": "low",
+            }
+            if group == "project_manager":
+                request["project_id"] = str(project_id)
+            response = hangar_client.post(
+                "instances", json=request, headers={"Idempotency-Key": group}
+            )
+            assert response.status_code == 201, response.text
+            instance = response.json()
+            threads.append(instance["thread_ref"])
+            return instance
+
+        administrator = spawn("coordinator", "hangar_administrator")
+        manager = spawn("project_manager", "project_manager")
+        drone = spawn("drone", "backend_developer")
+        project = formation_client.post(
+            "projects",
+            headers={"Idempotency-Key": "project"},
+            json={
+                "actor": {"kind": "agent", "id": administrator["id"]},
+                "project_id": str(project_id),
+                "name": "Direct Task proof",
+                "workspace": str(workspace),
+                "project_manager_id": manager["id"],
+                "resources": [],
+            },
+        )
+        assert project.status_code == 201, project.text
+        response = formation_client.post(
+            "tasks",
+            headers={"Idempotency-Key": "direct-task"},
+            json={
+                "actor": {"kind": "agent", "id": manager["id"]},
+                "creator_id": manager["id"],
+                "project_id": str(project_id),
+                "assignee_id": drone["id"],
+                "tester_id": None,
+                "fixer_id": None,
+                "related_task_ids": [],
+                "payload": {
+                    "title": "Write integration proof",
+                    "description": "Create receipt.txt in your current workspace with exactly "
+                    "DIRECT_TASK_READY_542 and a newline, using a file editing tool. "
+                    "Do not read or change any other file. Verify its contents. "
+                    "Return a successful task outcome with comment DIRECT_TASK_READY_542.",
+                    "attachments": [],
+                },
+            },
+        )
+        assert response.status_code == 201, response.text
+        task = response.json()
+        route = "tasks/" + task["task_id"]
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            detail = formation_client.get(route).json()
+            if detail["status"] in ("done", "failed", "blocked", "cancelled"):
+                break
+            time.sleep(0.1)
+        assert detail["status"] == "done", detail
+        assert (workspace / "receipt.txt").read_bytes() == b"DIRECT_TASK_READY_542\n"
+        history = formation_client.get(route + "/history").json()["items"]
+        assert [entry["kind"] for entry in history] == ["created", "started", "done"]
+        assert [entry["sequence"] for entry in history] == [1, 2, 3]
+        assert history[-1]["payload"]["comment"] == "DIRECT_TASK_READY_542"
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with psycopg.connect(database) as connection:
+                accepted = connection.execute("SELECT state_id FROM hangar.task_outcome").fetchone()
+            if accepted == (2,):
+                break
+            time.sleep(0.05)
+        assert accepted == (2,)
+        transcript = hangar_client.get(
+            "conversations/" + drone["conversation_id"] + "/entries"
+        ).json()["items"]
+        assert (
+            len(transcript) == 2
+            and transcript[0]["kind"] == "input"
+            and transcript[1]["kind"] == "result"
+        )
+        assert json.loads(transcript[1]["text"])["kind"] == "done"
+        assert transcript[1]["task_ref"]["entry_id"] == history[-1]["id"]
+        with psycopg.connect(database) as connection:
+            assert connection.execute("SELECT count(*) FROM hangar.thread_turn").fetchone() == (1,)
+            assert connection.execute("SELECT count(*) FROM hangar.task_delivery").fetchone() == (
+                1,
+            )
+            assert connection.execute(
+                "SELECT count(*) FROM hangar.conversation_entry_in_task_entry"
+            ).fetchone() == (1,)
+        assert len(set(threads)) == 3
+        if disconnect:
+            assert marker.read_text() == task["dispatch_id"]
+        exported = subprocess.run(
+            [shutil.which("opencode"), "session", "export", drone["thread_ref"]],
+            cwd=workspace,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        native = json.loads(exported.stdout)
+        message_types = [message["type"] for message in native["messages"]]
+        assert message_types.count("user") == 1, message_types
+    finally:
+        for client in clients:
+            client.close()
+        for process in processes:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
+        for log in logs:
+            log.close()
+
+        async def cleanup():
+            runtime = OpenCodeRuntime()
+            try:
+                if threads:
+                    provider = await runtime.provider(workspace)
+                    for thread in threads:
+                        await provider.rpc.call("session/delete", {"sessionId": thread})
+            finally:
+                await runtime.close()
+
+        asyncio.run(cleanup())

@@ -31,6 +31,10 @@ class AgentHarness:
         # A disconnected API caller does not cancel accepted native work.
         return await asyncio.shield(self._ensure_job(request_id, timeout=timeout))
 
+    def start(self, request_id):
+        """Schedule already committed input without waiting for the model's result."""
+        return self._ensure_job(request_id)
+
     def _ensure_job(self, request_id, *, timeout=None):
         task = self.jobs.get(request_id)
         if task is None:

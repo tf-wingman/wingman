@@ -18,6 +18,7 @@ class InstanceCommands:
         self.directory = InstanceDirectory(settings)
         self.creation = InstanceCreation(database, settings, runtime)
         self.wake = asyncio.Event()
+        self.registry_changed = asyncio.Event()
         self.gateway = NodeGateway(database, settings)
 
     async def create(self, request, key):
@@ -76,6 +77,7 @@ class InstanceCommands:
             result = await self.creation.process(instance_id)
         finally:
             self.wake.set()
+            self.registry_changed.set()
         if result is not None:
             return result
         async with self.database.transaction() as connection:
@@ -102,6 +104,7 @@ class InstanceCommands:
                 ).fetchall()
             results = await asyncio.gather(*(self.creation.process(row["id"]) for row in pending))
             if any(result is not None and result[0] != 202 for result in results):
+                self.registry_changed.set()
                 continue
             try:
                 await asyncio.wait_for(self.wake.wait(), timeout=30)
