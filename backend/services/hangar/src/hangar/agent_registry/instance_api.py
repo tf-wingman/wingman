@@ -9,11 +9,13 @@ from wingman_wire.models import Page
 from wingman_wire.paging import Snapshots
 
 from hangar.agent_registry.instances import InstanceDirectory, InstanceQuery, InstanceView
+from hangar.agent_registry.settings_change import InstanceSettingsPatch
+from hangar.agent_registry.settings_change import apply as apply_settings
 from hangar.agent_registry.spawning import SpawnRequest
 
 
 def configure(app):
-    app.state.capabilities.extend(["instance_directory", "instance_create"])
+    app.state.capabilities.extend(["instance_directory", "instance_create", "instance_settings"])
     router = APIRouter(prefix=app.state.settings.api_prefix)
     directory = InstanceDirectory(app.state.settings)
 
@@ -34,6 +36,19 @@ def configure(app):
         idempotency_key: Annotated[str, Header(min_length=1, max_length=200)],
     ):
         status, result = await app.state.instance_commands.create(body, idempotency_key)
+        return representation(request, result, status=status)
+
+    @router.patch("/instances/{instance_id}/settings", response_model=InstanceView)
+    async def patch_settings(
+        instance_id: UUID,
+        request: Request,
+        body: InstanceSettingsPatch,
+        idempotency_key: Annotated[str, Header(min_length=1, max_length=200)],
+        if_match: Annotated[str, Header()],
+    ):
+        status, result = await apply_settings(
+            app.state.instance_commands, instance_id, body, idempotency_key, if_match
+        )
         return representation(request, result, status=status)
 
     @router.get("/instances", response_model=Page[InstanceView])

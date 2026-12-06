@@ -217,3 +217,101 @@ def test_create_two_native_instances_and_replay_after_restart(database, tmp_path
 
         if refs:
             asyncio.run(cleanup())
+
+
+@pytest.mark.skipif(
+    os.environ.get("WINGMAN_TEST_OPENCODE") != "1", reason="Enable native settings API integration"
+)
+def test_settings_conflict_replay_and_confirmed_loss(creation_job, database, tmp_path):
+    from pathlib import Path
+
+    import tomlkit
+
+    config = tmp_path / "hangar.toml"
+    config.write_text(
+        tomlkit.dumps(creation_job.settings.model_dump(mode="json", exclude_none=True))
+    )
+    app = create_app(creation_job.settings, config)
+    thread_ref = None
+    try:
+        with TestClient(app) as client:
+            route = f"/api/v1/instances/{creation_job.instance_id}"
+            for _ in range(150):
+                initial = client.get(route)
+                if initial.json()["status"] == "idle":
+                    break
+                time.sleep(0.05)
+            assert initial.json()["status"] == "idle", initial.text
+            thread_ref = initial.json()["thread_ref"]
+            change = {"actor": {"kind": "commander"}, "effort": "medium"}
+            headers = {"Idempotency-Key": "medium-setting", "If-Match": initial.headers["etag"]}
+            # Settings qualification changes metadata only; no model turn runs at medium effort.
+            medium = client.patch(route + "/settings", json=change, headers=headers)
+            assert medium.status_code == 200, medium.text
+            assert medium.json()["effort"] == "medium" and medium.json()["thread_ref"] == thread_ref
+            assert medium.json()["bound_revisions"] == initial.json()["bound_revisions"]
+            stale = client.patch(
+                route + "/settings",
+                json=change,
+                headers=headers | {"Idempotency-Key": "stale-change"},
+            )
+            assert (
+                stale.status_code == 412
+                and stale.json()["current_revision"] == medium.json()["revision"]
+            )
+            current = client.get(route)
+            invalid = client.patch(
+                route + "/settings",
+                json={"actor": {"kind": "commander"}, "effort": "invented-effort"},
+                headers={"Idempotency-Key": "invalid-effort", "If-Match": current.headers["etag"]},
+            )
+            assert invalid.status_code == 422 and invalid.json()["fields"][0]["path"] == "effort"
+            assert client.get(route).json()["effort"] == "medium"
+            low = client.patch(
+                route + "/settings",
+                json={"actor": {"kind": "commander"}, "effort": "low"},
+                headers={"Idempotency-Key": "restore-low", "If-Match": current.headers["etag"]},
+            )
+            assert low.status_code == 200 and low.json()["effort"] == "low", low.text
+            replay = client.patch(route + "/settings", json=change, headers=headers)
+            assert replay.status_code == 200 and replay.json() == medium.json()
+            assert client.get(route).json()["effort"] == "low"
+
+            async def delete_native_thread():
+                provider = await app.state.runtime.provider(Path(tmp_path))
+                await provider.rpc.call("session/delete", {"sessionId": thread_ref})
+
+            client.portal.call(delete_native_thread)
+            current = client.get(route)
+            lost = client.patch(
+                route + "/settings",
+                json={"actor": {"kind": "commander"}, "effort": "low"},
+                headers={"Idempotency-Key": "loss-check", "If-Match": current.headers["etag"]},
+            )
+            assert lost.status_code == 409 and lost.json()["code"] == "thread_lost", lost.text
+            ended = client.get(route).json()
+            assert ended["status"] == "ended" and ended["end_reason"] == "thread_lost"
+            assert ended["thread_ref"] == thread_ref
+        with psycopg.connect(database) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM hangar.thread_loss WHERE reported_at IS NULL"
+            ).fetchone() == (1,)
+            assert connection.execute(
+                "SELECT response_status FROM hangar.operation_receipt WHERE id=%s",
+                (creation_job.receipt_id,),
+            ).fetchone() == (201,)
+    finally:
+        if thread_ref:
+            import asyncio
+
+            from hangar.coding_agent_connector.runtime import OpenCodeRuntime
+
+            async def cleanup():
+                runtime = OpenCodeRuntime()
+                try:
+                    provider = await runtime.provider(Path(tmp_path))
+                    await provider.rpc.call("session/delete", {"sessionId": thread_ref})
+                finally:
+                    await runtime.close()
+
+            asyncio.run(cleanup())
