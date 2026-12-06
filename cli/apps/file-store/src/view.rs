@@ -41,6 +41,8 @@ pub fn button(
 
 pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     app.hits.clear();
+    app.list_area = Rect::default();
+    app.detail_area = Rect::default();
     let deployment = app
         .meta
         .as_ref()
@@ -221,6 +223,7 @@ fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
     ])
     .split(rows[1]);
     if !app.inspector || side_by_side {
+        app.list_area = panes[0];
         let height = panes[0].height.saturating_sub(2) as usize;
         let start = app.selected.saturating_sub(height.saturating_sub(1));
         let mut hits = vec![];
@@ -284,6 +287,7 @@ fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
     }
     if app.inspector {
         let detail_area = if side_by_side { panes[1] } else { rows[1] };
+        app.detail_area = detail_area;
         inspector(frame, app, detail_area, palette);
         button(
             frame,

@@ -11,7 +11,7 @@ use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
 use futures_util::StreamExt;
-use ratatui::layout::Position;
+use ratatui::layout::{Position, Rect};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -101,6 +101,8 @@ pub struct App {
     pub active_alias: Option<String>,
     pub detail_scroll: u16,
     pub detail_focus: bool,
+    pub list_area: Rect,
+    pub detail_area: Rect,
     pub hits: Vec<HitTarget<Action>>,
     pub pointer: Pointer<Action>,
     pub loading: bool,
@@ -174,6 +176,8 @@ impl App {
             active_alias: None,
             detail_scroll: 0,
             detail_focus: false,
+            list_area: Rect::default(),
+            detail_area: Rect::default(),
             hits: vec![],
             pointer: Pointer::default(),
             loading: false,
@@ -828,6 +832,9 @@ impl App {
                     .and_then(|page| page.next_cursor.clone())
                 {
                     self.history.push(self.cursor.take());
+                    if self.history.len() > 64 {
+                        self.history.remove(0);
+                    }
                     self.cursor = Some(next);
                     self.refresh(true);
                 }
@@ -867,6 +874,13 @@ impl App {
     }
 
     pub fn move_selection(&mut self, delta: isize) {
+        if matches!(self.section, 1 | 3) {
+            self.detail_scroll = self
+                .detail_scroll
+                .saturating_add_signed(delta.clamp(-100, 100) as i16);
+            self.dirty = true;
+            return;
+        }
         if self.section == 2 {
             let count = self
                 .commander
@@ -1010,11 +1024,15 @@ impl App {
             KeyCode::PageDown => self.action(Action::Next),
             KeyCode::PageUp => self.action(Action::Previous),
             KeyCode::Home => {
+                self.metric_selection = 0;
                 self.selected = 0;
                 self.detail_scroll = 0;
                 self.open_selection();
             }
             KeyCode::End => {
+                self.metric_selection = self.commander.as_ref().map_or(0, |view| {
+                    (view.metrics.len() + view.daily.len()).saturating_sub(1)
+                });
                 self.selected = self
                     .files
                     .as_ref()
@@ -1094,8 +1112,14 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                     match event.kind {
                         MouseEventKind::Down(MouseButton::Left) => app.pointer.press(position, &app.hits),
                         MouseEventKind::Up(MouseButton::Left) => if let Some(action) = app.pointer.release(position, &app.hits) { app.action(action); },
-                        MouseEventKind::ScrollDown => app.move_selection(3),
-                        MouseEventKind::ScrollUp => app.move_selection(-3),
+                        MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if app.form.is_none() && app.action_palette.is_none() && !app.help => {
+                            if app.section == 0 {
+                                if app.detail_area.contains(position) { app.detail_focus = true; }
+                                else if app.list_area.contains(position) { app.detail_focus = false; }
+                                else { continue; }
+                            }
+                            app.move_selection(if event.kind == MouseEventKind::ScrollDown { 3 } else { -3 });
+                        }
                         _ => {},
                     }
                 }
