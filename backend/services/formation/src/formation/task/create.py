@@ -72,176 +72,178 @@ async def create(database, settings, request: TaskCreate, key):
     if replay:
         return replay
     await check_files(settings, request.payload.attachments)
-    worker_ids = sorted({request.assignee_id, request.tester_id, request.fixer_id} - {None})
     async with database.transaction() as connection:
         replay = await receipt.begin(connection)
         if replay:
             return replay
-        await connection.execute("SELECT pg_advisory_xact_lock_shared(%s)", (MEMBERSHIP_LOCK,))
-        for agent_id in worker_ids:
-            await connection.execute(
-                "SELECT pg_advisory_xact_lock(%s)", (worker_binding_lock(agent_id),)
+        body = await create_locked(connection, request)
+        await receipt.finish(connection, 201, body)
+        return 201, body
+
+
+async def create_locked(connection, request: TaskCreate):
+    """Claim fresh workers in the caller's transaction, including successor creation."""
+    worker_ids = sorted({request.assignee_id, request.tester_id, request.fixer_id} - {None})
+    await connection.execute("SELECT pg_advisory_xact_lock_shared(%s)", (MEMBERSHIP_LOCK,))
+    for agent_id in worker_ids:
+        await connection.execute(
+            "SELECT pg_advisory_xact_lock(%s)", (worker_binding_lock(agent_id),)
+        )
+    project = await (
+        await connection.execute(
+            "SELECT p.*,a.cluster_id FROM formation.project p JOIN hangar.formation_instance a "
+            "ON a.id=p.project_manager_id WHERE p.id=%s",
+            (request.project_id,),
+        )
+    ).fetchone()
+    if not project:
+        raise ApiError(404, "unknown_project", "Create the Project before creating its Tasks")
+    agents = await (
+        await connection.execute(
+            "SELECT a.*,n.ssh_user,n.identity_host FROM hangar.formation_instance a "
+            "JOIN hangar.formation_node n ON n.id=a.node_id WHERE a.id=ANY(%s)",
+            (worker_ids + [request.creator_id],),
+        )
+    ).fetchall()
+    by_id = {agent["id"]: agent for agent in agents}
+    creator = by_id.get(request.creator_id)
+    if not creator or creator["ended_at"] or creator["cluster_id"] != project["cluster_id"]:
+        raise ApiError(
+            409, "invalid_creator", "Creator must be a live agent in the Project cluster"
+        )
+    for agent_id in worker_ids:
+        agent = by_id.get(agent_id)
+        if (
+            not agent
+            or agent["base_group_id"] != 4
+            or agent["ended_at"]
+            or agent["status_id"] != 2
+            or not agent["provider_thread_ref"]
+        ):
+            raise ApiError(409, "invalid_worker", "Every worker role requires a live bound Drone")
+        if (
+            agent["cluster_id"] != project["cluster_id"]
+            or agent["workspace"] != project["workspace"]
+        ):
+            raise ApiError(
+                409, "worker_project_mismatch", "Workers use the Project cluster and workspace"
             )
-        project = await (
+        if agent["spawning_fenced"] or agent["node_retired_at"]:
+            raise ApiError(409, "node_fenced", "A worker node is fenced for new assignments")
+    prior = await (
+        await connection.execute(
+            "SELECT agent_id FROM formation.worker_binding WHERE agent_id=ANY(%s)",
+            (worker_ids,),
+        )
+    ).fetchone()
+    if prior:
+        raise ApiError(409, "worker_already_assigned", "A Drone has a permanent worker assignment")
+    if request.related_task_ids:
+        existing = await (
             await connection.execute(
-                "SELECT p.*,a.cluster_id FROM formation.project p JOIN hangar.formation_instance a "
-                "ON a.id=p.project_manager_id WHERE p.id=%s",
-                (request.project_id,),
-            )
-        ).fetchone()
-        if not project:
-            raise ApiError(404, "unknown_project", "Create the Project before creating its Tasks")
-        agents = await (
-            await connection.execute(
-                "SELECT a.*,n.ssh_user,n.identity_host FROM hangar.formation_instance a "
-                "JOIN hangar.formation_node n ON n.id=a.node_id WHERE a.id=ANY(%s)",
-                (worker_ids + [request.creator_id],),
+                "SELECT id FROM formation.task WHERE id=ANY(%s)", (request.related_task_ids,)
             )
         ).fetchall()
-        by_id = {agent["id"]: agent for agent in agents}
-        creator = by_id.get(request.creator_id)
-        if not creator or creator["ended_at"] or creator["cluster_id"] != project["cluster_id"]:
-            raise ApiError(
-                409, "invalid_creator", "Creator must be a live agent in the Project cluster"
-            )
-        for agent_id in worker_ids:
-            agent = by_id.get(agent_id)
-            if (
-                not agent
-                or agent["base_group_id"] != 4
-                or agent["ended_at"]
-                or agent["status_id"] != 2
-                or not agent["provider_thread_ref"]
-            ):
-                raise ApiError(
-                    409, "invalid_worker", "Every worker role requires a live bound Drone"
-                )
-            if (
-                agent["cluster_id"] != project["cluster_id"]
-                or agent["workspace"] != project["workspace"]
-            ):
-                raise ApiError(
-                    409, "worker_project_mismatch", "Workers use the Project cluster and workspace"
-                )
-            if agent["spawning_fenced"] or agent["node_retired_at"]:
-                raise ApiError(409, "node_fenced", "A worker node is fenced for new assignments")
-        prior = await (
+        if len(existing) != len(request.related_task_ids):
+            raise ApiError(422, "unknown_related_task", "Related Task IDs must already exist")
+    task = await (
+        await connection.execute(
+            "INSERT INTO formation.task "
+            "(project_id,creator_id,testing_required,original_payload,effective_payload) "
+            "VALUES (%s,%s,%s,%s,%s) RETURNING id",
+            (
+                request.project_id,
+                request.creator_id,
+                request.tester_id is not None,
+                Jsonb(request.payload.model_dump(mode="json")),
+                Jsonb(request.payload.model_dump(mode="json")),
+            ),
+        )
+    ).fetchone()
+    task_id = task["id"]
+    for position, related in enumerate(request.related_task_ids):
+        await connection.execute(
+            "INSERT INTO formation.related_task_in_task (task_id,related_task_id,position) "
+            "VALUES (%s,%s,%s)",
+            (task_id, related, position),
+        )
+    bindings = {}
+    for agent_id in worker_ids:
+        agent = by_id[agent_id]
+        binding = await (
             await connection.execute(
-                "SELECT agent_id FROM formation.worker_binding WHERE agent_id=ANY(%s)",
-                (worker_ids,),
-            )
-        ).fetchone()
-        if prior:
-            raise ApiError(
-                409, "worker_already_assigned", "A Drone has a permanent worker assignment"
-            )
-        if request.related_task_ids:
-            existing = await (
-                await connection.execute(
-                    "SELECT id FROM formation.task WHERE id=ANY(%s)", (request.related_task_ids,)
-                )
-            ).fetchall()
-            if len(existing) != len(request.related_task_ids):
-                raise ApiError(422, "unknown_related_task", "Related Task IDs must already exist")
-        task = await (
-            await connection.execute(
-                "INSERT INTO formation.task "
-                "(project_id,creator_id,testing_required,original_payload,effective_payload) "
+                "INSERT INTO formation.worker_binding "
+                "(task_id,agent_id,node_id,agent_label,node_label) "
                 "VALUES (%s,%s,%s,%s,%s) RETURNING id",
                 (
-                    request.project_id,
-                    request.creator_id,
-                    request.tester_id is not None,
-                    Jsonb(request.payload.model_dump(mode="json")),
-                    Jsonb(request.payload.model_dump(mode="json")),
+                    task_id,
+                    agent_id,
+                    agent["node_id"],
+                    agent["label"],
+                    f"{agent['ssh_user']}@{agent['identity_host']}",
                 ),
             )
         ).fetchone()
-        task_id = task["id"]
-        for position, related in enumerate(request.related_task_ids):
+        bindings[agent_id] = binding["id"]
+    for role_id, agent_id in [
+        (1, request.assignee_id),
+        (2, request.tester_id),
+        (3, request.fixer_id),
+    ]:
+        if agent_id:
             await connection.execute(
-                "INSERT INTO formation.related_task_in_task (task_id,related_task_id,position) "
+                "INSERT INTO formation.task_role (task_id,role_id,worker_binding_id) "
                 "VALUES (%s,%s,%s)",
-                (task_id, related, position),
+                (task_id, role_id, bindings[agent_id]),
             )
-        bindings = {}
-        for agent_id in worker_ids:
-            agent = by_id[agent_id]
-            binding = await (
-                await connection.execute(
-                    "INSERT INTO formation.worker_binding "
-                    "(task_id,agent_id,node_id,agent_label,node_label) "
-                    "VALUES (%s,%s,%s,%s,%s) RETURNING id",
-                    (
-                        task_id,
-                        agent_id,
-                        agent["node_id"],
-                        agent["label"],
-                        f"{agent['ssh_user']}@{agent['identity_host']}",
-                    ),
-                )
-            ).fetchone()
-            bindings[agent_id] = binding["id"]
-        for role_id, agent_id in [
-            (1, request.assignee_id),
-            (2, request.tester_id),
-            (3, request.fixer_id),
-        ]:
-            if agent_id:
-                await connection.execute(
-                    "INSERT INTO formation.task_role (task_id,role_id,worker_binding_id) "
-                    "VALUES (%s,%s,%s)",
-                    (task_id, role_id, bindings[agent_id]),
-                )
-        entry = await (
-            await connection.execute(
-                "INSERT INTO formation.task_entry "
-                "(task_id,sequence,kind_id,actor_kind_id,actor_agent_id,to_status_id,payload) "
-                "VALUES (%s,1,1,2,%s,1,%s) RETURNING id",
-                (task_id, request.creator_id, Jsonb(request.payload.model_dump(mode="json"))),
-            )
-        ).fetchone()
-        for position, attachment in enumerate(request.payload.attachments):
-            await connection.execute(
-                "INSERT INTO formation.task_attachment (task_entry_id,hash,filename,position) "
-                "VALUES (%s,%s,%s,%s)",
-                (entry["id"], attachment.hash, attachment.filename, position),
-            )
-        dispatch_id = (await (await connection.execute("SELECT uuidv7() AS id")).fetchone())["id"]
-        dispatch = Dispatch(
-            type="dispatch",
-            dispatch_id=dispatch_id,
-            operation="start",
-            task_id=task_id,
-            agent_id=request.assignee_id,
-            role="assignee",
-            source_entry_id=entry["id"],
-            source_sequence=1,
-            payload=request.payload,
-        )
+    entry = await (
         await connection.execute(
-            "INSERT INTO formation.dispatch "
-            "(id,task_id,agent_id,node_id,role_id,source_entry_id,body) "
-            "VALUES (%s,%s,%s,%s,1,%s,%s)",
-            (
-                dispatch_id,
-                task_id,
-                request.assignee_id,
-                by_id[request.assignee_id]["node_id"],
-                entry["id"],
-                Jsonb(dispatch.model_dump(mode="json")),
-            ),
+            "INSERT INTO formation.task_entry "
+            "(task_id,sequence,kind_id,actor_kind_id,actor_agent_id,to_status_id,payload) "
+            "VALUES (%s,1,1,2,%s,1,%s) RETURNING id",
+            (task_id, request.creator_id, Jsonb(request.payload.model_dump(mode="json"))),
         )
+    ).fetchone()
+    for position, attachment in enumerate(request.payload.attachments):
         await connection.execute(
-            "UPDATE formation.task SET latest_sequence=1,active_dispatch_id=%s WHERE id=%s",
-            (dispatch_id, task_id),
+            "INSERT INTO formation.task_attachment (task_entry_id,hash,filename,position) "
+            "VALUES (%s,%s,%s,%s)",
+            (entry["id"], attachment.hash, attachment.filename, position),
         )
-        body = {
-            "task_id": str(task_id),
-            "entry_id": str(entry["id"]),
-            "sequence": 1,
-            "status": "created",
-            "dispatch_id": str(dispatch_id),
-        }
-        await receipt.finish(connection, 201, body)
-        return 201, body
+    dispatch_id = (await (await connection.execute("SELECT uuidv7() AS id")).fetchone())["id"]
+    dispatch = Dispatch(
+        type="dispatch",
+        dispatch_id=dispatch_id,
+        operation="start",
+        task_id=task_id,
+        agent_id=request.assignee_id,
+        role="assignee",
+        source_entry_id=entry["id"],
+        source_sequence=1,
+        payload=request.payload,
+    )
+    await connection.execute(
+        "INSERT INTO formation.dispatch "
+        "(id,task_id,agent_id,node_id,role_id,source_entry_id,body) "
+        "VALUES (%s,%s,%s,%s,1,%s,%s)",
+        (
+            dispatch_id,
+            task_id,
+            request.assignee_id,
+            by_id[request.assignee_id]["node_id"],
+            entry["id"],
+            Jsonb(dispatch.model_dump(mode="json")),
+        ),
+    )
+    await connection.execute(
+        "UPDATE formation.task SET latest_sequence=1,active_dispatch_id=%s WHERE id=%s",
+        (dispatch_id, task_id),
+    )
+    body = {
+        "task_id": str(task_id),
+        "entry_id": str(entry["id"]),
+        "sequence": 1,
+        "status": "created",
+        "dispatch_id": str(dispatch_id),
+    }
+    return body
