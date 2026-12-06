@@ -55,7 +55,9 @@ def configure(app):
         async with app.state.database.transaction() as connection:
             await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             record = await capture(app.state.database, connection, query.snapshot)
-        return representation(request, board(record, filters, query.limit))
+        return representation(
+            request, BoardView.model_validate(board(record, filters, query.limit))
+        )
 
     @router.get("/tasks", response_model=Page[TaskCard])
     async def list_tasks(request: Request, query: Annotated[TasksQuery, Query()]):
@@ -68,7 +70,10 @@ def configure(app):
         async with app.state.database.transaction() as connection:
             await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             record = await capture(app.state.database, connection, snapshot_id)
-        return representation(request, page(record, filters, limit=query.limit, offset=offset))
+        return representation(
+            request,
+            Page[TaskCard].model_validate(page(record, filters, limit=query.limit, offset=offset)),
+        )
 
     @router.post("/tasks", status_code=201, response_model=TaskCreated)
     async def create_task(
