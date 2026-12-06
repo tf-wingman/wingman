@@ -1,0 +1,132 @@
+"""One persistent node-initiated WebSocket carries registration and durable dispatch reports."""
+
+import asyncio
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from uuid import UUID
+
+import anyio
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
+from wingman_wire.errors import ApiError
+from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Register
+
+from formation.scheduling_dispatch import backlog, registry
+from formation.task.execution import delivery
+
+
+@dataclass
+class Peer:
+    node_id: UUID
+    generation: UUID
+    socket: WebSocket
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def send(self, body):
+        async with self.lock:
+            await asyncio.wait_for(self.socket.send_json(body), 5)
+
+
+class DispatchHub:
+    def __init__(self, database, settings):
+        self.database = database
+        self.settings = settings
+        self.peers = {}
+        self.wake = asyncio.Event()
+
+    async def connection(self, socket, node_id):
+        try:
+            generation, _ = await registry.connect(self.database, node_id)
+        except ApiError as error:
+            await socket.close(code=1008, reason=error.body.code)
+            return
+        peer = Peer(node_id, generation, socket)
+        try:
+            await socket.accept()
+            previous = self.peers.get(node_id)
+            self.peers[node_id] = peer
+            if previous:
+                try:
+                    await previous.socket.close(code=1000, reason="Connection replaced")
+                except (OSError, RuntimeError):
+                    pass
+            while True:
+                frame = FRAME_ADAPTER.validate_json(await socket.receive_text())
+                if isinstance(frame, Register):
+                    accepted = await registry.register(self.database, node_id, generation, frame)
+                    if accepted:
+                        await peer.send(accepted.model_dump(mode="json"))
+                        self.wake.set()
+                elif isinstance(frame, Delivery):
+                    await delivery(self.database, node_id, frame, generation)
+                    self.wake.set()
+                else:
+                    raise ApiError(422, "unexpected_frame", "Node sent an unexpected frame")
+        except WebSocketDisconnect:
+            pass
+        except ApiError, ValidationError, ValueError:
+            await socket.close(code=1008, reason="Invalid runtime frame or replaced connection")
+        finally:
+            if self.peers.get(node_id) is peer:
+                self.peers.pop(node_id, None)
+            with anyio.CancelScope(shield=True):
+                await registry.disconnect(self.database, node_id, generation)
+
+    async def _send(self, node_id, generation, body):
+        peer = self.peers.get(node_id)
+        if not peer or peer.generation != generation:
+            return
+        try:
+            await peer.send(body)
+        except OSError, RuntimeError, TimeoutError:
+            await registry.disconnect(self.database, node_id, generation)
+            try:
+                await peer.socket.close(code=1011, reason="Runtime send failed")
+            except OSError, RuntimeError:
+                pass
+
+    async def run(self):
+        while True:
+            self.wake.clear()
+            outgoing = await backlog.ready(
+                self.database,
+                {node_id: peer.generation for node_id, peer in self.peers.items()},
+                self.settings.dispatch_concurrency,
+            )
+            await asyncio.gather(*(self._send(*item) for item in outgoing))
+            try:
+                await asyncio.wait_for(self.wake.wait(), 1)
+            except TimeoutError:
+                pass
+
+    async def close(self):
+        for peer in list(self.peers.values()):
+            try:
+                await peer.socket.close(code=1001, reason="Formation is stopping")
+            except OSError, RuntimeError:
+                pass
+
+
+@asynccontextmanager
+async def lifespan(app):
+    hub = DispatchHub(app.state.database, app.state.settings)
+    app.state.dispatcher = hub
+    worker = asyncio.create_task(hub.run())
+    app.state.supervisors.append(worker)
+    try:
+        yield
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        await hub.close()
+
+
+def configure(app):
+    router = APIRouter(prefix=app.state.settings.api_prefix)
+    app.state.capabilities.append("task_dispatch")
+
+    @router.websocket("/runtime/nodes/{node_id}/connection")
+    async def runtime_connection(socket: WebSocket, node_id: UUID):
+        await app.state.dispatcher.connection(socket, node_id)
+
+    app.include_router(router)

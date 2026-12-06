@@ -29,6 +29,7 @@ def configure(app):
         body: TaskCreate, request: Request, key: Annotated[str, Header(alias="Idempotency-Key")]
     ):
         status, result = await create(app.state.database, app.state.settings, body, key)
+        app.state.dispatcher.wake.set()
         return representation(request, TaskCreated.model_validate(result), status=status)
 
     @router.post("/tasks/{task_id}/entries", response_model=Appended, status_code=201)
@@ -41,6 +42,7 @@ def configure(app):
         status, result = await append_outcome(
             app.state.database, app.state.settings, task_id, body, key
         )
+        app.state.dispatcher.wake.set()
         return representation(request, Appended.model_validate(result), status=status)
 
     @router.get("/tasks/{task_id}", response_model=TaskDetail)

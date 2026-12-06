@@ -5,8 +5,25 @@ from wingman_wire.errors import ApiError
 from wingman_wire.protocol import Delivery
 
 
-async def delivery(database, node_id, report: Delivery):
+async def delivery(database, node_id, report: Delivery, generation=None):
     async with database.transaction() as connection:
+        if generation is not None:
+            runtime = await (
+                await connection.execute(
+                    "SELECT generation,registration_id,disconnected_at FROM formation.runtime_node "
+                    "WHERE node_id=%s FOR SHARE",
+                    (node_id,),
+                )
+            ).fetchone()
+            if (
+                not runtime
+                or runtime["generation"] != generation
+                or runtime["registration_id"] is None
+                or runtime["disconnected_at"]
+            ):
+                raise ApiError(
+                    409, "connection_replaced", "Delivery connection is no longer current"
+                )
         row = await (
             await connection.execute(
                 "SELECT d.*,t.status_id AS task_status,t.active_dispatch_id,t.latest_sequence "
