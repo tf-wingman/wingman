@@ -26,7 +26,7 @@ Latest passing reports:
 - `/srv/build/wingman-implementation/hangar-cli-config.json`
 
 `cargo test --workspace --locked` passed all 62 tests: 28 Hangar, 24 shared
-terminal and 10 File Store checks. Hangar's tests cover, including bounded
+terminal and 10 File Store checks. Hangar's tests cover bounded
 directory state, stale replies, transcript observations, command replay,
 membership and catalog guards, retained drafts and non-TTY startup. The shared
 terminal package includes multiline editing and service-declared Config type
