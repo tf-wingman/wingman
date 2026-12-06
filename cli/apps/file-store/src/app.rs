@@ -1,6 +1,6 @@
 //! Event-driven catalog and inspector. Network work never owns terminal input.
 
-use crate::model::{Alias, Filters, Preview, StoredFile};
+use crate::model::{Alias, FILTER_FIELDS, Filters, Preview, StoredFile};
 use anyhow::Result;
 use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use wingman_terminal::api::{ApiFailure, Meta, Page, ServiceClient};
 use wingman_terminal::cache::PageCache;
+use wingman_terminal::form::{Form, FormAction};
 use wingman_terminal::profile::{self, ConnectionSettings, Service};
 use wingman_terminal::shell::{HitTarget, Pointer};
 use wingman_terminal::terminal::TerminalSession;
@@ -31,6 +32,8 @@ pub enum Action {
     Refresh,
     Help,
     Quit,
+    Filter,
+    Edit(FormAction),
 }
 
 pub enum Message {
@@ -64,6 +67,7 @@ pub struct App {
     pub loading: bool,
     pub quit: bool,
     pub dirty: bool,
+    pub form: Option<Form>,
     cursor: Option<String>,
     history: Vec<Option<String>>,
     pages: PageCache<Page<StoredFile>>,
@@ -120,6 +124,7 @@ impl App {
             loading: false,
             quit: false,
             dirty: true,
+            form: None,
             cursor: None,
             history: vec![],
             pages: PageCache::new(4),
@@ -301,6 +306,42 @@ impl App {
 
     pub fn action(&mut self, action: Action) {
         match action {
+            Action::Filter => {
+                self.form = Some(Form::new(
+                    "Filters",
+                    FILTER_FIELDS.iter().map(|(key, label)| {
+                        (
+                            label.to_string(),
+                            self.filters.0.get(*key).cloned().unwrap_or_default(),
+                        )
+                    }),
+                    "Apply filters",
+                ));
+            }
+            Action::Edit(action) => match action {
+                FormAction::Focus(index) => {
+                    if let Some(form) = &mut self.form {
+                        form.focus = index;
+                    }
+                }
+                FormAction::Cancel => self.form = None,
+                FormAction::Submit => {
+                    if let Some(form) = self.form.take() {
+                        self.filters = Filters(
+                            FILTER_FIELDS
+                                .iter()
+                                .zip(form.values())
+                                .map(|((key, _), value)| (key.to_string(), value))
+                                .collect(),
+                        );
+                        self.cursor = None;
+                        self.history.clear();
+                        self.pages.clear();
+                        self.inspector = false;
+                        self.refresh(false);
+                    }
+                }
+            },
             Action::Menu => self.navigation = !self.navigation,
             Action::Navigate(section) => {
                 self.section = section;
@@ -373,6 +414,13 @@ impl App {
             return;
         }
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if let Some(form) = &mut self.form {
+            if let Some(action) = form.key(key) {
+                self.action(Action::Edit(action));
+            }
+            self.dirty = true;
+            return;
+        }
         if control && key.code == KeyCode::Char('c') {
             self.action(Action::Quit);
             return;
@@ -399,6 +447,7 @@ impl App {
             KeyCode::Char('?') => self.action(Action::Help),
             KeyCode::Char('m') => self.action(Action::Menu),
             KeyCode::Char('r') => self.action(Action::Refresh),
+            KeyCode::Char('/') => self.action(Action::Filter),
             KeyCode::Down | KeyCode::Char('j') => self.move_selection(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_selection(-1),
             KeyCode::PageDown => self.action(Action::Next),
@@ -466,6 +515,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                 }
                 Some(Ok(Event::Key(key))) => app.key(key),
                 Some(Ok(Event::Resize(_, _))) => { app.pointer.clear(); app.dirty = true; }
+                Some(Ok(Event::Paste(text))) => if let Some(form) = &mut app.form { form.paste(&text); app.dirty = true; },
                 Some(Ok(Event::Mouse(event))) if app.settings.mouse => {
                     let position = Position::new(event.column, event.row);
                     match event.kind {

@@ -83,6 +83,17 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         frame.render_widget(Clear, area);
         frame.render_widget(Paragraph::new("j/k or arrows  Move selection / scroll details\nEnter          Open file\nTab            Switch list / inspector\nPage Up/Down   Previous / next page\nHome/End       First / last row\nr              Refresh / reconnect\nm              Navigation\nEsc            Close details / help\nq or Ctrl-C    Quit\nCtrl-Z         Suspend and restore terminal\n\nMouse: click a row; wheel scrolls.\n? or Esc closes help.").block(Block::bordered().title("Help")).style(palette.base()).wrap(Wrap { trim: false }), area);
     }
+    if let Some(form) = &app.form {
+        let area = centered(frame.area(), 78, (form.fields.len() as u16 * 2 + 5).min(23));
+        app.hits = form
+            .draw(frame, area, palette)
+            .into_iter()
+            .map(|hit| HitTarget {
+                area: hit.area,
+                action: Action::Edit(hit.action),
+            })
+            .collect();
+    }
 }
 
 fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
@@ -92,13 +103,26 @@ fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         Constraint::Length(1),
     ])
     .split(area);
-    let toolbar = Layout::horizontal([Constraint::Length(15), Constraint::Min(0)]).split(rows[0]);
+    let toolbar = Layout::horizontal([
+        Constraint::Length(15),
+        Constraint::Length(15),
+        Constraint::Min(0),
+    ])
+    .split(rows[0]);
     button(
         frame,
         app,
         toolbar[0],
         "[r Refresh]",
         Action::Refresh,
+        palette,
+    );
+    button(
+        frame,
+        app,
+        toolbar[1],
+        "[/ Filters]",
+        Action::Filter,
         palette,
     );
     frame.render_widget(
@@ -108,7 +132,7 @@ fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
             "Read-only immutable files"
         })
         .style(palette.base().fg(palette.muted)),
-        toolbar[1],
+        toolbar[2],
     );
     let side_by_side = frame.area().width >= 120 && app.inspector;
     let panes = Layout::horizontal([
