@@ -174,3 +174,30 @@ test("narrow lane picker, keyboard card opening and selected saved phase", async
   await expect(page.getByLabel("Lane", { exact: true })).toHaveValue("on_hold");
   await expect(card).toHaveClass(/selected/);
 });
+
+test("an expired lane snapshot keeps selection and refreshes all lane cursors together", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  await page.goto(`board?selected=${uuid(103)}`);
+  await expect(page.locator("[data-task-id]")).toHaveCount(38);
+  const snapshot = [...state.snapshots.keys()][0];
+  state.expiredSnapshots.add(snapshot);
+  await page
+    .getByLabel("Queue lane")
+    .getByRole("button", { name: "Next page", exact: true })
+    .click();
+  await expect(page.getByRole("alert").first()).toContainText(
+    "Task snapshot expired",
+  );
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator(`[data-task-id="${uuid(103)}"]`)).toHaveClass(
+    /selected/,
+  );
+  await expect(
+    page.getByLabel("Queue lane").getByLabel("56 tasks", { exact: true }),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("page_queue")).toBe(false);
+  expect(state.snapshots.size).toBe(2);
+});

@@ -10,6 +10,7 @@ import type {
   TaskCard,
 } from "../../apps/formation/src/models";
 import { seedHistory } from "./history-fixture";
+import { report } from "./report-fixture";
 
 export const endpoint = "https://formation.test/control/api/v1";
 export const observed = "2026-12-07T03:00:00Z";
@@ -232,7 +233,8 @@ export async function fixture(page: Page) {
     methods: [] as string[],
     requests: [] as string[],
     failBoard: false,
-    expire: false,
+    failReport: false,
+    expiredSnapshots: new Set<string>(),
     snapshots: new Map<string, Record[]>(),
     sequence: 900,
   };
@@ -285,6 +287,10 @@ export async function fixture(page: Page) {
     const url = new URL(request.url());
     const path = url.pathname.replace("/control/api/v1/", "");
     const query = url.searchParams;
+    const requestedSnapshot =
+      query.get("snapshot") || cursors.get(query.get("cursor") || "")?.snapshot;
+    const expired =
+      requestedSnapshot && state.expiredSnapshots.has(requestedSnapshot);
     let body: unknown,
       status = 200;
     if (request.method() !== "GET") {
@@ -301,7 +307,35 @@ export async function fixture(page: Page) {
         node: null,
         public_web_bases: { hangar: null, file_store: null, formation: null },
       };
-    else if (path === "projects") {
+    else if (path === "reports") {
+      if (state.failReport) {
+        status = 503;
+        body = {
+          code: "unavailable",
+          message: "Reports temporarily unavailable",
+        };
+      } else if (expired) {
+        status = 410;
+        body = { code: "expired_snapshot", message: "Task snapshot expired" };
+      } else {
+        const snapshot = query.get("snapshot") || uuid(state.sequence++);
+        if (!state.snapshots.has(snapshot))
+          state.snapshots.set(snapshot, structuredClone(state.records));
+        try {
+          body = report(
+            state.snapshots.get(snapshot)!,
+            snapshot,
+            observed,
+            query,
+            statuses,
+            matches,
+          );
+        } catch (error) {
+          status = 422;
+          body = { code: "invalid_date_range", message: String(error) };
+        }
+      }
+    } else if (path === "projects") {
       const selected = projects
         .filter((row) =>
           row.name.toLowerCase().includes((query.get("q") || "").toLowerCase()),
@@ -318,19 +352,22 @@ export async function fixture(page: Page) {
         as_of: observed,
         snapshot: uuid(55),
       };
-    } else if (path.startsWith("projects/"))
-      body = projects.find((row) => row.id === path.split("/")[1]);
-    else if (path === "board" || path === "tasks") {
+    } else if (path.startsWith("projects/")) {
+      const project = projects.find((row) => row.id === path.split("/")[1]);
+      body = project && {
+        ...project,
+        task_count: state.records.filter(
+          (row) => row.card.project.id === project.id,
+        ).length,
+      };
+    } else if (path === "board" || path === "tasks") {
       if (state.failBoard && path === "board") {
         status = 503;
         body = {
           code: "unavailable",
           message: "Board temporarily unavailable",
         };
-      } else if (
-        state.expire &&
-        (query.has("snapshot") || query.has("cursor"))
-      ) {
+      } else if (expired) {
         status = 410;
         body = { code: "expired_snapshot", message: "Task snapshot expired" };
       } else {
