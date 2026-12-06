@@ -1,6 +1,7 @@
 """Lazy node-local provider resources; saved thread identity remains registry-owned."""
 
 import asyncio
+from contextlib import AsyncExitStack
 from pathlib import Path
 
 from hangar.coding_agent_connector.codex import Codex
@@ -13,13 +14,13 @@ PROVIDERS = {1: OpenCode, 2: Codex}
 class ConnectorRuntime:
     def __init__(self, *, env=None):
         self._providers = {}
-        self._lock = asyncio.Lock()
+        self._locks = {connector_id: asyncio.Lock() for connector_id in PROVIDERS}
         self.env = env
 
     async def provider(self, workspace: Path, *, connector_id=1):
-        async with self._lock:
-            if connector_id not in PROVIDERS:
-                raise ValueError("The runtime has not qualified this connector")
+        if connector_id not in PROVIDERS:
+            raise ValueError("The runtime has not qualified this connector")
+        async with self._locks[connector_id]:
             provider = self._providers.get(connector_id)
             if provider is not None and provider.rpc.closed:
                 await provider.close()
@@ -41,7 +42,9 @@ class ConnectorRuntime:
         return provider, session
 
     async def close(self):
-        async with self._lock:
+        async with AsyncExitStack() as stack:
+            for lock in self._locks.values():
+                await stack.enter_async_context(lock)
             providers, self._providers = self._providers, {}
             await asyncio.gather(*(provider.close() for provider in providers.values()))
 

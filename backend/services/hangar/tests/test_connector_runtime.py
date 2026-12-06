@@ -1,5 +1,6 @@
 """A thread reference is meaningful only within its immutable coding-tool binding."""
 
+import asyncio
 from types import SimpleNamespace
 
 from hangar.coding_agent_connector.runtime import ConnectorRuntime
@@ -59,3 +60,44 @@ async def test_matching_thread_references_in_different_connectors_never_share_a_
     finally:
         await runtime.close()
     assert all(provider.rpc.closed for provider in created)
+
+
+async def test_slow_connector_startup_does_not_block_access_to_another_live_tool(
+    tmp_path, monkeypatch
+):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class Provider:
+        def __init__(self):
+            self.rpc = SimpleNamespace(closed=False)
+            self.sessions = {"active": Session("active", tmp_path, [])}
+
+        async def close(self):
+            self.rpc.closed = True
+
+    async def ready(*args, **kwargs):
+        return Provider()
+
+    async def blocked(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return Provider()
+
+    monkeypatch.setattr(
+        "hangar.coding_agent_connector.runtime.PROVIDERS",
+        {
+            1: SimpleNamespace(start=ready),
+            2: SimpleNamespace(start=blocked),
+        },
+    )
+    runtime = ConnectorRuntime()
+    first = await runtime.provider(tmp_path)
+    starting = asyncio.create_task(runtime.provider(tmp_path, connector_id=2))
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        provider, session = await asyncio.wait_for(runtime.bind("active", tmp_path), 0.2)
+        assert provider is first and session.thread_id == "active"
+    finally:
+        release.set()
+        await starting
+        await runtime.close()
