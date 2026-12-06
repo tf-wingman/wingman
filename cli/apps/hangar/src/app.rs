@@ -2,7 +2,9 @@
 
 use crate::directory::{Collection, Directory};
 use crate::model::{Conversation, Record};
-use crate::{command, directory, membership, transcript, view};
+use crate::{catalog, command, directory, membership, transcript, view};
+
+mod catalog_ui;
 use anyhow::{Result, bail};
 use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
@@ -50,6 +52,8 @@ pub enum Action {
     AddNode,
     RemoveNode,
     Membership(membership::Action),
+    CatalogOpen(catalog::Mode),
+    Catalog(catalog::Action),
     Edit(FormAction),
 }
 
@@ -69,6 +73,8 @@ pub enum FormKind {
     Filters,
     Quit,
     NodeTarget,
+    CatalogValue(usize),
+    DiscardCatalog,
 }
 
 pub struct App {
@@ -91,6 +97,7 @@ pub struct App {
     pub reading: bool,
     pub search_hits: Option<(Conversation, usize)>,
     pub membership: Option<membership::Membership>,
+    pub catalog: Option<catalog::Catalog>,
     pub command: command::Command,
     pub form: Option<Form>,
     pub form_kind: FormKind,
@@ -114,9 +121,10 @@ pub struct App {
     retry_at: Option<Instant>,
     retry_delay: Duration,
     suspended_form: Option<(FormKind, Form)>,
-    membership_serial: u64,
+    dialog_serial: u64,
     membership_sender: mpsc::Sender<membership::Reply>,
     command_sender: mpsc::Sender<command::Reply>,
+    catalog_sender: mpsc::Sender<catalog::Reply>,
 }
 
 impl App {
@@ -127,6 +135,7 @@ impl App {
         transcript_sender: mpsc::Sender<transcript::Reply>,
         membership_sender: mpsc::Sender<membership::Reply>,
         command_sender: mpsc::Sender<command::Reply>,
+        catalog_sender: mpsc::Sender<catalog::Reply>,
     ) -> Result<Self> {
         let profile_path = arguments
             .config
@@ -169,6 +178,7 @@ impl App {
             reading: false,
             search_hits: None,
             membership: None,
+            catalog: None,
             command: command::Command::default(),
             form: None,
             form_kind: FormKind::Connection,
@@ -192,9 +202,10 @@ impl App {
             retry_at: None,
             retry_delay: Duration::from_secs(1),
             suspended_form: None,
-            membership_serial: 0,
+            dialog_serial: 0,
             membership_sender,
             command_sender,
+            catalog_sender,
         };
         if app.settings.url.is_some() {
             app.connect(false);
@@ -475,9 +486,9 @@ impl App {
                     self.form = Some(form);
                     bail!("Connect to Hangar first");
                 };
-                self.membership_serial += 1;
+                self.dialog_serial += 1;
                 let mut dialog =
-                    membership::Membership::new(self.membership_serial, Some(target), None);
+                    membership::Membership::new(self.dialog_serial, Some(target), None);
                 dialog.refresh(client.clone(), self.membership_sender.clone());
                 let request = dialog.probe_request(client, false)?;
                 self.command.clear_error();
@@ -485,6 +496,17 @@ impl App {
                 self.membership = Some(dialog);
                 self.keyboard_focus = None;
                 self.error = None;
+            }
+            FormKind::CatalogValue(index) => {
+                if let Some(dialog) = &mut self.catalog {
+                    dialog.set(index, form.values()[0].clone());
+                    dialog.screen = catalog::Screen::Fields;
+                }
+            }
+            FormKind::DiscardCatalog => {
+                self.catalog = None;
+                self.error = None;
+                self.command.clear_error();
             }
             FormKind::Quit => {
                 self.quit = true;
@@ -580,7 +602,13 @@ impl App {
         {
             return;
         }
-        if let Some(result) = self.command.accept(reply)
+        let result = self.command.accept(reply);
+        if let Some(result) = result.as_ref()
+            && self.catalog.is_some()
+        {
+            self.catalog_saved(result);
+        }
+        if let Some(result) = result
             && let Some(dialog) = &mut self.membership
         {
             match dialog.phase {
@@ -644,6 +672,21 @@ impl App {
 
     pub fn action(&mut self, action: Action) {
         let result: Result<()> = (|| {
+            if self.catalog.is_some() {
+                if !matches!(
+                    action,
+                    Action::Catalog(_) | Action::Back | Action::Quit | Action::Edit(_)
+                ) {
+                    bail!("Close the catalog draft before changing views or connection");
+                }
+                if self.command.locked()
+                    && !matches!(action, Action::Catalog(catalog::Action::Retry))
+                {
+                    bail!(
+                        "Resolve the original catalog command before leaving or editing its target"
+                    );
+                }
+            }
             if self.membership.is_some() {
                 if !matches!(
                     action,
@@ -711,6 +754,8 @@ impl App {
                             self.form_kind = kind;
                             self.form = Some(form);
                         }
+                    } else if self.catalog.is_some() {
+                        self.catalog_action(catalog::Action::Back)?;
                     } else if self.membership.is_some() {
                         self.membership = None;
                         self.command.clear_error();
@@ -773,7 +818,14 @@ impl App {
                 }
                 Action::Help => self.help = !self.help,
                 Action::Quit => {
-                    if self.membership.is_some() && self.form.is_none() {
+                    if self.catalog.is_some() && self.form.is_none() {
+                        self.form_kind = FormKind::Quit;
+                        self.form = Some(Form::new(
+                            "Discard catalog draft and quit?",
+                            [],
+                            "Discard and quit",
+                        ));
+                    } else if self.membership.is_some() && self.form.is_none() {
                         self.form_kind = FormKind::Quit;
                         self.form = Some(Form::new(
                             "Discard membership draft and quit?",
@@ -910,12 +962,9 @@ impl App {
                     let Some(client) = self.client.clone() else {
                         bail!("Connect to Hangar first");
                     };
-                    self.membership_serial += 1;
-                    let mut dialog = membership::Membership::new(
-                        self.membership_serial,
-                        None,
-                        Some(node.clone()),
-                    );
+                    self.dialog_serial += 1;
+                    let mut dialog =
+                        membership::Membership::new(self.dialog_serial, None, Some(node.clone()));
                     dialog.refresh(client, self.membership_sender.clone());
                     self.command.clear_error();
                     self.membership = Some(dialog);
@@ -923,6 +972,8 @@ impl App {
                     self.error = None;
                 }
                 Action::Membership(action) => self.membership_action(action)?,
+                Action::CatalogOpen(mode) => self.open_catalog(mode)?,
+                Action::Catalog(action) => self.catalog_action(action)?,
                 Action::Edit(FormAction::Submit) => self.submit_form()?,
                 Action::Edit(FormAction::Cancel) => self.action(Action::Back),
                 Action::Edit(FormAction::Focus(index)) => {
@@ -971,6 +1022,10 @@ impl App {
                 self.action(Action::Edit(action));
             }
             self.dirty = true;
+            return;
+        }
+        if self.catalog.is_some() {
+            self.catalog_key(key);
             return;
         }
         if key.code == KeyCode::Char('q') {
@@ -1105,6 +1160,18 @@ impl App {
                 }
                 self.dirty = true;
             }
+            KeyCode::Char('a') if matches!(self.section, 2 | 3) => {
+                self.action(Action::CatalogOpen(catalog::Mode::Add))
+            }
+            KeyCode::Char('c') if matches!(self.section, 2 | 3) => {
+                self.action(Action::CatalogOpen(catalog::Mode::Clone))
+            }
+            KeyCode::Char('e') if matches!(self.section, 2 | 3) => {
+                self.action(Action::CatalogOpen(catalog::Mode::Edit))
+            }
+            KeyCode::Char('d') if matches!(self.section, 2 | 3) => {
+                self.action(Action::CatalogOpen(catalog::Mode::Remove))
+            }
             KeyCode::Char('a') if self.section == 0 && !self.reading => {
                 self.action(Action::AddNode)
             }
@@ -1166,6 +1233,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
     let (transcript_sender, mut transcript_receiver) = mpsc::channel(16);
     let (membership_sender, mut membership_receiver) = mpsc::channel(16);
     let (command_sender, mut command_receiver) = mpsc::channel(16);
+    let (catalog_sender, mut catalog_receiver) = mpsc::channel(16);
     let mut app = App::new(
         arguments,
         io_sender,
@@ -1173,6 +1241,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
         transcript_sender,
         membership_sender,
         command_sender,
+        catalog_sender,
     )?;
     let mut terminal = TerminalSession::enter(app.settings.mouse)?;
     let mut events = EventStream::new();
@@ -1204,7 +1273,10 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                 Some(Ok(Event::Key(key))) if key.code == KeyCode::Char('z') && key.modifiers.contains(KeyModifiers::CONTROL) => { terminal.suspend_process()?; app.dirty = true; },
                 Some(Ok(Event::Key(key))) => app.key(key),
                 Some(Ok(Event::Resize(_, _))) => { terminal.screen.clear()?; app.pointer.clear(); app.dirty = true; },
-                Some(Ok(Event::Paste(text))) => if let Some(form) = &mut app.form { form.paste(&text); app.dirty = true; },
+                Some(Ok(Event::Paste(text))) => {
+                    if let Some(form) = &mut app.form { form.paste(&text); app.dirty = true; }
+                    else if let Some(dialog) = &mut app.catalog && let catalog::Screen::Text { buffer, focus: 0, .. } = &mut dialog.screen { buffer.insert(&text); app.dirty = true; }
+                },
                 Some(Ok(Event::Mouse(event))) if app.settings.mouse => {
                     let position = Position::new(event.column, event.row);
                     match event.kind {
@@ -1213,9 +1285,16 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                             if let Action::Edit(FormAction::Focus(index)) = action
                                 && let Some(target) = app.hits.iter().find(|target| target.action == Action::Edit(FormAction::Focus(index)))
                                 && let Some(form) = &mut app.form { form.click(index, usize::from(position.x - target.area.x), target.area.width.into()); }
+                            if action == Action::Catalog(catalog::Action::TextFocus) {
+                                app.catalog_click(position);
+                            }
                             app.action(action);
                         },
                         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if app.form.is_none() && app.palette.is_none() && !app.help && app.search_hits.is_none() => {
+                            if app.catalog.is_some() {
+                                app.catalog_move(if event.kind == MouseEventKind::ScrollDown { 3 } else { -3 });
+                                continue;
+                            }
                             if app.membership.is_some() {
                                 app.scroll_membership(if event.kind == MouseEventKind::ScrollDown { 3 } else { -3 });
                                 continue;
@@ -1232,6 +1311,11 @@ pub async fn run(arguments: Arguments) -> Result<()> {
             },
             Some(reply) = io_receiver.recv() => app.io_reply(reply),
             Some(reply) = command_receiver.recv() => app.command_reply(reply),
+            Some(reply) = catalog_receiver.recv() => {
+                if let Some(dialog) = &mut app.catalog && dialog.accept(reply) {
+                    app.pointer.clear(); app.dirty = true;
+                }
+            },
             Some(reply) = membership_receiver.recv() => {
                 if let Some(dialog) = &mut app.membership && dialog.accept(reply) {
                     app.pointer.clear(); app.dirty = true;

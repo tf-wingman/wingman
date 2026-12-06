@@ -7,6 +7,7 @@
 import argparse
 import copy
 import json
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -64,6 +65,11 @@ class FixtureServer:
     def __init__(self, certificates):
         self.instances = copy.deepcopy(FIXTURE["instances"])
         self.nodes = copy.deepcopy(FIXTURE["nodes"])
+        self.catalogs = {
+            name: copy.deepcopy(FIXTURE[name])
+            for name in ("groups", "harnesses", "templates")
+        }
+        self.drop_response = False
         self.writes = []
         self.kind = "hangar"
         self.major = 1
@@ -84,6 +90,7 @@ class FixtureServer:
                 path = url.path.removeprefix(PREFIX)
                 query = parse_qs(url.query)
                 status = 200
+                etag = '"fixture-1"'
                 if not url.path.startswith(PREFIX):
                     status, body = 404, {"message": "Unknown API prefix"}
                 elif path == "meta":
@@ -91,6 +98,28 @@ class FixtureServer:
                         "service": owner.kind,
                         "api_major": owner.major,
                     }
+                elif path in owner.catalogs:
+                    body = owner.catalog_page(path, query)
+                elif path.split("/")[0] in owner.catalogs:
+                    collection, record_id = path.split("/", 1)
+                    body = next(
+                        (
+                            item
+                            for item in owner.catalogs[collection]["items"]
+                            if item["id"] == record_id
+                        ),
+                        None,
+                    )
+                    if body is None:
+                        status, body = (
+                            404,
+                            {
+                                "code": "unknown_record",
+                                "message": "Definition unavailable",
+                            },
+                        )
+                    else:
+                        etag = f'"definition-{body.get("revision", 1)}"'
                 elif path == "nodes":
                     time.sleep(owner.delay)
                     body = owner.nodes
@@ -163,7 +192,7 @@ class FixtureServer:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
-                self.send_header("ETag", '"fixture-1"')
+                self.send_header("ETag", etag)
                 self.end_headers()
                 try:
                     self.wfile.write(data)
@@ -176,6 +205,12 @@ class FixtureServer:
                 headers = {key.lower(): value for key, value in self.headers.items()}
                 owner.writes.append((self.command, path, body, headers))
                 status, result = owner.command(self.command, path, body, headers)
+                if owner.drop_response:
+                    owner.drop_response = False
+                    self.close_connection = True
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                    self.connection.close()
+                    return
                 data = json.dumps(result).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -197,6 +232,9 @@ class FixtureServer:
         )
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         self.base = f"https://127.0.0.1:{self.server.server_port}{PREFIX.rstrip('/')}"
+
+    def catalog_page(self, path, query):
+        return self.catalogs[path]
 
     def command(self, method, path, body, headers):
         return 404, {"code": "unknown_record", "message": "Fixture command unavailable"}

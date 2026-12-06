@@ -1,6 +1,8 @@
 //! Read surfaces render remote strings as inert, bounded terminal content.
 
 use crate::app::{Action, App};
+
+mod catalog_view;
 use crate::membership::{self, Probe};
 use crate::model::{Record, reference};
 use ratatui::{
@@ -280,6 +282,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     if app.membership.is_some() {
         membership_dialog(frame, app, palette);
     }
+    if app.catalog.is_some() {
+        catalog_view::draw(frame, app, palette);
+    }
     if let Some(form) = &app.form {
         let area = centered(frame.area(), 78, (form.fields.len() as u16 * 2 + 5).min(25));
         app.hits = form
@@ -314,6 +319,12 @@ fn directory(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
     let mut controls = vec![("[r Refresh]", Action::Refresh)];
     if app.section == 0 && app.client.is_some() {
         controls.push(("[a Add node]", Action::AddNode));
+    }
+    if matches!(app.section, 2 | 3) && app.client.is_some() {
+        controls.push((
+            "[a Add definition]",
+            Action::CatalogOpen(crate::catalog::Mode::Add),
+        ));
     }
     if !app.collection().unwrap().filter_fields().is_empty() {
         controls.push(("[/ Filters]", Action::Filter));
@@ -425,6 +436,19 @@ fn directory(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
                     actions.push((
                         "[c Conversation]",
                         Action::Conversation(id.clone(), None, None),
+                    ));
+                }
+            }
+            Record::Definition(definition) => {
+                actions.push((
+                    "[c Clone]",
+                    Action::CatalogOpen(crate::catalog::Mode::Clone),
+                ));
+                if definition.origin == "custom" && definition.retired_at.is_none() {
+                    actions.push(("[e Edit]", Action::CatalogOpen(crate::catalog::Mode::Edit)));
+                    actions.push((
+                        "[d Remove]",
+                        Action::CatalogOpen(crate::catalog::Mode::Remove),
                     ));
                 }
             }
