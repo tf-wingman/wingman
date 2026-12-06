@@ -66,7 +66,8 @@ class ProjectView(WireModel):
 async def read(connection, project_id=None, *, q=None):
     rows = await (
         await connection.execute(
-            "SELECT p.*,a.label AS manager_label,l.id AS library_id "
+            "SELECT p.*,a.label AS manager_label,l.id AS library_id,"
+            "(SELECT count(*) FROM formation.task t WHERE t.project_id=p.id) AS task_count "
             "FROM formation.project p "
             "JOIN hangar.formation_instance a ON a.id=p.project_manager_id "
             "JOIN formation.library l ON l.project_id=p.id "
@@ -91,7 +92,7 @@ async def read(connection, project_id=None, *, q=None):
                 name=row["name"],
                 workspace=row["workspace"],
                 project_manager={"id": row["project_manager_id"], "label": row["manager_label"]},
-                task_count=0,
+                task_count=row["task_count"],
                 resources=resources,
                 library_id=row["library_id"],
             ).model_dump(mode="json")

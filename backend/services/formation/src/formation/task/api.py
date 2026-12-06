@@ -1,0 +1,55 @@
+"""Creation commits the first eligible dispatch; execution starts only on connector evidence."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Header, Query, Request
+from pydantic import Field
+from wingman_wire.http import representation
+from wingman_wire.models import Page, WireModel
+from wingman_wire.paging import Snapshots
+
+from formation.task.create import TaskCreate, create
+from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
+from formation.task.views import detail, history
+
+
+class HistoryQuery(WireModel):
+    limit: int = Field(default=50, ge=1, le=100)
+    cursor: str | None = None
+
+
+def configure(app):
+    router = APIRouter(prefix=app.state.settings.api_prefix)
+    app.state.capabilities.append("task_create")
+
+    @router.post("/tasks", status_code=201, response_model=TaskCreated)
+    async def create_task(
+        body: TaskCreate, request: Request, key: Annotated[str, Header(alias="Idempotency-Key")]
+    ):
+        status, result = await create(app.state.database, app.state.settings, body, key)
+        return representation(request, TaskCreated.model_validate(result), status=status)
+
+    @router.get("/tasks/{task_id}", response_model=TaskDetail)
+    async def get_task(task_id: UUID, request: Request):
+        async with app.state.database.transaction() as connection:
+            await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            result = await detail(connection, task_id)
+        return representation(request, TaskDetail.model_validate(result))
+
+    @router.get("/tasks/{task_id}/history", response_model=Page[TaskHistoryEntry])
+    async def get_history(task_id: UUID, request: Request, query: Annotated[HistoryQuery, Query()]):
+        database = app.state.database
+        async with database.transaction() as connection:
+            await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            rows = None if query.cursor else await history(connection, task_id)
+            result = await Snapshots(database).page(
+                connection,
+                {"task_history": str(task_id)},
+                rows,
+                cursor=query.cursor,
+                limit=query.limit,
+            )
+        return representation(request, Page[TaskHistoryEntry].model_validate(result))
+
+    app.include_router(router)
