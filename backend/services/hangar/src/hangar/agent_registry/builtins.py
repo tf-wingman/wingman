@@ -23,6 +23,7 @@ class BuiltinGroup(WireModel):
     code: BaseGroup
     name: str
     description: str
+    revision: int = Field(default=1, ge=1)
 
 
 class BuiltinTemplate(WireModel):

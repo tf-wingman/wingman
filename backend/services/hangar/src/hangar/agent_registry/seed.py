@@ -1,0 +1,218 @@
+"""Publish packaged definitions without modifying accepted revision snapshots."""
+
+from psycopg import sql
+from psycopg.types.json import Jsonb
+from wingman_wire.database import Database
+
+from hangar.agent_registry.builtins import BuiltinCatalog, load_catalog
+
+CATALOG_LOCK = 744931601
+
+
+async def _entity(connection, table, record_id, name, revision, *, code=None):
+    fields = {"id": record_id, "name": name, "origin_id": 1, "revision": revision}
+    if code is not None:
+        fields["code"] = code
+    await connection.execute(
+        sql.SQL("INSERT INTO {} ({}) VALUES ({}) ON CONFLICT (id) DO NOTHING").format(
+            sql.Identifier("hangar", table),
+            sql.SQL(",").join(map(sql.Identifier, fields)),
+            sql.SQL(",").join(sql.Placeholder() for _ in fields),
+        ),
+        tuple(fields.values()),
+    )
+    row = await (
+        await connection.execute(
+            sql.SQL("SELECT * FROM {} WHERE id=%s").format(sql.Identifier("hangar", table)),
+            (record_id,),
+        )
+    ).fetchone()
+    if row["origin_id"] != 1 or (code is not None and row["code"] != code):
+        raise ValueError("A packaged definition conflicts with an existing identity")
+
+
+async def _snapshot(connection, table, owner_key, owner_id, revision, body):
+    existing = await (
+        await connection.execute(
+            sql.SQL("SELECT * FROM {} WHERE {}=%s AND revision=%s").format(
+                sql.Identifier("hangar", table), sql.Identifier(owner_key)
+            ),
+            (owner_id, revision),
+        )
+    ).fetchone()
+    if existing:
+        if any(existing[key] != value for key, value in body.items()):
+            raise ValueError("A packaged definition changed without a revision increment")
+        return existing["id"], False
+    values = {owner_key: owner_id, "revision": revision, **body}
+    row = await (
+        await connection.execute(
+            sql.SQL("INSERT INTO {} ({}) VALUES ({}) RETURNING id").format(
+                sql.Identifier("hangar", table),
+                sql.SQL(",").join(map(sql.Identifier, values)),
+                sql.SQL(",").join(sql.Placeholder() for _ in values),
+            ),
+            tuple(
+                Jsonb(value) if isinstance(value, list | dict) else value
+                for value in values.values()
+            ),
+        )
+    ).fetchone()
+    return row["id"], True
+
+
+async def _members(connection, table, revision_key, revision_id, member_key, members, created):
+    if created:
+        async with connection.cursor() as cursor:
+            await cursor.executemany(
+                sql.SQL("INSERT INTO {} ({},{}) VALUES (%s,%s)").format(
+                    sql.Identifier("hangar", table),
+                    sql.Identifier(revision_key),
+                    sql.Identifier(member_key),
+                ),
+                [(revision_id, member) for member in members],
+            )
+        return
+    rows = await (
+        await connection.execute(
+            sql.SQL("SELECT {} FROM {} WHERE {}=%s").format(
+                sql.Identifier(member_key),
+                sql.Identifier("hangar", table),
+                sql.Identifier(revision_key),
+            ),
+            (revision_id,),
+        )
+    ).fetchall()
+    if {row[member_key] for row in rows} != set(members):
+        raise ValueError("Packaged compatibility changed without a revision increment")
+
+
+async def _publish(connection, table, record_id, name, revision):
+    # An older node may join after newer code published a catalog revision. It
+    # verifies its historical snapshot and leaves the newer current pointer alone.
+    await connection.execute(
+        sql.SQL(
+            "UPDATE {} SET name=%s,revision=%s,updated_at=now() WHERE id=%s AND revision<%s"
+        ).format(sql.Identifier("hangar", table)),
+        (name, revision, record_id, revision),
+    )
+
+
+async def seed_catalog(database: Database, catalog: BuiltinCatalog | None = None):
+    catalog = (catalog or load_catalog()).check_identity()
+    async with database.transaction() as connection:
+        await connection.execute("SELECT pg_advisory_xact_lock(%s)", (CATALOG_LOCK,))
+        base_groups = {
+            row["code"]: row["id"]
+            for row in await (
+                await connection.execute("SELECT id,code FROM hangar.base_group")
+            ).fetchall()
+        }
+        tools = {
+            row["code"]: row["id"]
+            for row in await (
+                await connection.execute("SELECT id,code FROM hangar.coding_tool")
+            ).fetchall()
+        }
+        # Reserve identities before their mutually referring snapshots. Current
+        # revision FKs are checked at commit, when the complete catalog exists.
+        for template in catalog.templates:
+            await _entity(
+                connection,
+                "agent_template",
+                template.id,
+                template.name,
+                template.revision,
+                code=template.code,
+            )
+            await _entity(
+                connection,
+                "harness_profile",
+                template.harness_id,
+                f"OpenCode for {template.name}",
+                template.revision,
+            )
+        for group in catalog.groups:
+            await _entity(connection, "agent_group", group.id, group.name, group.revision)
+        for template in catalog.templates:
+            revision_id, created = await _snapshot(
+                connection,
+                "agent_template_revision",
+                "template_id",
+                template.id,
+                template.revision,
+                {
+                    "name": template.name,
+                    "instructions": template.instructions,
+                    "default_model": template.default_model,
+                    "default_effort": template.default_effort,
+                    "skill_setup": [skill.model_dump() for skill in template.skill_setup],
+                    "recommended_harness_id": template.harness_id,
+                },
+            )
+            await _members(
+                connection,
+                "template_in_base_group",
+                "template_revision_id",
+                revision_id,
+                "base_group_id",
+                [base_groups[code] for code in template.base_groups],
+                created,
+            )
+            await _publish(
+                connection, "agent_template", template.id, template.name, template.revision
+            )
+            name = f"OpenCode for {template.name}"
+            revision_id, created = await _snapshot(
+                connection,
+                "harness_profile_revision",
+                "harness_id",
+                template.harness_id,
+                template.revision,
+                {
+                    "name": name,
+                    "description": f"OpenCode runtime profile for {template.name}.",
+                    "connector_id": tools["opencode"],
+                    "instructions": "",
+                    "default_model": template.default_model,
+                    "default_effort": template.default_effort,
+                },
+            )
+            await _members(
+                connection,
+                "template_in_harness_revision",
+                "harness_revision_id",
+                revision_id,
+                "template_id",
+                [template.id],
+                created,
+            )
+            await _publish(
+                connection, "harness_profile", template.harness_id, name, template.revision
+            )
+        for group in catalog.groups:
+            revision_id, created = await _snapshot(
+                connection,
+                "agent_group_revision",
+                "group_id",
+                group.id,
+                group.revision,
+                {
+                    "name": group.name,
+                    "description": group.description,
+                    "base_group_id": base_groups[group.code],
+                },
+            )
+            templates = [
+                template.id for template in catalog.templates if group.code in template.base_groups
+            ]
+            await _members(
+                connection,
+                "template_in_group_revision",
+                "group_revision_id",
+                revision_id,
+                "template_id",
+                templates,
+                created,
+            )
+            await _publish(connection, "agent_group", group.id, group.name, group.revision)
