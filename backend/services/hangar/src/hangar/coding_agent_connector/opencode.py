@@ -12,18 +12,14 @@ from hangar.coding_agent_connector.jsonrpc import (
     RequestTimeout,
 )
 from hangar.coding_agent_connector.types import (
+    Session,
     SteeringResult,
     SteeringUnsupported,
     ThreadMissing,
     TurnNotActive,
     TurnResult,
+    UnsupportedSetting,
 )
-
-
-class UnsupportedSetting(ValueError):
-    def __init__(self, field: str, message: str):
-        super().__init__(message)
-        self.field = field
 
 
 @dataclass
@@ -39,24 +35,6 @@ class ActiveTurn:
             self.started = True
             if self.on_started:
                 self.on_started()
-
-
-@dataclass
-class Session:
-    thread_id: str
-    workspace: Path
-    config_options: list[dict]
-
-    def option(self, code):
-        return next((option for option in self.config_options if option["id"] == code), None)
-
-    def value(self, code):
-        option = self.option(code)
-        return option.get("currentValue") if option else None
-
-    def choices(self, code):
-        option = self.option(code)
-        return {item["value"] for item in option.get("options", [])} if option else set()
 
 
 class OpenCode:

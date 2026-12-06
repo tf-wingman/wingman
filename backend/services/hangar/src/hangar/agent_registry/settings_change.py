@@ -11,7 +11,7 @@ from wingman_wire.models import Actor, ErrorBody, WireModel
 from hangar.agent_registry.capabilities import observe
 from hangar.agent_registry.instances import InstanceView
 from hangar.agent_registry.lifecycle import record_thread_loss
-from hangar.coding_agent_connector.opencode import ThreadMissing, UnsupportedSetting
+from hangar.coding_agent_connector.types import ThreadMissing, UnsupportedSetting
 
 
 class InstanceSettingsPatch(WireModel):

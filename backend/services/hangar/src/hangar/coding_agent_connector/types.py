@@ -1,6 +1,7 @@
 """Provider-independent turn results and control evidence."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 
@@ -14,6 +15,30 @@ class TurnNotActive(ValueError):
 
 class SteeringUnsupported(RuntimeError):
     """No control request was sent because the provider lacks steering."""
+
+
+class UnsupportedSetting(ValueError):
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field = field
+
+
+@dataclass
+class Session:
+    thread_id: str
+    workspace: Path
+    config_options: list[dict]
+
+    def option(self, code):
+        return next((option for option in self.config_options if option["id"] == code), None)
+
+    def value(self, code):
+        option = self.option(code)
+        return option.get("currentValue") if option else None
+
+    def choices(self, code):
+        option = self.option(code)
+        return {item["value"] for item in option.get("options", [])} if option else set()
 
 
 @dataclass

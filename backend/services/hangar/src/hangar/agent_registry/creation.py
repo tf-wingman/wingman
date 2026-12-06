@@ -11,7 +11,7 @@ from wingman_wire.models import ErrorBody
 from hangar.agent_registry.capabilities import observe
 from hangar.agent_registry.instances import InstanceDirectory
 from hangar.agent_registry.lifecycle import record_thread_loss
-from hangar.coding_agent_connector.opencode import ThreadMissing, UnsupportedSetting
+from hangar.coding_agent_connector.types import ThreadMissing, UnsupportedSetting
 from hangar.conversation.record import EntryDraft, append
 
 
