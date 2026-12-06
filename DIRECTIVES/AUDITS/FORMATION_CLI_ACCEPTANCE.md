@@ -8,7 +8,7 @@ preceding checkpoint, including a browser on Buran. This record follows
 | --- | --- | --- |
 | Board and Projects | Typed Project, board and lane records consume the web response fixture. All thirteen statuses retain their exact labels in six lanes. The board controller cancels superseded reads, rejects an old project/endpoint reply, retains selection and timestamp on page failure, rejects a mismatched snapshot and preserves a selected Task when it moves lanes. Pages request at most twenty-five cards; each lane retains one current page and at most sixty-four prior cursors. The installed binary now renders wide lane columns and a narrow single lane, with keyboard/mouse selection, paging, combined assignment filters, Project search/detail/board selection and resize during delayed reads. | Live service, 10,000-record, complete theme/depth and performance qualification. |
 | Task reader | Typed records retain original/effective payloads, immutable role assignments, unknown hosts, separate stop request/confirmation, linked successor and exact submission/finding/correction references. The fixture preserves different role labels when one agent acts as Tester and Fixer. The installed reader displays payloads, attachments, role pairs, exact status and saved phase. Revision-pinned history, bounded entry lookup, corrections, successor navigation and reader anchors passed the PTY history checkpoint below. | Actual-service Task history and cross-client same-snapshot qualification. |
-| Reports and Commander | The web report fixture deserializes with the two-Task cohort, two-hour median, seven daily buckets and independent status totals. Null drill-down fields are omitted from encoded filters. | Interactive Reports and Commander, mouse/keyboard drill-downs and same-snapshot comparison against web and live Formation. |
+| Reports and Commander | The web report fixture deserializes with the two-Task cohort, two-hour median, seven daily buckets and independent status totals. Null drill-down fields are omitted from encoded filters. Interactive Reports and Commander now passed the installed-client checkpoint below, including keyboard/pointer Task IDs against the browser handlers. | Actual-service report integration and same-snapshot comparison with the running web client. |
 | Config and release | The installed executable uses the shared HTTPS client, service/version guards, connection/profile form, themes, keyboard/mouse input and terminal lifecycle. The PTY read journey issued GET requests only and checked restoration of alternate screen, cursor, paste and mouse modes. | Service-local Config, real-service/remote integration, complete suspend/performance/theme qualification and final browse-only traces. |
 
 `frontend/tests/export_formation_fixture.mjs` reads the browser response handlers
@@ -70,9 +70,9 @@ PTY journey passed again, with evidence under
 Run `uv run --python 3.15 --script cli/tests/formation_read_acceptance.py
 --binary /path/to/wingman-formation --report-directory /path/to/artifacts` from
 the repository root, with the project's Node 26 toolchain available. The script
-starts and closes its owned fixture process. Reports, Commander and remote Config remain unimplemented; the complete terminal
-plan and final twelve-plan validation remain open.
-
+starts and closes its owned fixture process. At that checkpoint, Reports,
+Commander and remote Config remained unimplemented. The later checkpoints below
+record subsequent work; the full plan and final validation remain open.
 
 The Task reader checkpoint passed all seventy-seven Rust workspace tests and
 Formation Clippy with warnings denied. The installed binary passed the existing
@@ -98,3 +98,41 @@ Evidence is under `/srv/build/wingman-implementation/formation-cli-history/`:
 `fixture/requests.jsonl`. Run `cli/tests/formation_history_acceptance.py` with
 the same arguments as the read script. The fixture export still passed its
 no-write drift check; affected JavaScript ESLint and Python Ruff also passed.
+
+
+The Reports/Commander checkpoint passed all eighty-one Rust workspace tests and
+workspace Clippy with warnings denied. The installed binary passed the board,
+Project, history and report PTY journeys. Reports and Commander use the same
+HTTPS handlers as the browser fixture, without another service or webapp running.
+Their actual Formation service and physical remote checks remain open.
+
+A mouse and Enter selected the same daily bucket and Task ID at the same
+snapshot. Changing a Task afterward did not change that captured drill-down.
+The next UTC day selected the other Done Task. The two-Task Done cohort displayed
+a two-hour median; narrowing to one Assignee and its recorded host displayed a
+three-hour median. An empty completion window showed zero and no median while
+current status counts stayed independent. Invalid dates caused no request.
+Failed refresh retained the last observation. Commander showed two Projects,
+four working Tasks after the fixture mutation, two seven-day completions, and
+labeled measured zeroes. Its Project, Reports and board links were exercised.
+The report trace contained only GETs and no unsupported pagination parameter on
+aggregate endpoints.
+
+This journey exposed two issues fixed before acceptance. Refresh notices moved
+rows during a pointer click; the chart now reserves the notice row, with an
+explicit 500 ms refresh-position regression. The PTY driver stopped answering
+cursor queries once it waited for exit; it now handles those replies through
+shutdown. The exit-after-resize journey then passed with terminal modes restored.
+The preceding board and history journeys also passed with that driver change.
+
+The board now sends and validates a report's snapshot during initial capture.
+A separate regression also reproduced an invisible selected Task after refresh
+removed its card. Refresh now chooses a visible card when it cannot preserve the
+selected identity; all five board-controller tests passed after that correction.
+
+Evidence is under `/srv/build/wingman-implementation/formation-cli-report/`:
+`qualification.json`, `narrow-report.txt`, `commander-report.txt`, `run.log`,
+`rust.log` and `fixture/requests.jsonl`. Run
+`cli/tests/formation_report_acceptance.py` with the same arguments as the other
+PTY scripts. Affected Ruff, ESLint and the no-write wire fixture check passed.
+Config and the complete release/integration gates remain open.

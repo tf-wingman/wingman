@@ -12,8 +12,8 @@ measurement coverage. Each terminal client runs independently of its webapp.
 
 `wingman-formation` is in progress. Its installed client currently provides the
 read-only board, Project search/detail, Task payloads, immutable roles and
-revision-pinned history, plus connection/profile settings. Reports, Commander
-and Formation Config remain to be implemented.
+revision-pinned history, Reports, Commander and connection/profile settings.
+Formation Config remains to be implemented.
 
 ## Install and connect
 
@@ -203,3 +203,19 @@ covers repeated test/fix rounds, exact attachment hashes, immutable corrections,
 revision-pinned pages, reference failures, new-entry observation, separate stop
 request/confirmation, successor navigation and terminal Blocked. Both scripts
 record read-only request traces and check terminal restoration.
+
+
+Reports presents daily Done buckets and current status counts with exact numeric
+values. Up/Down or the wheel selects a row; Enter or clicking it opens the
+snapshot-bound board. Esc returns to the report. `/` edits participant and UTC
+date filters. Commander provides service-local totals and its published Project,
+report and board drill-downs. Explicit Refresh captures a fresh snapshot.
+
+```sh
+uv run --python 3.15 --script cli/tests/formation_report_acceptance.py --binary /path/to/wingman-formation --report-directory /tmp/wingman-formation-report
+```
+
+This fixture journey compares keyboard and pointer Task IDs, retains report
+snapshots after a Task changes, covers empty completion windows and median time,
+and checks Commander totals, measured zeroes and delayed input. Config, actual
+service/remote access and the complete terminal release checks remain open.
