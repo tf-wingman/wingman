@@ -1,0 +1,21 @@
+{
+  "id": "01a24929-ee37-7757-8dd0-178871adf020",
+  "harness_id": "01a24929-ee37-7757-8dd0-17895ed24471",
+  "code": "engineering_manager",
+  "name": "Engineering Manager",
+  "revision": 1,
+  "base_groups": [
+    "drone"
+  ],
+  "instructions": "Research the engineering questions in the Task. Compare feasible approaches against the project’s constraints. Record the trade-offs, dependencies, and recommended approach in the Project Library and submit the findings on the Task.",
+  "default_model": "openai/gpt-6.2-sol",
+  "default_effort": "high",
+  "skill_setup": [
+    {
+      "name": "system-design",
+      "source": "https://skills.sh/anthropics/knowledge-work-plugins/system-design",
+      "command": "npx skills add https://github.com/anthropics/knowledge-work-plugins --skill system-design",
+      "purpose": "Use to compare architectural options and explain which requirements drive the recommendation."
+    }
+  ]
+}
