@@ -15,13 +15,14 @@ import {
   SlidersHorizontal,
   MessagesSquare,
 } from "lucide-react";
-import { CommanderPage, ConfigPage, ServiceProvider, Shell } from "@wingman/ui";
+import { CommanderPage, ServiceProvider, Shell } from "@wingman/ui";
 import "@wingman/ui/style.css";
 import { NodesPage } from "./nodes";
 import { InstancesPage } from "./instances";
 import { CatalogPage } from "./catalog";
 import { ConversationsPage } from "./conversations";
 import { TranscriptPage } from "./transcript";
+import { HangarConfigPage } from "./config";
 
 const router = createBrowserRouter(
   createRoutesFromElements(
@@ -86,7 +87,7 @@ const router = createBrowserRouter(
         path="/harnesses/:id"
         element={<CatalogPage key="harnesses" collection="harnesses" />}
       />
-      <Route path="/config" element={<ConfigPage />} />
+      <Route path="/config" element={<HangarConfigPage />} />
       <Route path="/conversations" element={<ConversationsPage />} />
       <Route path="/conversations/:id" element={<TranscriptPage />} />
       <Route
