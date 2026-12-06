@@ -82,7 +82,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         1 => configuration(frame, app, areas.body, palette),
         2 => commander(frame, app, areas.body, palette),
         3 => frame.render_widget(Paragraph::new(format!("Connection\n\nProfile: {}\nEndpoint: {}\nCA: {}\nTheme: {}\n\nPress e to edit, s to save, r to retry. Press m for navigation.", inert(&app.profile_name), inert(app.settings.url.as_deref().unwrap_or("Not set")), inert(&app.settings.ca_file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Host trust".into())), app.settings.theme)).style(palette.base()).wrap(Wrap { trim: false }), areas.body),
-        _ => frame.render_widget(Paragraph::new("This operator surface is being connected.").style(palette.base()), areas.body),
+        _ => frame.render_widget(Paragraph::new("Unknown section. Open Menu to return to Files.").style(palette.base()), areas.body),
     }
     if app.section == 3 {
         let y = areas.body.y + areas.body.height.saturating_sub(2);
@@ -125,9 +125,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     }
     if app.help {
         app.hits.clear();
-        let area = centered(frame.area(), 76, 18);
+        let area = centered(frame.area(), 76, 24);
         frame.render_widget(Clear, area);
-        frame.render_widget(Paragraph::new("j/k or arrows  Move selection / scroll details\nEnter          Open file\nTab            Switch list / inspector\nPage Up/Down   Previous / next page\nHome/End       First / last row\nr              Refresh / reconnect\nm              Navigation\nEsc            Close details / help\nq or Ctrl-C    Quit\nCtrl-Z         Suspend and restore terminal\n\nMouse: click a row; wheel scrolls.\n? or Esc closes help.").block(Block::bordered().title("Help")).style(palette.base()).wrap(Wrap { trim: false }), area);
+        frame.render_widget(Paragraph::new("j/k or arrows  Move selection / scroll details\nEnter          Open file\nTab/Shift-Tab  Cycle controls; Enter activates\nLeft/Right     Focus list / inspector\n/              Filters and sort\nCtrl-P         Action palette\nd              Download selected original\na/n/b          Choose name / more names / first names\nPage Up/Down   Previous / next page\nHome/End       First / last row\nr              Refresh / reconnect\nm              Navigation\nEsc            Close details / help\nq or Ctrl-C    Quit\nCtrl-Z         Suspend and restore terminal\n\nMouse: click a row; wheel scrolls.\n? or Esc closes help.").block(Block::bordered().title("Help")).style(palette.base()).wrap(Wrap { trim: false }), area);
     }
     if let Some(index) = app.action_palette {
         app.hits.clear();
@@ -301,6 +301,19 @@ fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
             Action::Download,
             palette,
         );
+        button(
+            frame,
+            app,
+            Rect::new(
+                detail_area.x + 25.min(detail_area.width),
+                detail_area.y,
+                detail_area.width.saturating_sub(25).min(14),
+                1,
+            ),
+            "[Esc Back]",
+            Action::Back,
+            palette,
+        );
     }
     let paging = Layout::horizontal([
         Constraint::Length(20),
@@ -381,6 +394,20 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         aliases,
         preview
     );
+    let web = app
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.public_web_bases.get("file_store"))
+        .and_then(Option::as_deref)
+        .map(|base| {
+            format!(
+                "\n\nWeb detail\n{}/files/{}",
+                inert(base.trim_end_matches('/')),
+                inert(&file.hash)
+            )
+        })
+        .unwrap_or_default();
+    let text = text + &web;
     let content_area = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(2));
     frame.render_widget(
         Paragraph::new(text)
