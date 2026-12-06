@@ -433,6 +433,13 @@ td .subline {
 .status.unavailable {
   color: var(--bad);
 }
+.status.unknown {
+  color: var(--muted);
+}
+.status.unknown::before {
+  background: transparent;
+  border: 1px solid currentColor;
+}
 .pagination {
   display: flex;
   justify-content: space-between;
@@ -451,14 +458,16 @@ td .subline {
   padding: 64px 20px;
   color: var(--muted);
 }
-.file-workspace {
+.file-workspace,
+.record-workspace {
   display: grid;
   gap: 24px;
 }
 .catalog-panel {
   min-width: 0;
 }
-.file-workspace.has-detail {
+.file-workspace.has-detail,
+.record-workspace.has-detail {
   grid-template-columns: minmax(420px, 1fr) 350px;
   align-items: start;
 }
@@ -711,7 +720,8 @@ dialog .dialog-actions {
   }
 }
 @media (max-width: 1120px) {
-  .file-workspace.has-detail {
+  .file-workspace.has-detail,
+  .record-workspace.has-detail {
     grid-template-columns: 1fr;
   }
   .has-detail .catalog-panel {
