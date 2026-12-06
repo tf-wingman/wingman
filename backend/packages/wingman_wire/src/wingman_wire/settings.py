@@ -4,6 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import Field, SecretStr, model_validator
@@ -68,6 +69,8 @@ class Settings(WireModel):
     node_role: Literal["main", "secondary"] | None = None
     ssh_user: str | None = None
     ssh_host: str | None = None
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+    https_base: str | None = None
     formation_url: str | None = None
     file_store_url: str | None = None
     storage: StorageSettings | None = None
@@ -78,6 +81,19 @@ class Settings(WireModel):
 
     @model_validator(mode="after")
     def validate_scope(self):
+        if self.https_base:
+            endpoint = urlsplit(self.https_base)
+            if (
+                endpoint.scheme != "https"
+                or not endpoint.hostname
+                or endpoint.username is not None
+                or endpoint.password is not None
+                or endpoint.query
+                or endpoint.fragment
+            ):
+                raise ValueError(
+                    "https_base requires an HTTPS endpoint without credentials or query"
+                )
         for value in (self.api_prefix, self.path_prefix):
             if value and (not value.startswith("/") or value.endswith("/")):
                 raise ValueError("URL prefixes must start with / and have no trailing /")

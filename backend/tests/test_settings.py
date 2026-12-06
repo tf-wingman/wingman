@@ -15,3 +15,25 @@ def test_operator_settings_do_not_accept_wrong_service(tmp_path, monkeypatch):
     assert "private" not in repr(settings.database.dsn())
     with pytest.raises(ValueError, match="Expected hangar"):
         load_settings(path, "hangar")
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://host/api/v1",
+        "https://user:secret@host/api/v1",
+        "https://host/api/v1?token=secret",
+        "https://host/#fragment",
+    ],
+)
+def test_public_api_endpoint_rejects_credentials_and_query(endpoint):
+    from wingman_wire.settings import Settings
+
+    with pytest.raises(ValueError, match="https_base"):
+        Settings(
+            service="formation",
+            deployment_id=uuid4(),
+            deployment_label="Test",
+            database={"dsn_env": "UNUSED"},
+            https_base=endpoint,
+        )
