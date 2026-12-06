@@ -1,0 +1,68 @@
+.conversation-filters label {
+  flex-basis: 150px;
+}
+.conversation-hits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 300px;
+}
+.conversation-hits [aria-current="true"] {
+  text-decoration: underline;
+  font-weight: 600;
+}
+.transcript {
+  max-width: 1100px;
+}
+.transcript-entry {
+  border-top: 1px solid var(--line);
+  padding: 22px 0;
+  scroll-margin-top: 24px;
+}
+.transcript-entry.is-anchor {
+  border-left: 3px solid var(--accent);
+  padding-left: 18px;
+}
+.transcript-entry header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.transcript-entry header h2 {
+  color: var(--text);
+  margin: 0;
+  font-size: 14px;
+}
+.transcript-entry .stored-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+  tab-size: 4;
+}
+.transcript-incoming {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  position: sticky;
+  top: 12px;
+  z-index: 1;
+  pointer-events: none;
+}
+.transcript-incoming button {
+  pointer-events: auto;
+}
+.transcript-entry footer,
+.transcript-file {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--muted);
+}
+.transcript-entry footer .subline {
+  display: block;
+  margin-top: 6px;
+}

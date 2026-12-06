@@ -190,7 +190,14 @@ function InstanceInspector({ id }: { id: string }) {
               </div>
             )}
           </dl>
-          {agent.conversation_id && <CopyValue value={agent.conversation_id} />}
+          {agent.conversation_id && (
+            <>
+              <Link to={`/conversations/${agent.conversation_id}`}>
+                Open Conversation
+              </Link>
+              <CopyValue value={agent.conversation_id} />
+            </>
+          )}
         </>
       )}
     </aside>

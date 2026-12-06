@@ -8,12 +8,20 @@ import {
   RouterProvider,
   ScrollRestoration,
 } from "react-router-dom";
-import { Boxes, Network, Users, SlidersHorizontal } from "lucide-react";
+import {
+  Boxes,
+  Network,
+  Users,
+  SlidersHorizontal,
+  MessagesSquare,
+} from "lucide-react";
 import { CommanderPage, ConfigPage, ServiceProvider, Shell } from "@wingman/ui";
 import "@wingman/ui/style.css";
 import { NodesPage } from "./nodes";
 import { InstancesPage } from "./instances";
 import { CatalogPage } from "./catalog";
+import { ConversationsPage } from "./conversations";
+import { TranscriptPage } from "./transcript";
 
 const router = createBrowserRouter(
   createRoutesFromElements(
@@ -42,6 +50,11 @@ const router = createBrowserRouter(
                 to: "/harnesses",
                 label: "Harnesses",
                 icon: <SlidersHorizontal size={18} aria-hidden="true" />,
+              },
+              {
+                to: "/conversations",
+                label: "Conversations",
+                icon: <MessagesSquare size={18} aria-hidden="true" />,
               },
             ]}
           >
@@ -74,6 +87,8 @@ const router = createBrowserRouter(
         element={<CatalogPage key="harnesses" collection="harnesses" />}
       />
       <Route path="/config" element={<ConfigPage />} />
+      <Route path="/conversations" element={<ConversationsPage />} />
+      <Route path="/conversations/:id" element={<TranscriptPage />} />
       <Route
         path="/commander"
         element={
