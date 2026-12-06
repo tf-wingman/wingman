@@ -16,12 +16,14 @@ from hangar.agent_registry.node_observer import NodeObserver
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.preflight import NodePreflight
 from hangar.coding_agent_connector.runtime import OpenCodeRuntime
+from hangar.conversation import api as conversation_api
 
 
 def configure(app):
     catalog_api.configure(app)
     node_api.configure(app)
     instance_api.configure(app)
+    conversation_api.configure(app)
 
 
 @asynccontextmanager
