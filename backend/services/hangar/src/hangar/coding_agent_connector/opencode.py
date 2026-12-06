@@ -64,6 +64,23 @@ class OpenCode:
         self._external_notice = rpc.on_notification
         rpc.on_notification = self._observe
 
+    async def _session_call(self, method, params, **kwargs):
+        try:
+            return await self.rpc.call(method, params, **kwargs)
+        except RemoteError as error:
+            thread_id = params["sessionId"]
+            # Installed OpenCode also uses invalid-params for this exact missing-session
+            # response. Other invalid parameters and transport failures establish no loss.
+            confirmed_missing = (
+                error.code == -32602
+                and str(error) == f"Invalid params: session not found: {thread_id}"
+                and isinstance(error.data, dict)
+                and error.data.get("sessionId") == thread_id
+            )
+            if error.code == -32002 or confirmed_missing:
+                raise ThreadMissing(thread_id) from error
+            raise
+
     def _observe(self, method, params):
         if method == "session/update":
             update = params.get("update", {})
@@ -91,7 +108,7 @@ class OpenCode:
         turn = ActiveTurn(dispatch_id)
         self.turns[session.thread_id] = turn
         try:
-            result = await self.rpc.call(
+            result = await self._session_call(
                 "session/prompt",
                 {
                     "sessionId": session.thread_id,
@@ -123,7 +140,7 @@ class OpenCode:
         self._target_turn(session, dispatch_id)
         if not ((self.info.get("_meta") or {}).get("steering") or {}).get("supported"):
             raise RuntimeError("The installed OpenCode does not advertise steering")
-        return await self.rpc.call(
+        return await self._session_call(
             "_session/steering",
             {
                 "sessionId": session.thread_id,
@@ -173,24 +190,9 @@ class OpenCode:
         workspace = workspace.resolve(strict=True)
         supported = self.info.get("agentCapabilities", {}).get("sessionCapabilities", {})
         method = "session/resume" if "resume" in supported else "session/load"
-        try:
-            result = await self.rpc.call(
-                method, {"sessionId": thread_id, "cwd": str(workspace), "mcpServers": []}
-            )
-        except RemoteError as error:
-            # OpenCode 2.4.4 reports a missing session as invalid params, with
-            # the exact session identity in both message and structured data.
-            # Other invalid parameters, process failures and timeouts do not
-            # establish that the saved thread was lost.
-            confirmed_missing = (
-                error.code == -32602
-                and str(error) == f"Invalid params: session not found: {thread_id}"
-                and isinstance(error.data, dict)
-                and error.data.get("sessionId") == thread_id
-            )
-            if error.code == -32002 or confirmed_missing:
-                raise ThreadMissing(thread_id) from error
-            raise
+        result = await self._session_call(
+            method, {"sessionId": thread_id, "cwd": str(workspace), "mcpServers": []}
+        )
         session = Session(thread_id, workspace, result.get("configOptions", []))
         self.sessions[thread_id] = session
         return session
@@ -198,7 +200,7 @@ class OpenCode:
     async def _set(self, session: Session, code: str, value: str):
         if value not in session.choices(code):
             raise UnsupportedSetting(code, f"The installed connector does not offer {code}={value}")
-        response = await self.rpc.call(
+        response = await self._session_call(
             "session/set_config_option",
             {"sessionId": session.thread_id, "configId": code, "value": value},
         )
@@ -220,7 +222,7 @@ class OpenCode:
         return {"model": session.value("model"), "effort": session.value("effort")}
 
     async def detach(self, session: Session):
-        await self.rpc.call("session/close", {"sessionId": session.thread_id})
+        await self._session_call("session/close", {"sessionId": session.thread_id})
         self.sessions.pop(session.thread_id, None)
 
     async def close(self):

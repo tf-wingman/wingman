@@ -66,6 +66,8 @@ async def test_distinct_threads_keep_settings_after_process_restart(tmp_path):
         assert resumed.value("effort") == "low"
         await provider.rpc.call("session/delete", {"sessionId": ids[0]})
         with pytest.raises(ThreadMissing):
+            await provider.settings(resumed, model="openai/gpt-6.1-sol", effort="low")
+        with pytest.raises(ThreadMissing):
             await provider.resume_thread(ids[0], tmp_path)
     finally:
         for thread_id in ids:
