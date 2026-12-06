@@ -65,7 +65,7 @@ async def stop(database, task_id, request: TaskCommand, key):
         return 201, body
 
 
-async def establish_stop(connection, task, request):
+async def establish_stop(connection, task, request, *, terminal=False):
     task_id = task["id"]
     previous = await (
         await connection.execute(
@@ -78,13 +78,15 @@ async def establish_stop(connection, task, request):
             "INSERT INTO formation.task_entry "
             "(task_id,sequence,kind_id,actor_kind_id,actor_agent_id,"
             "from_status_id,to_status_id,payload) "
-            "VALUES (%s,%s,17,%s,%s,%s,12,%s) RETURNING id,at",
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id,at",
             (
                 task_id,
                 task["latest_sequence"] + 1,
+                19 if terminal else 17,
                 1 if request.actor.kind == "commander" else 2,
                 request.actor.id,
                 task["status_id"],
+                13 if terminal else 12,
                 Jsonb({"comment": request.reason, "attachments": []}),
             ),
         )
@@ -130,17 +132,19 @@ async def establish_stop(connection, task, request):
     )
     await connection.execute(
         "UPDATE formation.dispatch SET state_id=7,updated_at=clock_timestamp() "
-        "WHERE task_id=%s AND state_id IN (1,2,5) "
+        "WHERE task_id=%s AND state_id IN (1,2,3,5) "
+        "AND (state_id<>3 OR %s) "
         "AND (id<>%s::uuid OR %s)",
-        (task_id, task["active_dispatch_id"], prevented),
+        (task_id, terminal, task["active_dispatch_id"], prevented or terminal),
     )
     await connection.execute(
-        "UPDATE formation.task SET status_id=12,current_stop_id=%s,latest_sequence=%s,"
+        "UPDATE formation.task SET status_id=%s,current_stop_id=%s,latest_sequence=%s,"
         "active_dispatch_id=%s,updated_at=clock_timestamp() WHERE id=%s",
         (
+            13 if terminal else 12,
             stop_id,
             task["latest_sequence"] + 1,
-            None if prevented else task["active_dispatch_id"],
+            None if prevented or terminal else task["active_dispatch_id"],
             task_id,
         ),
     )
@@ -179,7 +183,7 @@ async def expire(database, *, at=None):
             )
             await connection.execute(
                 "UPDATE formation.dispatch SET state_id=7,updated_at=clock_timestamp() "
-                "WHERE task_id=%s AND state_id IN (1,2,5)",
+                "WHERE task_id=%s AND state_id IN (1,2,3,5)",
                 (task["id"],),
             )
             await connection.execute(

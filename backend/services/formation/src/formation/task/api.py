@@ -9,6 +9,7 @@ from wingman_wire.http import representation
 from wingman_wire.models import Page, WireModel
 from wingman_wire.paging import Snapshots
 
+from formation.task.cancellation import Cancellation, cancel
 from formation.task.control import TaskCommand
 from formation.task.create import TaskCreate, create
 from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
@@ -74,6 +75,17 @@ def configure(app):
         key: Annotated[str, Header(alias="Idempotency-Key")],
     ):
         status, result = await stop(app.state.database, task_id, body, key)
+        app.state.dispatcher.wake.set()
+        return representation(request, Resumed.model_validate(result), status=status)
+
+    @router.post("/tasks/{task_id}/cancellations", response_model=Resumed, status_code=201)
+    async def cancel_task(
+        task_id: UUID,
+        body: Cancellation,
+        request: Request,
+        key: Annotated[str, Header(alias="Idempotency-Key")],
+    ):
+        status, result = await cancel(app.state.database, task_id, body, key)
         app.state.dispatcher.wake.set()
         return representation(request, Resumed.model_validate(result), status=status)
 
