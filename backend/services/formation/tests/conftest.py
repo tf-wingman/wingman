@@ -129,3 +129,13 @@ def accepted_task(formation_client, project_agents):
     response = client.post("/api/v1/tasks", json=payload, headers={"Idempotency-Key": "task"})
     assert response.status_code == 201, response.text
     return response.json()
+
+
+@pytest.fixture
+def hosting_database(formation_client, project_agents):
+    database = Database(project_agents.settings)
+    formation_client.portal.call(database.open)
+    try:
+        yield database
+    finally:
+        formation_client.portal.call(database.pool.close)

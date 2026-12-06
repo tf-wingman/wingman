@@ -6,19 +6,8 @@ from uuid import uuid4
 import psycopg
 import pytest
 from hangar.task_delivery.admission import accept_initial
-from wingman_wire.database import Database
 from wingman_wire.errors import ApiError
 from wingman_wire.protocol import Dispatch
-
-
-@pytest.fixture
-def hosting_database(formation_client, project_agents):
-    database = Database(project_agents.settings)
-    formation_client.portal.call(database.open)
-    try:
-        yield database
-    finally:
-        formation_client.portal.call(database.pool.close)
 
 
 def saved_dispatch(database):
