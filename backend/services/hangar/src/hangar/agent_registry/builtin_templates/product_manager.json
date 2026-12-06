@@ -1,0 +1,27 @@
+{
+  "id": "01a24929-edd5-7161-a5c0-2f3e3179f45e",
+  "harness_id": "01a24929-edd5-7161-a5c0-2f3f72733f4d",
+  "code": "product_manager",
+  "name": "Product Manager",
+  "revision": 1,
+  "base_groups": [
+    "drone"
+  ],
+  "instructions": "Research the product, its users, and its market as assigned in the Task. Bring together user evidence, competing alternatives, and unmet needs in a Project Library document. Submit the findings on the Task, identifying which support a requirement and which assumptions still need testing.",
+  "default_model": "openai/gpt-6.2-sol",
+  "default_effort": "high",
+  "skill_setup": [
+    {
+      "name": "user-research",
+      "source": "https://skills.sh/anthropics/knowledge-work-plugins/user-research",
+      "command": "npx skills add https://github.com/anthropics/knowledge-work-plugins --skill user-research",
+      "purpose": "Use to plan a user study or synthesize interviews and usability findings."
+    },
+    {
+      "name": "competitive-intelligence",
+      "source": "https://skills.sh/anthropics/knowledge-work-plugins/competitive-intelligence",
+      "command": "npx skills add https://github.com/anthropics/knowledge-work-plugins --skill competitive-intelligence",
+      "purpose": "Use to compare competing products and document the evidence for their market positioning."
+    }
+  ]
+}
