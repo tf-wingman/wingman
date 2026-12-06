@@ -14,6 +14,7 @@ const pin = createHash("sha256")
 
 export default defineConfig({
   testDir: "tests",
+  testIgnore: ["**/hangar/**"],
   workers: 1,
   fullyParallel: false,
   use: {

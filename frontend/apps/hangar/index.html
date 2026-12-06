@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-service="hangar">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Hangar · Wingman</title>
+    <script>
+      try {
+        const saved = localStorage.getItem("wingman-hangar-theme");
+        const allowed = [
+          "material-light",
+          "material-dark",
+          "monokai-light",
+          "monokai-dark",
+          "solarized-light",
+          "solarized-dark",
+        ];
+        document.documentElement.dataset.theme = allowed.includes(saved)
+          ? saved
+          : matchMedia("(prefers-color-scheme: dark)").matches
+            ? "material-dark"
+            : "material-light";
+      } catch {
+        document.documentElement.dataset.theme = "material-light";
+      }
+    </script>
+    <script src="%BASE_URL%config.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -10,7 +10,9 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "tsc --noEmit",
     "lint": "eslint apps packages tests",
-    "test": "node tests/prepare.mjs && playwright test"
+    "test": "npm run test:file-store && npm run test:hangar",
+    "test:file-store": "node tests/prepare.mjs && playwright test",
+    "test:hangar": "playwright test --config=playwright.hangar.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
