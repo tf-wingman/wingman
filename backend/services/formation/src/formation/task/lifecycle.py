@@ -19,17 +19,9 @@ class Transition:
 def decide(task, active, request):
     role = request.role
     if request.kind == "provider_safety_stop":
-        current = task["active_dispatch_id"] == request.start_dispatch_id
-        stopped = (
-            task["status_id"] == 12 and task.get("stop_dispatch_id") == request.start_dispatch_id
-        )
-        if (
-            task["status_id"] not in (9, 10, 11, 13)
-            and active["role_id"] == ROLE_ID[role]
-            and (current or stopped)
-        ):
+        if task["status_id"] not in (9, 10, 11, 13) and active["role_id"] == ROLE_ID[role]:
             return Transition(11)
-        raise ApiError(409, "execution_mismatch", "Safety stop does not belong to current work")
+        raise ApiError(409, "execution_mismatch", "Safety stop cannot change this Task outcome")
     if (
         task["active_dispatch_id"] != request.start_dispatch_id
         or active["state_id"] != 3

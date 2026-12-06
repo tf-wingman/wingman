@@ -1,10 +1,12 @@
 """Structured provider safety stops end every role without waiting for ordinary updates."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import psycopg
 import pytest
+from formation.task.execution import delivery
 from hangar.agent_harness.runtime import AgentHarness
 from hangar.coding_agent_connector.types import TurnResult
 from hangar.task_delivery.admission import accept_start
@@ -14,10 +16,12 @@ from test_review_lifecycle import active, create_tested, finish, start
 from test_review_lifecycle import workers as workers
 from test_task_annotation import annotate
 from test_task_stop import command
+from wingman_wire.errors import ApiError
+from wingman_wire.protocol import Delivery
 
 
 @pytest.mark.parametrize("role", ["assignee", "tester", "fixer"])
-@pytest.mark.parametrize("interruption", [None, "stop"])
+@pytest.mark.parametrize("interruption", [None, "stop", "catchup"])
 def test_native_safety_blocks_the_whole_task_and_replays_without_another_turn(
     formation_client, project_agents, hosting_database, workers, database, role, interruption
 ):
@@ -66,9 +70,11 @@ def test_native_safety_blocks_the_whole_task_and_replays_without_another_turn(
     assert result["state"] == "completed" and result["error_code"] == "provider_safety_stop"
     # No ordinary WSS start acknowledgement has arrived yet. The native safety
     # result itself is conclusive; it must not wait behind steering or start a new turn.
+    if interruption == "catchup":
+        start(client, agents.settings.node_id, frame)
     appended = annotate(client, task_id, key="pending-input")
     assert appended.status_code == 201
-    if interruption:
+    if interruption == "stop":
         with psycopg.connect(database) as connection:
             connection.execute(
                 "UPDATE formation.dispatch SET first_sent_at=clock_timestamp() WHERE id=%s",
@@ -83,6 +89,29 @@ def test_native_safety_blocks_the_whole_task_and_replays_without_another_turn(
             )
         controller = StopController(hosting_database, agents.settings, harness)
         assert client.portal.call(controller.accept, stop_frame).state == "confirmed"
+    if interruption == "catchup":
+        with psycopg.connect(database) as connection:
+            update_id = connection.execute(
+                "SELECT id FROM formation.dispatch WHERE task_id=%s AND operation='update'",
+                (task_id,),
+            ).fetchone()[0]
+        client.portal.call(
+            delivery,
+            client.app.state.database,
+            agents.settings.node_id,
+            Delivery(
+                type="delivery",
+                dispatch_id=update_id,
+                agent_id=frame.agent_id,
+                state="rejected",
+                observed_at=datetime.now(UTC),
+                reason="target_finished",
+            ),
+        )
+        continued = active(database, task_id)
+        assert continued.operation == "resume" and continued.dispatch_id != frame.dispatch_id
+        with pytest.raises(ApiError, match="confirmed provider safety"):
+            client.portal.call(accept_start, hosting_database, agents.settings, continued)
     transport = LostResponse(client.app)
     outbox = TaskOutbox(
         hosting_database,

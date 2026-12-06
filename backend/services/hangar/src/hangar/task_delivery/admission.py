@@ -27,6 +27,7 @@ async def existing_delivery(connection, settings, frame, digest):
 
 
 async def require_assignment(connection, settings, frame, body):
+    await require_no_safety_stop(connection, frame.task_id)
     fenced = await (
         await connection.execute(
             "SELECT id FROM hangar.task_stop_fence "
@@ -67,6 +68,21 @@ async def require_assignment(connection, settings, frame, body):
         )
 
 
+async def require_no_safety_stop(connection, task_id):
+    safety = await (
+        await connection.execute(
+            "SELECT t.id FROM hangar.thread_turn t "
+            "JOIN hangar.task_delivery d ON d.dispatch_id=t.request_id "
+            "WHERE d.task_id=%s AND t.error_code='provider_safety_stop' LIMIT 1",
+            (task_id,),
+        )
+    ).fetchone()
+    if safety:
+        raise ApiError(
+            409, "provider_safety_stop", "This Task has a confirmed provider safety stop"
+        )
+
+
 async def accept_start(database, settings, frame: Dispatch, *, files=None):
     body = frame.model_dump(mode="json")
     digest = fingerprint(body)
@@ -92,6 +108,8 @@ async def accept_start(database, settings, frame: Dispatch, *, files=None):
             return existing
         await require_assignment(connection, settings, frame, body)
         instance = await bound_instance(connection, settings, frame.agent_id)
+        # A prior turn can complete while this admission waits for the instance row.
+        await require_no_safety_stop(connection, frame.task_id)
         if instance and instance["status_id"] in (3, 5):
             raise ApiError(
                 503,

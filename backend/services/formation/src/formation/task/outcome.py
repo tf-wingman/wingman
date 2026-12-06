@@ -71,9 +71,7 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
             return replay
         task = await (
             await connection.execute(
-                "SELECT t.*,s.prior_dispatch_id AS stop_dispatch_id "
-                "FROM formation.task t LEFT JOIN formation.task_stop s ON s.id=t.current_stop_id "
-                "WHERE t.id=%s FOR UPDATE OF t",
+                "SELECT * FROM formation.task WHERE id=%s FOR UPDATE",
                 (task_id,),
             )
         ).fetchone()
