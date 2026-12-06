@@ -3,9 +3,11 @@
 import asyncio
 
 from wingman_wire.database import Receipt
+from wingman_wire.errors import ApiError
 
 from hangar.agent_registry.creation import InstanceCreation
-from hangar.agent_registry.instances import InstanceDirectory
+from hangar.agent_registry.gateway import NodeGateway
+from hangar.agent_registry.instances import InstanceDirectory, InstanceView
 from hangar.agent_registry.spawning import reserve
 
 
@@ -16,8 +18,37 @@ class InstanceCommands:
         self.directory = InstanceDirectory(settings)
         self.creation = InstanceCreation(database, settings, runtime)
         self.wake = asyncio.Event()
+        self.gateway = NodeGateway(database, settings)
 
     async def create(self, request, key):
+        if request.node_id != self.settings.node_id:
+            status, body = await self.gateway.call(
+                request.node_id, "POST", "instances", body=request.model_dump(mode="json"), key=key
+            )
+            if status in (201, 202):
+                try:
+                    result = InstanceView.model_validate(body)
+                    if (
+                        result.node.id != request.node_id
+                        or result.group.id != request.group_id
+                        or result.template.id != request.template_id
+                        or result.harness.id != request.harness_id
+                    ):
+                        raise ValueError("Mismatched instance binding")
+                except ValueError as error:
+                    raise ApiError(
+                        503,
+                        "node_api_mismatch",
+                        "The hosting node returned an incompatible instance",
+                    ) from error
+                return status, result.model_dump(mode="json")
+            if status < 400:
+                raise ApiError(
+                    503,
+                    "node_api_mismatch",
+                    "The hosting node returned an unexpected create response",
+                )
+            return status, body
         receipt = Receipt(
             self.database, request.actor, "create_instance", key, request.model_dump(mode="json")
         )

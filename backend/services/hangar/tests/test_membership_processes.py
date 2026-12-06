@@ -1,5 +1,6 @@
 """Real SSH approval and TLS membership across two isolated hostname namespaces."""
 
+import asyncio
 import getpass
 import os
 import shutil
@@ -58,6 +59,7 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
     processes = []
     logs = []
     nodes = []
+    native_threads = []
 
     def launch(node):
         log = (tmp_path / f"{node['role']}-{len(logs)}.log").open("w+")
@@ -176,6 +178,48 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
         expected = commander.get("nodes").json()["items"]
         assert len(expected) == 2
         assert secondary["client"].get("nodes").json()["items"] == expected
+        if os.environ.get("WINGMAN_TEST_OPENCODE") == "1":
+            template = next(
+                row
+                for row in commander.get("templates").json()["items"]
+                if row["code"] == "backend_developer"
+            )
+            group = next(
+                row
+                for row in commander.get("groups").json()["items"]
+                if row["base_group"] == "drone"
+            )
+            for node in nodes:
+                workspace = tmp_path / (node["role"] + "-workspace")
+                workspace.mkdir()
+                payload = {
+                    "actor": {"kind": "commander"},
+                    "node_id": node["id"],
+                    "label": node["role"] + " worker",
+                    "group_id": group["id"],
+                    "template_id": template["id"],
+                    "harness_id": template["recommended_profile"]["id"],
+                    "workspace": str(workspace),
+                    "model": "openai/gpt-6.1-terra",
+                    "effort": "low",
+                }
+                created = commander.post(
+                    "instances", json=payload, headers={"Idempotency-Key": node["role"] + "-worker"}
+                )
+                assert created.status_code in (201, 202), created.text
+                instance = created.json()
+                for _ in range(100):
+                    instance = commander.get("instances/" + instance["id"]).json()
+                    if instance["status"] == "idle":
+                        break
+                    time.sleep(0.05)
+                assert instance["status"] == "idle" and instance["node"]["id"] == node["id"], (
+                    instance
+                )
+                native_threads.append(instance["thread_ref"])
+                assert secondary["client"].get("instances/" + instance["id"]).json() == instance
+            assert len(set(native_threads)) == 2
+            expected = commander.get("nodes").json()["items"]
         os.killpg(processes[-1].pid, signal.SIGTERM)
         processes[-1].wait(timeout=10)
         launch(secondary)
@@ -194,3 +238,16 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
             node["client"].close()
         for log in logs:
             log.close()
+        if native_threads:
+            from hangar.coding_agent_connector.runtime import OpenCodeRuntime
+
+            async def remove_test_threads():
+                runtime = OpenCodeRuntime()
+                try:
+                    provider = await runtime.provider(tmp_path)
+                    for thread_ref in native_threads:
+                        await provider.rpc.call("session/delete", {"sessionId": thread_ref})
+                finally:
+                    await runtime.close()
+
+            asyncio.run(remove_test_threads())
