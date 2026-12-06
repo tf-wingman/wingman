@@ -79,13 +79,8 @@ class Receipt:
         self.fingerprint = fingerprint(request)
         self.id = None
 
-    async def begin(self, connection: AsyncConnection) -> tuple[int, dict] | None:
-        lock = hashlib.sha256(
-            canonical([self.database.schema, self.actor_key, self.operation, self.key]).encode()
-        ).digest()[:8]
-        await connection.execute(
-            "SELECT pg_advisory_xact_lock(%s)", (int.from_bytes(lock, signed=True),)
-        )
+    async def lookup(self, connection: AsyncConnection) -> tuple[int, dict] | None:
+        """Read a committed result without reserving a command owned by another runtime."""
         row = await (
             await connection.execute(
                 sql.SQL(
@@ -102,6 +97,18 @@ class Receipt:
                     503, "operation_pending", "Operation needs reconciliation", retryable=True
                 )
             return row["response_status"], row["response_body"]
+        return None
+
+    async def begin(self, connection: AsyncConnection) -> tuple[int, dict] | None:
+        lock = hashlib.sha256(
+            canonical([self.database.schema, self.actor_key, self.operation, self.key]).encode()
+        ).digest()[:8]
+        await connection.execute(
+            "SELECT pg_advisory_xact_lock(%s)", (int.from_bytes(lock, signed=True),)
+        )
+        replay = await self.lookup(connection)
+        if replay:
+            return replay
         self.id = (
             await (
                 await connection.execute(
