@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { endpoint, fixture, nodes } from "./fixture";
+import { endpoint, fixture, nodes, themes, initialTheme } from "./fixture";
 
 function respond(route: Route, body: unknown, status = 200, etag?: string) {
   return route.fulfill({
@@ -65,13 +65,11 @@ async function configFixture(page: Page) {
           ],
           drift: {
             different: true,
-            observed_nodes: nodes
-              .slice(0, 2)
-              .map((node, index) => ({
-                node: { id: node.id, label: `owner@${node.ssh.host}` },
-                handles: { discord: index ? "different-handle" : "commander" },
-                observed_at: "2026-12-06T08:00:00Z",
-              })),
+            observed_nodes: nodes.slice(0, 2).map((node, index) => ({
+              node: { id: node.id, label: `owner@${node.ssh.host}` },
+              handles: { discord: index ? "different-handle" : "commander" },
+              observed_at: "2026-12-06T08:00:00Z",
+            })),
             unknown_nodes: [
               {
                 node: { id: nodes[2].id, label: "owner@endurance" },
@@ -132,65 +130,80 @@ async function configFixture(page: Page) {
   return state;
 }
 
-test("node-targeted Config displays drift, retains a conflicting draft and confirms the exact effective revision", async ({
-  page,
-}) => {
-  const state = await configFixture(page);
-  await page.goto("config");
-  await expect(page.getByLabel("Commander handle drift")).toContainText(
-    "Mappings differ",
-  );
-  await expect(page.getByLabel("Commander handle drift")).toContainText(
-    "Unknown · Offline",
-  );
-  await page
-    .getByRole("combobox", { name: "Target node", exact: true })
-    .selectOption(nodes[1].id);
-  await expect(
-    page.getByRole("heading", {
-      name: "owner@endeavour · Revision 1",
-      exact: true,
-    }),
-  ).toBeVisible();
-  const setting = page.getByLabel("Heartbeat interval (seconds)");
-  await setting.fill("13");
-  await expect(
-    page.getByRole("combobox", { name: "Target node", exact: true }),
-  ).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: "Connect", exact: true }),
-  ).toBeDisabled();
-  state.conflict = true;
-  await page
-    .getByRole("button", { name: "Review changes", exact: true })
-    .click();
-  await expect(page.getByRole("dialog")).toContainText("owner@endeavour");
-  await expect(page.getByRole("dialog")).toContainText(nodes[1].id);
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText(
-    "Config changed since it was read",
-  );
-  await expect(setting).toHaveValue("13");
-  await page
-    .getByRole("button", { name: "Review changes", exact: true })
-    .click();
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText(
-    "Configuration applied and read back",
-  );
-  await expect(
-    page.getByRole("heading", {
-      name: "owner@endeavour · Revision 3",
-      exact: true,
-    }),
-  ).toBeVisible();
-  expect(state.values.get(nodes[0].id)).toEqual({ revision: 1, heartbeat: 10 });
-  expect(state.values.get(nodes[1].id)).toEqual({ revision: 3, heartbeat: 13 });
-  expect(state.commands[0].body.target.id).toBe(nodes[1].id);
-  expect(state.commands[1].key).not.toBe(state.commands[0].key);
-  expect(state.commands[1].etag).toBe(`"config-${nodes[1].id}-2"`);
-});
+for (const theme of themes) {
+  test(`${theme} node-targeted Config displays drift, retains a conflicting draft and confirms the exact effective revision`, async ({
+    page,
+  }, info) => {
+    const state = await configFixture(page);
+    await initialTheme(page, theme);
+    await page.goto("config");
+    await expect(page.getByLabel("Commander handle drift")).toContainText(
+      "Mappings differ",
+    );
+    await expect(page.getByLabel("Commander handle drift")).toContainText(
+      "Unknown · Offline",
+    );
+    await page
+      .getByRole("combobox", { name: "Target node", exact: true })
+      .selectOption(nodes[1].id);
+    await expect(
+      page.getByRole("heading", {
+        name: "owner@endeavour · Revision 1",
+        exact: true,
+      }),
+    ).toBeVisible();
+    const setting = page.getByLabel("Heartbeat interval (seconds)");
+    await setting.fill("13");
+    await expect(
+      page.getByRole("combobox", { name: "Target node", exact: true }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Connect", exact: true }),
+    ).toBeDisabled();
+    state.conflict = true;
+    await page
+      .getByRole("button", { name: "Review changes", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toContainText("owner@endeavour");
+    await expect(page.getByRole("dialog")).toContainText(nodes[1].id);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.screenshot({ path: info.outputPath("config-review-wide.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.screenshot({
+      path: info.outputPath("config-review-narrow.png"),
+    });
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      "Config changed since it was read",
+    );
+    await expect(setting).toHaveValue("13");
+    await page
+      .getByRole("button", { name: "Review changes", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText(
+      "Configuration applied and read back",
+    );
+    await expect(
+      page.getByRole("heading", {
+        name: "owner@endeavour · Revision 3",
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(state.values.get(nodes[0].id)).toEqual({
+      revision: 1,
+      heartbeat: 10,
+    });
+    expect(state.values.get(nodes[1].id)).toEqual({
+      revision: 3,
+      heartbeat: 13,
+    });
+    expect(state.commands[0].body.target.id).toBe(nodes[1].id);
+    expect(state.commands[1].key).not.toBe(state.commands[0].key);
+    expect(state.commands[1].etag).toBe(`"config-${nodes[1].id}-2"`);
+  });
+}
 
 test("an uncertain Config response locks its target and retries the original command", async ({
   page,
