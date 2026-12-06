@@ -14,7 +14,8 @@
     "test:file-store": "node tests/prepare.mjs && playwright test",
     "test:hangar": "playwright test --config=playwright.hangar.config.ts",
     "test:hangar:live": "uv run --project ../backend python tests/live_hangar.py",
-    "test:formation": "playwright test --config=playwright.formation.config.ts"
+    "test:formation": "playwright test --config=playwright.formation.config.ts",
+    "test:formation:live": "uv run --project ../backend python tests/live_formation.py"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

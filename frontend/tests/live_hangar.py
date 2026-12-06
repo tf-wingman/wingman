@@ -61,8 +61,9 @@ class WebFleet(NativeFleet):
 
 
 class WebHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, api_base, **kwargs):
+    def __init__(self, *args, api_base, web_prefix="/hangar-console/", **kwargs):
         self.api_base = api_base
+        self.web_prefix = web_prefix
         super().__init__(*args, **kwargs)
 
     def log_message(self, *_):
@@ -70,10 +71,10 @@ class WebHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
-        if not path.startswith("/hangar-console/"):
+        if not path.startswith(self.web_prefix):
             self.send_error(404)
             return
-        relative = path.removeprefix("/hangar-console/")
+        relative = path.removeprefix(self.web_prefix)
         if relative == "config.js":
             body = f"window.WINGMAN_CONFIG = {json.dumps({'apiBase': self.api_base})};".encode()
             self.send_response(200)
