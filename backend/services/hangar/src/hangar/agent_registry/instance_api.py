@@ -3,18 +3,38 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 from wingman_wire.http import representation
 from wingman_wire.models import Page
 from wingman_wire.paging import Snapshots
 
 from hangar.agent_registry.instances import InstanceDirectory, InstanceQuery, InstanceView
+from hangar.agent_registry.spawning import SpawnRequest
 
 
 def configure(app):
-    app.state.capabilities.append("instance_directory")
+    app.state.capabilities.extend(["instance_directory", "instance_create"])
     router = APIRouter(prefix=app.state.settings.api_prefix)
     directory = InstanceDirectory(app.state.settings)
+
+    @router.post(
+        "/instances",
+        response_model=InstanceView,
+        status_code=201,
+        responses={
+            202: {
+                "model": InstanceView,
+                "description": "Reserved instance awaiting provider confirmation",
+            }
+        },
+    )
+    async def create_instance(
+        request: Request,
+        body: SpawnRequest,
+        idempotency_key: Annotated[str, Header(min_length=1, max_length=200)],
+    ):
+        status, result = await app.state.instance_commands.create(body, idempotency_key)
+        return representation(request, result, status=status)
 
     @router.get("/instances", response_model=Page[InstanceView])
     async def list_instances(request: Request, query: Annotated[InstanceQuery, Query()]):

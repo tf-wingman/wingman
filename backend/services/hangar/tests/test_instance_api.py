@@ -1,8 +1,11 @@
 """Instance inspection keeps bound labels and snapshot pages after later changes."""
 
+import os
+import time
 from uuid import UUID, uuid4
 
 import psycopg
+import pytest
 from fastapi.testclient import TestClient
 from hangar.app import create_app
 from wingman_wire.settings import load_settings
@@ -124,3 +127,93 @@ def test_instance_pages_filters_and_historical_binding(database, tmp_path, monke
         assert client.get(base + "?status=made_up").status_code == 422
         assert client.get(base + "?unknown_filter=1").status_code == 422
         assert UUID(bound["conversation_id"])
+
+
+@pytest.mark.skipif(
+    os.environ.get("WINGMAN_TEST_OPENCODE") != "1",
+    reason="Enable installed OpenCode API integration",
+)
+def test_create_two_native_instances_and_replay_after_restart(database, tmp_path, monkeypatch):
+    monkeypatch.setenv("WINGMAN_INSTANCE_CREATE_DSN", database)
+    config = tmp_path / "hangar.toml"
+    node_id, cluster_id = uuid4(), uuid4()
+    config.write_text(
+        f'service="hangar"\ndeployment_id="{uuid4()}"\ndeployment_label="Create test"\n'
+        f'node_id="{node_id}"\ncluster_id="{cluster_id}"\nnode_role="main"\n'
+        'ssh_user="owner"\nssh_host="main"\n[database]\ndsn_env="WINGMAN_INSTANCE_CREATE_DSN"\n'
+    )
+    settings = load_settings(config, "hangar")
+    refs = []
+    payloads = []
+    try:
+        with TestClient(create_app(settings, config)) as client:
+            template = next(
+                row
+                for row in client.get("/api/v1/templates").json()["items"]
+                if row["code"] == "backend_developer"
+            )
+            group = next(
+                row
+                for row in client.get("/api/v1/groups").json()["items"]
+                if row["base_group"] == "drone"
+            )
+            for index in range(2):
+                payload = {
+                    "actor": {"kind": "commander"},
+                    "node_id": str(node_id),
+                    "label": f"Worker {index}",
+                    "group_id": group["id"],
+                    "template_id": template["id"],
+                    "harness_id": template["recommended_profile"]["id"],
+                    "workspace": str(tmp_path),
+                    "model": "openai/gpt-6.1-terra",
+                    "effort": "low",
+                }
+                headers = {"Idempotency-Key": f"worker-{index}"}
+                response = client.post("/api/v1/instances", json=payload, headers=headers)
+                assert response.status_code in (201, 202), response.text
+                row = response.json()
+                for _ in range(100):
+                    row = client.get("/api/v1/instances/" + row["id"]).json()
+                    if row["status"] == "idle":
+                        break
+                    time.sleep(0.05)
+                assert row["status"] == "idle", row
+                refs.append(row)
+                payloads.append(payload)
+                replay = client.post("/api/v1/instances", json=payload, headers=headers)
+                assert replay.status_code == 201 and replay.json()["id"] == row["id"]
+                assert row["conversation_id"] and row["bound_revisions"]["template"] == 1
+                assert row["model"] == "openai/gpt-6.1-terra" and row["effort"] == "low"
+            assert refs[0]["thread_ref"] != refs[1]["thread_ref"]
+            assert refs[0]["conversation_id"] != refs[1]["conversation_id"]
+            assert client.get("/health/ready").status_code == 200
+        with TestClient(create_app(settings, config)) as client:
+            for index, row in enumerate(refs):
+                read = client.get("/api/v1/instances/" + row["id"]).json()
+                assert read == row
+                replay = client.post(
+                    "/api/v1/instances",
+                    json=payloads[index],
+                    headers={"Idempotency-Key": f"worker-{index}"},
+                )
+                assert replay.status_code == 201 and replay.json() == row
+            assert len(client.get("/api/v1/instances").json()["items"]) == 2
+    finally:
+        # Only the two native sessions created by this isolated test are removed.
+        import asyncio
+        from pathlib import Path
+
+        from hangar.coding_agent_connector.runtime import OpenCodeRuntime
+
+        async def cleanup():
+            runtime = OpenCodeRuntime()
+            try:
+                provider = await runtime.provider(Path(tmp_path))
+                for row in refs:
+                    await provider.rpc.call("session/delete", {"sessionId": row["thread_ref"]})
+            finally:
+                await runtime.close()
+
+        if refs:
+            asyncio.run(cleanup())

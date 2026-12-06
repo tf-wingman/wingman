@@ -1,5 +1,6 @@
 """Create once, bind immediately, and reconcile known threads after process restart."""
 
+import asyncio
 import hashlib
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,6 +19,7 @@ class InstanceCreation:
         self.settings = settings
         self.runtime = runtime
         self.directory = InstanceDirectory(settings)
+        self.capacity = asyncio.Semaphore(max(1, min(4, settings.database.pool_max // 2)))
 
     @asynccontextmanager
     async def claim(self, instance_id):
@@ -112,6 +114,10 @@ class InstanceCreation:
             return await self.result(connection, job, 202, body)
 
     async def process(self, instance_id):
+        async with self.capacity:
+            return await self._process(instance_id)
+
+    async def _process(self, instance_id):
         async with self.claim(instance_id) as connection:
             if connection is None:
                 return None

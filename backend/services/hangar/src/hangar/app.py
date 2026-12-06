@@ -1,5 +1,6 @@
 """Independent hangar HTTP entry point."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -9,9 +10,11 @@ from wingman_wire.settings import Settings
 
 from hangar.agent_registry import api as catalog_api
 from hangar.agent_registry import instance_api, node_api
+from hangar.agent_registry.instance_commands import InstanceCommands
 from hangar.agent_registry.node_commands import NodeCommands
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.preflight import NodePreflight
+from hangar.coding_agent_connector.runtime import OpenCodeRuntime
 
 
 def configure(app):
@@ -26,7 +29,19 @@ async def lifespan(app):
         app.state.nodes = NodeDirectory(app.state.database, app.state.settings)
         await app.state.nodes.initialize()
         app.state.node_commands = NodeCommands(app.state.nodes, NodePreflight(app.state.settings))
-        yield
+        runtime = OpenCodeRuntime()
+        app.state.runtime = runtime
+        app.state.instance_commands = InstanceCommands(
+            app.state.database, app.state.settings, runtime
+        )
+        worker = asyncio.create_task(app.state.instance_commands.run())
+        app.state.supervisors.append(worker)
+        try:
+            yield
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+            await runtime.close()
 
 
 def create_app(settings: Settings, config_path: Path) -> FastAPI:
