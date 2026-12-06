@@ -30,6 +30,13 @@ async def local_blockers(connection, node_id):
     )
     for kind, query in [
         (
+            "chat_message",
+            "SELECT m.id,a.label FROM hangar.inbound_message m "
+            "JOIN hangar.inbound_delivery d ON d.message_id=m.id "
+            "JOIN hangar.agent_instance a ON a.id=m.instance_id "
+            "WHERE a.node_id=%s AND d.state_id<>3 ORDER BY m.arrival_sequence",
+        ),
+        (
             "turn",
             "SELECT t.request_id AS id,a.label FROM hangar.thread_turn t "
             "JOIN hangar.agent_instance a ON a.id=t.instance_id "

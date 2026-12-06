@@ -30,7 +30,12 @@ class AgentHarness:
         self.files = files or AttachmentCache(settings)
 
     async def commander_text(self, request, *, timeout=None):
-        await accept_commander_text(self.database, self.settings, request)
+        await accept_commander_text(
+            self.database,
+            self.settings,
+            request,
+            attachment_directory=getattr(self.files, "directory", None),
+        )
         return await self.process(request.request_id, timeout=timeout)
 
     async def process(self, request_id, *, timeout=None):
@@ -202,6 +207,7 @@ class AgentHarness:
                 text=result.text,
                 attachments=attachments,
                 provider_turn_ref=result.message_id,
+                source_message_id=turn.get("source_message_id"),
                 task_id=turn["task_id"],
                 dispatch_id=turn["dispatch_id"],
             )
@@ -252,6 +258,7 @@ class AgentHarness:
                     text=text,
                     attachments=[],
                     provider_turn_ref=result.message_id,
+                    source_message_id=turn.get("source_message_id"),
                     task_id=turn["task_id"],
                     dispatch_id=turn["dispatch_id"],
                 ),
@@ -288,6 +295,7 @@ class AgentHarness:
                     actor={"kind": "system"},
                     text=text,
                     attachments=[],
+                    source_message_id=turn.get("source_message_id"),
                     task_id=turn["task_id"],
                     dispatch_id=turn["dispatch_id"],
                 ),

@@ -3,25 +3,35 @@
 import hashlib
 from uuid import UUID
 
-from pydantic import Field
-from wingman_wire.database import fingerprint
+from pydantic import Field, model_validator
+from wingman_wire.database import canonical, fingerprint
 from wingman_wire.errors import ApiError
-from wingman_wire.models import WireModel
+from wingman_wire.models import Attachment, WireModel
 
+from hangar.chat_adapter.inbox import next_ready
 from hangar.conversation.record import EntryDraft, append
+from hangar.task_delivery.files import AttachmentCache
 
 
 class CommanderText(WireModel):
     request_id: UUID
     instance_id: UUID
-    text: str = Field(min_length=1)
+    text: str
+    attachments: list[Attachment] = Field(default_factory=list)
+    source_message_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def content(self):
+        if not self.text and not self.attachments:
+            raise ValueError("Supply message text or an attachment")
+        return self
 
 
 async def read(connection, request_id, node_id):
     row = await (
         await connection.execute(
             "SELECT t.*,s.code AS state,v.id AS conversation_id,i.text AS prompt,"
-            "i.task_id,i.dispatch_id,"
+            "i.task_id,i.dispatch_id,i.source_message_id,"
             "a.workspace,a.node_id,b.provider_thread_ref,o.text AS output "
             "FROM hangar.thread_turn t JOIN hangar.turn_state s ON s.id=t.state_id "
             "JOIN hangar.agent_instance a ON a.id=t.instance_id "
@@ -71,8 +81,10 @@ async def bound_instance(connection, settings, instance_id):
     return instance
 
 
-async def accept_commander_text(database, settings, request: CommanderText):
-    digest = fingerprint(request.model_dump(mode="json"))
+async def accept_commander_text(
+    database, settings, request: CommanderText, *, attachment_directory=None
+):
+    digest = fingerprint(request.model_dump(mode="json", exclude_defaults=True))
     key = int.from_bytes(hashlib.sha256(str(request.request_id).encode()).digest()[:8], signed=True)
     async with database.transaction() as connection:
         await connection.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
@@ -106,14 +118,43 @@ async def accept_commander_text(database, settings, request: CommanderText):
         ).fetchone()
         if active:
             raise ApiError(409, "turn_pending", "A turn is already pending, active or uncertain")
+        if request.source_message_id:
+            source = await next_ready(connection, request.instance_id)
+            if source is None or source["id"] != request.source_message_id:
+                raise ApiError(
+                    409, "message_not_ready", "Earlier input or attached files are pending"
+                )
+            if source["text"] != request.text or source["attachments"] != [
+                item.model_dump(mode="json") for item in request.attachments
+            ]:
+                raise ApiError(
+                    409, "source_message_mismatch", "Use the exact original DM and files"
+                )
+        text = request.text
+        if request.attachments:
+            cache = AttachmentCache(settings)
+            directory = (
+                attachment_directory if attachment_directory is not None else cache.directory
+            )
+            text += "\n\nLocal attachments:\n" + canonical(
+                [
+                    {
+                        "hash": item.hash,
+                        "filename": item.filename,
+                        "path": str(directory / item.hash),
+                    }
+                    for item in request.attachments
+                ]
+            )
         entry = await append(
             connection,
             instance["conversation_id"],
             EntryDraft(
                 kind="input",
                 actor={"kind": "commander"},
-                text=prepare(instance, request.text),
-                attachments=[],
+                text=prepare(instance, text),
+                attachments=request.attachments,
+                source_message_id=request.source_message_id,
             ),
         )
         await connection.execute(
@@ -129,4 +170,10 @@ async def accept_commander_text(database, settings, request: CommanderText):
                 instance["effort"],
             ),
         )
+        if request.source_message_id:
+            await connection.execute(
+                "UPDATE hangar.inbound_delivery SET state_id=3,prepared_entry_id=%s,"
+                "updated_at=clock_timestamp() WHERE message_id=%s AND state_id=2",
+                (entry["id"], request.source_message_id),
+            )
         return await read(connection, request.request_id, settings.node_id)
