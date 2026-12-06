@@ -1,5 +1,6 @@
 //! Formation's read-only board, Project and Task contracts.
 
+pub mod analytics;
 pub mod app;
 pub mod board;
 pub mod model;
