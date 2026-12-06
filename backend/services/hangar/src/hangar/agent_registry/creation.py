@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from wingman_wire.models import ErrorBody
 
 from hangar.agent_registry.instances import InstanceDirectory
+from hangar.agent_registry.lifecycle import record_thread_loss
 from hangar.coding_agent_connector.opencode import ThreadMissing, UnsupportedSetting
 from hangar.conversation.record import EntryDraft, append
 
@@ -61,7 +62,9 @@ class InstanceCreation:
                 ).fetchone()
                 return receipt["response_status"], receipt["response_body"]
             # Repeated recovery records one condition until new evidence changes it.
-            if job["failure_code"] != code:
+            if code == "thread_lost":
+                await record_thread_loss(connection, job["instance_id"], self.settings.node_id)
+            elif job["failure_code"] != code:
                 await append(
                     connection,
                     job["conversation_id"],
@@ -82,13 +85,14 @@ class InstanceCreation:
                 (code, job["creation_id"]),
             )
             status = 6 if terminal else 5 if job["attempted_at"] else 1
-            await connection.execute(
-                "UPDATE hangar.agent_instance SET status_id=%s,revision=revision+1,"
-                "ended_at=CASE WHEN %s THEN clock_timestamp() ELSE NULL END,"
-                "end_reason=CASE WHEN %s THEN %s ELSE NULL END,observed_at=clock_timestamp(),"
-                "updated_at=clock_timestamp() WHERE id=%s",
-                (status, terminal, terminal, code, job["instance_id"]),
-            )
+            if code != "thread_lost":
+                await connection.execute(
+                    "UPDATE hangar.agent_instance SET status_id=%s,revision=revision+1,"
+                    "ended_at=CASE WHEN %s THEN clock_timestamp() ELSE NULL END,"
+                    "end_reason=CASE WHEN %s THEN %s ELSE NULL END,observed_at=clock_timestamp(),"
+                    "updated_at=clock_timestamp() WHERE id=%s",
+                    (status, terminal, terminal, code, job["instance_id"]),
+                )
             if terminal:
                 body = ErrorBody(
                     code=code,

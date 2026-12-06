@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from hangar.agent_registry.catalog import Catalog
 from hangar.agent_registry.creation import InstanceCreation
+from hangar.agent_registry.lifecycle import record_thread_loss
 from hangar.coding_agent_connector.jsonrpc import ProcessClosed
 from hangar.coding_agent_connector.opencode import Session, UnsupportedSetting
 from hangar.coding_agent_connector.runtime import OpenCodeRuntime
@@ -178,6 +179,7 @@ async def test_real_provider_creation_binds_and_recovers_same_thread(creation_jo
         thread_ref = created[1]["thread_ref"]
         assert created[1]["model"] == "openai/gpt-6.1-terra" and created[1]["effort"] == "low"
         await runtime.close()
+
         provider, session = await runtime.bind(thread_ref, Path(creation_job.request.workspace))
         assert session.thread_id == thread_ref and session.value("model") == created[1]["model"]
     finally:
@@ -185,3 +187,34 @@ async def test_real_provider_creation_binds_and_recovers_same_thread(creation_jo
             provider = await runtime.provider(Path(creation_job.request.workspace))
             await provider.rpc.call("session/delete", {"sessionId": thread_ref})
         await runtime.close()
+
+
+async def test_confirmed_loss_ends_once_without_rewriting_successful_creation(creation_job):
+    runtime = Runtime()
+    assert (await worker(creation_job, runtime).process(creation_job.instance_id))[0] == 201
+    async with creation_job.database.transaction() as connection:
+        first = await record_thread_loss(
+            connection, creation_job.instance_id, creation_job.settings.node_id
+        )
+        second = await record_thread_loss(
+            connection, creation_job.instance_id, creation_job.settings.node_id
+        )
+        assert first == second
+        instance = await (
+            await connection.execute(
+                "SELECT ended_at,end_reason FROM hangar.agent_instance WHERE id=%s",
+                (creation_job.instance_id,),
+            )
+        ).fetchone()
+        assert instance["ended_at"] and instance["end_reason"] == "thread_lost"
+        receipt = await (
+            await connection.execute(
+                "SELECT response_status FROM hangar.operation_receipt WHERE id=%s",
+                (creation_job.receipt_id,),
+            )
+        ).fetchone()
+        assert receipt["response_status"] == 201
+        count = await (
+            await connection.execute("SELECT count(*) AS count FROM hangar.conversation_entry")
+        ).fetchone()
+        assert count["count"] == 1
