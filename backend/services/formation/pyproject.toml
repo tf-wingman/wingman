@@ -2,7 +2,7 @@
 name = "wingman-formation-backend"
 version = "0.1.0"
 requires-python = ">=3.14"
-dependencies = ["wingman-wire"]
+dependencies = ["wingman-wire", "websockets>=17.3"]
 
 [project.scripts]
 wingman-formation-server = "formation.app:main"
