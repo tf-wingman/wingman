@@ -13,7 +13,7 @@ test("all thirteen statuses, six lanes, stable paging and browse-only deep links
   await expect(
     page.getByLabel("Queue lane").getByLabel("56 tasks", { exact: true }),
   ).toBeVisible();
-  await expect(page.locator("[data-task-id]")).toHaveCount(37);
+  await expect(page.locator("[data-task-id]")).toHaveCount(38);
   const ids = await page
     .locator("[data-task-id]")
     .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-task-id")));

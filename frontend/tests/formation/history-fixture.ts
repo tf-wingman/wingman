@@ -73,6 +73,21 @@ export function seedHistory(
       "assignee",
     );
   else if (!["created", "in_progress"].includes(target)) {
+    if (target === "done" && index >= 13) {
+      append(
+        "paused",
+        "paused",
+        "Waiting for the confirmed tax rate.",
+        "assignee",
+      );
+      append("resumed", "paused", "Tax rate confirmed.", "assignee");
+      append(
+        "started",
+        "in_progress",
+        "Continuing after clarification",
+        "assignee",
+      );
+    }
     if (target === "done") {
       task.original_payload.attachments = [
         { hash: "d".repeat(64), filename: "Original ledger.csv" },
@@ -200,5 +215,18 @@ export function seedHistory(
         "assignee",
       );
   task.sequence = entries.length;
+  if (target === "done") {
+    const end = Date.parse(
+      index < 13 ? "2026-12-02T09:00:00Z" : "2026-12-03T00:00:00Z",
+    );
+    const duration = (index < 13 ? 1 : 3) * 3_600_000;
+    const verdict = entries.findIndex((entry) => entry.kind === "done");
+    for (const [position, entry] of entries.entries())
+      entry.at = new Date(
+        position <= verdict
+          ? end - duration + (duration * position) / verdict
+          : end + (position - verdict) * 1000,
+      ).toISOString();
+  }
   return entries;
 }

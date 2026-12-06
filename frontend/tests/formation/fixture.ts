@@ -72,6 +72,8 @@ export const nodes = [
 export type Record = {
   card: TaskCard;
   detail: Task;
+  created_at: string;
+  first_done_at: string | null;
   assignments: {
     role: Role;
     agent: Assignment["agent"];
@@ -79,91 +81,110 @@ export type Record = {
   }[];
 };
 export function records(): Record[] {
-  return [...statuses, ...Array<Status>(55).fill("created")].map(
-    (status, index) => {
-      const project = projects[index === 9 ? 1 : 0];
-      const same = index === 3;
-      const assignee: Assignment = {
-        agent: { id: uuid(1000 + index * 10), label: `Worker ${index + 1}` },
-        node: index === 12 ? null : nodes[0],
-      };
-      const tester: Assignment = same
-        ? assignee
-        : {
-            agent: {
-              id: uuid(1001 + index * 10),
-              label: `Tester ${index + 1}`,
-            },
-            node: nodes[1],
-          };
-      const roles = {
-        creator: { agent: project.project_manager, node: nodes[0] },
-        assignee,
-        tester,
-        fixer: tester,
-      };
-      const active =
-        status === "in_progress"
-          ? "assignee"
-          : status === "testing"
-            ? "tester"
-            : status === "fixing"
-              ? "fixer"
-              : null;
-      const title =
-        index < statuses.length
-          ? `${status.replaceAll("_", " ")} · audit ledger`
+  return [
+    ...statuses,
+    ...Array<Status>(55).fill("created"),
+    "done" as const,
+  ].map((status, index) => {
+    const project = projects[index === 9 ? 1 : 0];
+    const same = index === 3;
+    const assignee: Assignment = {
+      agent: { id: uuid(1000 + index * 10), label: `Worker ${index + 1}` },
+      node: index === 12 ? null : nodes[0],
+    };
+    const tester: Assignment = same
+      ? assignee
+      : {
+          agent: {
+            id: uuid(1001 + index * 10),
+            label: `Tester ${index + 1}`,
+          },
+          node: nodes[1],
+        };
+    const roles = {
+      creator: { agent: project.project_manager, node: nodes[0] },
+      assignee,
+      tester,
+      fixer: tester,
+    };
+    const active =
+      status === "in_progress"
+        ? "assignee"
+        : status === "testing"
+          ? "tester"
+          : status === "fixing"
+            ? "fixer"
+            : null;
+    const title =
+      index < statuses.length
+        ? `${status.replaceAll("_", " ")} · audit ledger`
+        : status === "done"
+          ? "Completed tax review"
           : `Queued audit ${String(index).padStart(3, "0")}`;
-      const card: TaskCard = {
-        id: uuid(100 + index),
-        title,
-        project: { id: project.id, label: project.name },
+    const card: TaskCard = {
+      id: uuid(100 + index),
+      title,
+      project: { id: project.id, label: project.name },
+      status,
+      active_role: active,
+      active_agent: active ? roles[active].agent : null,
+      prior_phase: ["paused", "stopped_by_user"].includes(status)
+        ? "fixing"
+        : null,
+      last_change_at: observed,
+    };
+    return {
+      card,
+      created_at: observed,
+      first_done_at: null,
+      assignments: Object.entries(roles).map(([role, value]) => ({
+        role: role as Role,
+        ...value,
+      })),
+      detail: {
+        id: card.id,
+        project: card.project,
+        sequence: 1,
+        original_payload: {
+          title,
+          description:
+            "Review the ledger, keep exact evidence, and report the result.",
+          attachments: [],
+        },
+        effective_payload: {
+          title,
+          description:
+            "Review the ledger, keep exact evidence, and report the result.",
+          attachments: [],
+        },
+        roles,
         status,
         active_role: active,
-        active_agent: active ? roles[active].agent : null,
-        prior_phase: ["paused", "stopped_by_user"].includes(status)
-          ? "fixing"
-          : null,
-        last_change_at: observed,
-      };
-      return {
-        card,
-        assignments: Object.entries(roles).map(([role, value]) => ({
-          role: role as Role,
-          ...value,
-        })),
-        detail: {
-          id: card.id,
-          project: card.project,
-          sequence: 1,
-          original_payload: {
-            title,
-            description:
-              "Review the ledger, keep exact evidence, and report the result.",
-            attachments: [],
-          },
-          effective_payload: {
-            title,
-            description:
-              "Review the ledger, keep exact evidence, and report the result.",
-            attachments: [],
-          },
-          roles,
-          status,
-          active_role: active,
-          prior_phase: card.prior_phase,
-          pause: null,
-          stop: null,
-          related_task_ids: [],
-          successor_id: null,
-          dispatch_state: active ? "started" : null,
-        },
-      };
-    },
-  );
+        prior_phase: card.prior_phase,
+        pause: null,
+        stop: null,
+        related_task_ids: [],
+        successor_id: null,
+        dispatch_state: active ? "started" : null,
+      },
+    };
+  });
 }
 
 export function matches(row: Record, query: URLSearchParams) {
+  for (const [key, lower] of [
+    ["done_from", true],
+    ["done_until", false],
+  ] as const) {
+    if (
+      query.has(key) &&
+      (!row.first_done_at ||
+        (lower
+          ? Date.parse(row.first_done_at) < Date.parse(query.get(key)!)
+          : Date.parse(row.first_done_at) >= Date.parse(query.get(key)!)))
+    )
+      return false;
+  }
   if (
     query.get("project_id") &&
     row.card.project.id !== query.get("project_id")
@@ -221,6 +242,12 @@ export async function fixture(page: Page) {
       seedHistory(row.detail, index, uuid, observed),
     ]),
   );
+  for (const row of state.records) {
+    const entries = histories.get(row.card.id)!;
+    row.created_at = entries[0].at;
+    row.first_done_at =
+      entries.find((entry) => entry.kind === "done")?.at || null;
+  }
   state.records[12].detail.successor_id = state.records[13].card.id;
   state.records[13].detail.related_task_ids = [state.records[12].card.id];
   const cursors = new Map<

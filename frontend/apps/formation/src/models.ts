@@ -113,6 +113,17 @@ export type Task = {
   successor_id: string | null;
   dispatch_state: string | null;
 };
+export type DrillDown = Record<string, string | null>;
+export type Report = {
+  as_of: string;
+  snapshot: string;
+  from_date: string;
+  until_date: string;
+  daily: { date: string; done_count: number; drill_down: DrillDown }[];
+  cohort_size: number;
+  median_elapsed: { value: number | null; unit: "seconds" };
+  status_counts: { status: Status; count: number; drill_down: DrillDown }[];
+};
 export const filterKeys = [
   "project_id",
   "participant_id",
