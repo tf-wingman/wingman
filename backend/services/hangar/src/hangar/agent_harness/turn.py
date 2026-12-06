@@ -8,6 +8,7 @@ from wingman_wire.database import canonical, fingerprint
 from wingman_wire.errors import ApiError
 from wingman_wire.models import Attachment, WireModel
 
+from hangar.agent_harness.service_context import service_guidance
 from hangar.chat_adapter.inbox import next_ready
 from hangar.conversation.record import EntryDraft, append
 from hangar.shared_memory.prompt import recall_guidance, source_guidance
@@ -158,11 +159,24 @@ async def accept_commander_text(
                 text=prepare(
                     instance,
                     text,
-                    additional_instructions=source_guidance(
-                        settings, request.instance_id, request.source_message_id
-                    )
-                    if request.source_message_id
-                    else recall_guidance(settings),
+                    additional_instructions="\n\n".join(
+                        filter(
+                            None,
+                            [
+                                service_guidance(
+                                    settings,
+                                    request.instance_id,
+                                    user_facing=True,
+                                    source_message_id=request.source_message_id,
+                                ),
+                                source_guidance(
+                                    settings, request.instance_id, request.source_message_id
+                                )
+                                if request.source_message_id
+                                else recall_guidance(settings),
+                            ],
+                        )
+                    ),
                 ),
                 attachments=request.attachments,
                 source_message_id=request.source_message_id,

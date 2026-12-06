@@ -72,6 +72,8 @@ async def test_memory_guidance_requires_original_dm_and_stays_with_accepted_prom
     settings = job.settings.model_copy(
         update={
             "https_base": "https://hangar.test/prefix/api/v1",
+            "formation_url": "https://formation.test/work/api/v1",
+            "file_store_url": "https://files.test/objects/api/v1",
             "commander_handles": {"telegram": "owner"},
         }
     )
@@ -87,6 +89,9 @@ async def test_memory_guidance_requires_original_dm_and_stays_with_accepted_prom
     )
     assert "GET https://hangar.test/prefix/api/v1/memory" in ordinary["prompt"]
     assert "POST https://hangar.test/prefix/api/v1/memory" not in ordinary["prompt"]
+    assert "https://formation.test/work/api/v1/openapi.json" in ordinary["prompt"]
+    assert "https://files.test/objects/api/v1/openapi.json" in ordinary["prompt"]
+    assert "POST https://hangar.test/prefix/api/v1/chat/outbox" in ordinary["prompt"]
     account = await bind_account(job.database, settings, administrator, "telegram", "source-bot")
     original = await receive(
         job.database,
@@ -115,6 +120,8 @@ async def test_memory_guidance_requires_original_dm_and_stays_with_accepted_prom
         settings.model_copy(
             update={
                 "https_base": "https://different.test/api/v1",
+                "formation_url": "https://different.test/formation/api/v1",
+                "file_store_url": None,
             }
         ),
         Runtime(),

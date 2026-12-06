@@ -7,6 +7,7 @@ from wingman_wire.database import fingerprint
 from wingman_wire.errors import ApiError
 from wingman_wire.protocol import Dispatch
 
+from hangar.agent_harness.service_context import service_guidance
 from hangar.agent_harness.turn import bound_instance, prepare
 from hangar.conversation.record import EntryDraft, append
 from hangar.shared_memory.prompt import recall_guidance
@@ -154,7 +155,11 @@ async def accept_start(database, settings, frame: Dispatch, *, files=None):
                 ca_file=settings.tls.ca_file,
             ),
             source_label="Formation Task",
-            additional_instructions=recall_guidance(settings),
+            additional_instructions="\n\n".join(
+                filter(
+                    None, [service_guidance(settings, frame.agent_id), recall_guidance(settings)]
+                )
+            ),
         )
         entry = await append(
             connection,

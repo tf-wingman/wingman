@@ -22,10 +22,17 @@ def test_concurrent_accept_commits_exactly_one_input_turn_and_delivery(
 ):
     client, agents = formation_client, project_agents
     frame = saved_dispatch(database)
+    settings = agents.settings.model_copy(
+        update={
+            "https_base": "https://worker.test/hangar/api/v1",
+            "formation_url": "https://tasks.test/formation/api/v1",
+            "file_store_url": "https://files.test/api/v1",
+        }
+    )
 
     async def concurrent():
         return await asyncio.gather(
-            *(accept_start(hosting_database, agents.settings, frame) for _ in range(8))
+            *(accept_start(hosting_database, settings, frame) for _ in range(8))
         )
 
     results = client.portal.call(concurrent)
@@ -43,6 +50,12 @@ def test_concurrent_accept_commits_exactly_one_input_turn_and_delivery(
         )
         assert "Formation Task:" in prompt and "Review the opening balance." in prompt
         assert '"kind":"done"' in prompt
+        assert "https://tasks.test/formation/api/v1/openapi.json" in prompt
+        assert "https://worker.test/hangar/api/v1/openapi.json" in prompt
+        assert "https://files.test/api/v1/openapi.json" in prompt
+        assert "chat/outbox" not in prompt
+        assert "Do not call Formation to submit this final outcome yourself" in prompt
+        assert str(frame.agent_id) in prompt
         assert connection.execute(
             "SELECT state_id,attempted_at FROM hangar.thread_turn"
         ).fetchone() == (1, None)
