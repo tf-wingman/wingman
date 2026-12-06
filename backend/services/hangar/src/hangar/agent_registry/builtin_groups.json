@@ -1,0 +1,26 @@
+[
+  {
+    "id": "01a24928-b1a6-7574-b4a4-32662bd2787d",
+    "code": "wingman",
+    "name": "Wingman",
+    "description": "Cluster-wide administration and the Commander’s usual contact."
+  },
+  {
+    "id": "01a24928-b1a6-7574-b4a4-32678f061da6",
+    "code": "coordinator",
+    "name": "Coordinator",
+    "description": "Node administration and node-specific Commander requests."
+  },
+  {
+    "id": "01a24928-b1a6-7574-b4a4-326822a736dc",
+    "code": "project_manager",
+    "name": "Project Manager",
+    "description": "Custody of one Formation project and its work."
+  },
+  {
+    "id": "01a24928-b1a6-7574-b4a4-32695cf13b59",
+    "code": "drone",
+    "name": "Drone",
+    "description": "Project work through Formation Tasks."
+  }
+]
