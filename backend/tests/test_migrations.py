@@ -4,7 +4,10 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from psycopg import sql
 from wingman_db.migrate import grant_service_role, migrate
+from wingman_wire.database import SCHEMA_REVISIONS, Database
+from wingman_wire.settings import Settings
 
 
 def schema_dump(dsn):
@@ -31,20 +34,74 @@ def schema_dump(dsn):
     )
 
 
+def lookup_seeds(dsn):
+    with psycopg.connect(dsn) as connection:
+        names = connection.execute("""
+            SELECT c.table_schema, c.table_name FROM information_schema.columns c
+            JOIN information_schema.columns i
+                USING (table_schema, table_name)
+            WHERE c.table_schema IN ('hangar','formation','file_store')
+              AND c.column_name='code' AND i.column_name='id' AND i.data_type='smallint'
+            ORDER BY c.table_schema, c.table_name
+        """).fetchall()
+        return {
+            (schema, table): connection.execute(
+                sql.SQL("SELECT * FROM {} ORDER BY id").format(sql.Identifier(schema, table))
+            ).fetchall()
+            for schema, table in names
+        }
+
+
 def test_canonical_matches_migrations(empty_database):
     # Reuse the empty database after dropping only the three application schemas
     # and migration ledger, which were created by this test.
     dsn = empty_database
     assert migrate(dsn, install=True) == ["0001_baseline.sql", "0002_file_storage.sql"]
     canonical = schema_dump(dsn)
+    canonical_seeds = lookup_seeds(dsn)
+    assert canonical_seeds[("file_store", "availability")] == [(1, "available"), (2, "unavailable")]
     with psycopg.connect(dsn) as connection:
         connection.execute("DROP SCHEMA hangar, formation, file_store CASCADE")
         connection.execute("DROP TABLE wingman_migration")
     assert migrate(dsn) == ["0001_baseline.sql", "0002_file_storage.sql"]
     assert schema_dump(dsn) == canonical
+    assert lookup_seeds(dsn) == canonical_seeds
     assert migrate(dsn) == []
     with psycopg.connect(dsn) as connection:
         assert connection.execute("SELECT uuid_extract_version(uuidv7())").fetchone()[0] == 7
+
+
+@pytest.mark.parametrize("service", ["hangar", "formation", "file_store"])
+@pytest.mark.parametrize("offset", [-1, 1])
+async def test_old_and_new_service_schemas_fail_before_serving(
+    database, monkeypatch, service, offset
+):
+    with psycopg.connect(database) as connection:
+        connection.execute(
+            sql.SQL("DELETE FROM {}.schema_revision").format(sql.Identifier(service))
+        )
+        connection.execute(
+            sql.SQL("INSERT INTO {}.schema_revision (revision) VALUES (%s)").format(
+                sql.Identifier(service)
+            ),
+            (SCHEMA_REVISIONS[service] + offset,),
+        )
+    monkeypatch.setenv("WINGMAN_REVISION_TEST_DSN", database)
+    settings = Settings(
+        service=service,
+        deployment_id=uuid4(),
+        deployment_label="Schema qualification",
+        database={"dsn_env": "WINGMAN_REVISION_TEST_DSN"},
+        node_id=uuid4(),
+        cluster_id=uuid4(),
+        node_role="main",
+        ssh_user="test",
+        ssh_host="test",
+    )
+    db = Database(settings)
+    with pytest.raises(RuntimeError, match="Incompatible service schema revision"):
+        await db.open()
+    assert db.pool.closed
 
 
 def test_service_role_cannot_write_another_service(database):
