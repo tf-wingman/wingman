@@ -554,3 +554,45 @@ test("an expired catalog cursor retries from a fresh first page", async ({
     page.getByRole("link", { name: "ledger.csv", exact: true }),
   ).toBeVisible();
 });
+
+test("an expired alias cursor refreshes the original names", async ({
+  page,
+}) => {
+  let reads = 0;
+  await page.route(`${api}/files/${ledgerHash}/names*`, (route) => {
+    if (new URL(route.request().url()).searchParams.has("cursor"))
+      return route.fulfill({
+        status: 410,
+        json: {
+          code: "cursor_expired",
+          message: "Refresh original names",
+          fields: [],
+          blockers: [],
+          retryable: false,
+        },
+      });
+    reads++;
+    return route.fulfill({
+      json: {
+        items:
+          reads === 1
+            ? [{ filename: "ledger.csv" }]
+            : [
+                { filename: "ledger.csv" },
+                { filename: "opening-balances.csv" },
+              ],
+        next_cursor: reads === 1 ? "expired" : null,
+        as_of: new Date().toISOString(),
+        snapshot: "019535d9-3df7-79fb-b466-fa907fa17f9e",
+      },
+    });
+  });
+  await page.goto(`files/${ledgerHash}`);
+  await page.getByRole("button", { name: "More names", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Refresh original names");
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "opening-balances.csv", exact: true }),
+  ).toBeVisible();
+  expect(reads).toBe(2);
+});

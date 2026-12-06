@@ -119,6 +119,7 @@ function Filters({
 }
 
 function FileInspector({ hash }: { hash: string }) {
+  const cache = useQueryClient();
   const [search, setSearch] = useSearchParams();
   const location = useLocation();
   const filename = search.get("filename");
@@ -136,6 +137,17 @@ function FileInspector({ hash }: { hash: string }) {
   const row = detail.data;
   const back = new URLSearchParams(search);
   back.delete("filename");
+
+  async function retryAliases() {
+    if (aliases.error instanceof ApiError && aliases.error.status === 410) {
+      await cache.invalidateQueries({
+        queryKey: [api.base, `files/${hash}/names`],
+      });
+      setCursor(null);
+      return;
+    }
+    await aliases.refetch();
+  }
 
   async function download() {
     if (!row) return;
@@ -211,7 +223,7 @@ function FileInspector({ hash }: { hash: string }) {
           </button>
           <ErrorNotice error={downloadError} retry={download} />
           <h3>Original names ({row.alias_count})</h3>
-          <ErrorNotice error={aliases.error} retry={() => aliases.refetch()} />
+          <ErrorNotice error={aliases.error} retry={retryAliases} />
           {!row.alias_count ? (
             <p className="muted">No attachment names recorded.</p>
           ) : (
