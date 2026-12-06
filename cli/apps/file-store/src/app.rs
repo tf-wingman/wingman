@@ -1,5 +1,6 @@
 //! Event-driven catalog and inspector. Network work never owns terminal input.
 
+use crate::config::ConfigState;
 use crate::model::{Alias, FILTER_FIELDS, Filters, Preview, StoredFile};
 use crate::{
     download::{DownloadRequest, Outcome, Progress},
@@ -43,6 +44,8 @@ pub enum Action {
     Download,
     CancelTransfer,
     DrillDown(usize),
+    ConfigEdit,
+    ConfigApply,
     Edit(FormAction),
 }
 
@@ -54,6 +57,11 @@ pub enum Message {
     Downloaded(Result<Outcome>),
     Progress(Progress),
     Commander(u64, Result<Commander>),
+    ConfigLoaded(
+        u64,
+        Result<wingman_terminal::api::Versioned<wingman_terminal::operator::Config>>,
+    ),
+    ConfigApplied(Result<serde_json::Value>),
 }
 
 #[derive(Clone, Copy)]
@@ -62,6 +70,9 @@ pub enum FormKind {
     Connection,
     Download,
     Quit,
+    ConfigEdit,
+    ConfigReview,
+    DiscardDraft,
 }
 
 pub struct App {
@@ -94,6 +105,8 @@ pub struct App {
     pub download_directory: PathBuf,
     pub commander: Option<Commander>,
     pub metric_selection: usize,
+    pub config: ConfigState,
+    after_discard: Option<Action>,
     commander_read: Option<JoinHandle<()>>,
     commander_generation: u64,
     download_request: Option<DownloadRequest>,
@@ -160,6 +173,8 @@ impl App {
             download_directory: std::env::current_dir()?,
             commander: None,
             metric_selection: 0,
+            config: ConfigState::default(),
+            after_discard: None,
             commander_read: None,
             commander_generation: 0,
             download_request: None,
@@ -210,7 +225,25 @@ impl App {
         }
     }
 
+    fn confirm_discard(&mut self, action: Action) {
+        self.form_kind = FormKind::DiscardDraft;
+        self.after_discard = Some(action);
+        self.form = Some(Form::new(
+            "Discard the unsubmitted remote Config draft?",
+            [],
+            "Discard draft",
+        ));
+    }
+
     fn connection_form(&mut self) {
+        if self.config.pending.is_some() {
+            self.error = Some("Resolve the Config command at its original endpoint first. Open Config and press a to retry.".into());
+            return;
+        }
+        if self.config.draft.is_some() {
+            self.confirm_discard(Action::Connection);
+            return;
+        }
         if self.transfer.is_some() {
             self.error =
                 Some("Finish or cancel the active download before switching connection.".into());
@@ -293,6 +326,7 @@ impl App {
                 self.history.clear();
                 self.inspector = false;
                 self.meta = None;
+                self.config = ConfigState::default();
                 self.commander = None;
                 self.commander_generation += 1;
                 if let Some(read) = self.commander_read.take() {
@@ -317,6 +351,10 @@ impl App {
         let Some(client) = self.client.clone() else {
             return;
         };
+        if self.section == 1 {
+            self.config.load(client, self.sender.clone());
+            return;
+        }
         if self.section == 2 {
             self.commander_generation += 1;
             if let Some(read) = self.commander_read.take() {
@@ -391,6 +429,12 @@ impl App {
 
     pub fn receive(&mut self, message: Message) {
         match message {
+            Message::ConfigLoaded(generation, result) => self.config.loaded(generation, result),
+            Message::ConfigApplied(result) => {
+                if let Some(client) = self.client.clone() {
+                    self.config.applied(result, client, self.sender.clone());
+                }
+            }
             Message::Commander(generation, result) if generation == self.commander_generation => {
                 match result {
                     Ok(commander) => {
@@ -486,6 +530,25 @@ impl App {
 
     pub fn action(&mut self, action: Action) {
         match action {
+            Action::ConfigEdit => {
+                if self.config.pending.is_some() {
+                    self.error = Some("Retry the pending Config command before editing.".into());
+                } else if self.config.version.is_some() {
+                    self.form_kind = FormKind::ConfigEdit;
+                    self.form = Some(Form::new(
+                        "Remote Config — preview cap",
+                        [("Preview bytes".into(), self.config.value())],
+                        "Review change",
+                    ));
+                }
+            }
+            Action::ConfigApply => {
+                if let Some(client) = self.client.clone()
+                    && let Err(error) = self.config.apply(client, self.sender.clone())
+                {
+                    self.config.error = Some(format!("{error:#}"));
+                }
+            }
             Action::DrillDown(index) => {
                 if let Some(metric) = self.commander.as_ref().and_then(|view| {
                     view.metrics
@@ -568,10 +631,59 @@ impl App {
                         form.focus = index;
                     }
                 }
-                FormAction::Cancel => self.form = None,
+                FormAction::Cancel => {
+                    if matches!(self.form_kind, FormKind::ConfigEdit) {
+                        if let Some(form) = &self.form
+                            && form.values()[0] != self.config.value()
+                        {
+                            self.config.draft = Some(form.values()[0].clone());
+                        }
+                        if self.config.draft.is_some() {
+                            self.confirm_discard(Action::Navigate(1));
+                        } else {
+                            self.form = None;
+                        }
+                    } else {
+                        self.form = None;
+                    }
+                }
                 FormAction::Submit => {
                     if let Some(form) = self.form.take() {
                         match self.form_kind {
+                            FormKind::ConfigEdit => {
+                                match self.config.edit(form.values()[0].clone()) {
+                                    Ok(()) => {
+                                        self.form_kind = FormKind::ConfigReview;
+                                        self.form = Some(Form::new(
+                                            &format!(
+                                                "Apply {} bytes to remote File Store?",
+                                                self.config.value()
+                                            ),
+                                            [],
+                                            "Apply remote change",
+                                        ));
+                                    }
+                                    Err(error) => {
+                                        self.config.error = Some(format!("{error:#}"));
+                                        self.form = Some(form);
+                                    }
+                                }
+                                self.dirty = true;
+                                return;
+                            }
+                            FormKind::ConfigReview => {
+                                self.action(Action::ConfigApply);
+                                self.dirty = true;
+                                return;
+                            }
+                            FormKind::DiscardDraft => {
+                                self.config.draft = None;
+                                if let Some(action) = self.after_discard.take() {
+                                    self.action(action);
+                                }
+                                self.dirty = true;
+                                return;
+                            }
                             FormKind::Quit => {
                                 self.quit_after_transfer = true;
                                 self.action(Action::CancelTransfer);
@@ -666,6 +778,16 @@ impl App {
             Action::Refresh => self.refresh(false),
             Action::Help => self.help = !self.help,
             Action::Quit => {
+                if self.config.pending.is_some() {
+                    self.error = Some("Resolve the pending Config command before quitting. Open Config and press a to retry.".into());
+                    self.dirty = true;
+                    return;
+                }
+                if self.config.draft.is_some() {
+                    self.confirm_discard(Action::Quit);
+                    self.dirty = true;
+                    return;
+                }
                 if self.transfer.is_some() {
                     self.form_kind = FormKind::Quit;
                     self.form = Some(Form::new(
@@ -749,6 +871,8 @@ impl App {
             KeyCode::Char('r') => self.action(Action::Refresh),
             KeyCode::Char('/') => self.action(Action::Filter),
             KeyCode::Char('e') if self.section == 3 => self.action(Action::Connection),
+            KeyCode::Char('e') if self.section == 1 => self.action(Action::ConfigEdit),
+            KeyCode::Char('a') if self.section == 1 => self.action(Action::ConfigApply),
             KeyCode::Char('s') if self.section == 3 => self.action(Action::SaveConnection),
             KeyCode::Char('d') if self.section == 0 => self.action(Action::Download),
             KeyCode::Char('x') => self.action(Action::CancelTransfer),

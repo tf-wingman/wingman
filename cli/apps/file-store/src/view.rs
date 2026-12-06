@@ -63,6 +63,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     });
     match app.section {
         0 => files(frame, app, areas.body, palette),
+        1 => configuration(frame, app, areas.body, palette),
         2 => commander(frame, app, areas.body, palette),
         3 => frame.render_widget(Paragraph::new(format!("Connection\n\nProfile: {}\nEndpoint: {}\nCA: {}\nTheme: {}\n\nPress e to edit, s to save, r to retry. Press m for navigation.", inert(&app.profile_name), inert(app.settings.url.as_deref().unwrap_or("Not set")), inert(&app.settings.ca_file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Host trust".into())), app.settings.theme)).style(palette.base()).wrap(Wrap { trim: false }), areas.body),
         _ => frame.render_widget(Paragraph::new("This operator surface is being connected.").style(palette.base()), areas.body),
@@ -342,6 +343,71 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
             .wrap(Wrap { trim: false })
             .scroll((app.detail_scroll, 0)),
         area,
+    );
+}
+
+fn configuration(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
+    let mut text = "Remote File Store configuration\n\n".to_owned();
+    if let Some(version) = &app.config.version {
+        text.push_str(&format!(
+            "Revision {} · observed {}\n\n",
+            version.data.revision, version.data.observed_at
+        ));
+        for setting in &version.data.settings {
+            text.push_str(&format!(
+                "{}: {}{}{}\n",
+                inert(&setting.label),
+                inert(&setting.effective.to_string()),
+                if setting.mutable { "" } else { " [read-only]" },
+                if setting.restart_required {
+                    " [restart required]"
+                } else {
+                    ""
+                }
+            ));
+        }
+    } else {
+        text.push_str("Loading Config… Press r to retry.\n");
+    }
+    if let Some(draft) = &app.config.draft {
+        text.push_str(&format!("\nDraft preview bytes: {}\n", inert(draft)));
+    }
+    if app.config.pending.is_some() {
+        text.push_str("\nPending command stays bound to its original endpoint and revision.\n");
+    }
+    if app.config.busy {
+        text.push_str("\nApplying…\n");
+    }
+    if let Some(error) = &app.config.error {
+        text.push_str(&format!("\n{}\n", inert(error)));
+    }
+    text.push_str(&format!(
+        "\nLocal download directory: {}\nChange it in the next Download destination prompt.",
+        app.download_directory.display()
+    ));
+    frame.render_widget(
+        Paragraph::new(text)
+            .style(palette.base())
+            .wrap(Wrap { trim: false })
+            .scroll((app.detail_scroll, 0)),
+        area,
+    );
+    let y = area.y + area.height.saturating_sub(2);
+    button(
+        frame,
+        app,
+        Rect::new(area.x, y, area.width.min(30), 1),
+        "[e Edit preview cap]",
+        Action::ConfigEdit,
+        palette,
+    );
+    button(
+        frame,
+        app,
+        Rect::new(area.x, y + 1, area.width.min(30), 1),
+        "[a Apply / retry command]",
+        Action::ConfigApply,
+        palette,
     );
 }
 
