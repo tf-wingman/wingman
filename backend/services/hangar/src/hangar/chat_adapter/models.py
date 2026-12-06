@@ -52,3 +52,60 @@ class InboundView(WireModel):
     last_attempt_at: datetime | None
     retry_at: datetime | None
     updated_at: datetime
+
+
+SendState = Literal["pending", "sending", "delivered", "uncertain", "rejected"]
+
+
+class OutboxQuery(ChatQuery):
+    state: SendState | None = None
+
+
+class SentPart(WireModel):
+    id: UUID
+    position: int
+    kind: Literal["text", "file"]
+    text: str | None
+    hash: Hash | None
+    filename: str | None
+    state: SendState
+    attempt_count: int
+    first_attempt_at: datetime | None
+    last_attempt_at: datetime | None
+    retry_at: datetime | None
+    external_message_id: str | None
+    error_code: str | None
+    delivered_at: datetime | None
+
+
+class OutboundView(WireModel):
+    id: UUID
+    node_id: UUID
+    instance_id: UUID
+    conversation_id: UUID
+    conversation_entry_id: UUID
+    source_message_id: UUID | None
+    text: str
+    attachments: list[ReceivedFile]
+    state: SendState
+    account_id: UUID | None
+    platform: Platform | None
+    external_account_id: str | None
+    dm_id: str | None
+    selected_at: datetime | None
+    delivered_at: datetime | None
+    error_code: str | None
+    created_at: datetime
+    updated_at: datetime
+    parts: list[SentPart]
+
+
+class AccountView(WireModel):
+    id: UUID
+    node_id: UUID
+    instance_id: UUID
+    platform: Platform
+    external_account_id: str
+    state: Literal["connecting", "online", "offline", "error", "never_seen"]
+    error_code: str | None
+    observed_at: datetime | None

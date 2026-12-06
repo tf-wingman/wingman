@@ -8,7 +8,9 @@ import tomlkit
 from fastapi.testclient import TestClient
 from hangar.chat_adapter import api
 from hangar.chat_adapter.inbox import receive
+from hangar.chat_adapter.transport import TransportError
 from test_chat_inbox import accounts, incoming
+from test_chat_outgoing import chat_output as chat_output
 from wingman_wire.http import create_service
 
 
@@ -112,3 +114,87 @@ def test_inbox_snapshot_freezes_delivery_and_cluster_boundary(chat_client):
     app.state.settings = data.job.settings.model_copy(update={"cluster_id": uuid4()})
     assert data.client.get("/api/v1/chat/inbox").json()["items"] == []
     assert data.client.get(f"/api/v1/chat/inbox/{first}").status_code == 404
+
+
+def test_outbox_exposes_partial_receipts_and_holds_unknown_writes(chat_client, chat_output):
+    data, output = chat_client, chat_output
+    message_id = data.client.portal.call(output.output, "A" * 2001)
+
+    class Partial:
+        calls = 0
+
+        async def send_text(self, dm_id, text, *, request_id):
+            self.calls += 1
+            if self.calls == 2:
+                raise TransportError("platform_reply_unconfirmed", uncertain=True)
+            return "native-first-part"
+
+    sink = Partial()
+    output.outbox.adapters[output.telegram] = sink
+    initial = data.client.get(f"/api/v1/chat/outbox/{message_id}").json()
+    assert initial["state"] == "pending" and initial["parts"] == []
+    assert initial["account_id"] is None and initial["platform"] is None
+    data.client.portal.call(output.outbox.process, message_id)
+    response = data.client.get(f"/api/v1/chat/outbox/{message_id}")
+    assert response.status_code == 200, response.text
+    row = response.json()
+    assert row["state"] == "uncertain" and row["error_code"] == "platform_reply_unconfirmed"
+    assert row["platform"] == "telegram" and row["selected_at"] is not None
+    first, second = row["parts"]
+    assert first["state"] == "delivered" and first["external_message_id"] == "native-first-part"
+    assert first["delivered_at"] is not None and first["attempt_count"] == 1
+    assert second["state"] == "uncertain" and second["external_message_id"] is None
+    assert second["error_code"] == "platform_reply_unconfirmed"
+    assert len(first["text"]) == 2000 and second["text"] == "A"
+    assert data.client.get("/api/v1/chat/outbox?state=uncertain").json()["items"] == [row]
+    assert data.client.get("/api/v1/chat/outbox?platform=discord").json()["items"] == []
+    data.client.portal.call(output.outbox.process, message_id)
+    assert sink.calls == 2
+    assert data.client.get(f"/api/v1/chat/outbox/{message_id}").json() == row
+    assert data.client.get(f"/api/v1/chat/outbox/{uuid4()}").status_code == 404
+    assert data.client.post(f"/api/v1/chat/outbox/{message_id}").status_code == 405
+
+
+def test_outgoing_and_account_snapshots_preserve_observed_evidence(chat_client, chat_output):
+    data, output = chat_client, chat_output
+    first = data.client.portal.call(output.output, "First")
+    second = data.client.portal.call(output.output, "Second")
+    snapshot = data.client.get("/api/v1/chat/outbox?limit=1").json()
+    assert snapshot["items"][0]["id"] == str(first)
+    account_page = data.client.get("/api/v1/chat/accounts?limit=1").json()
+    assert account_page["items"][0]["state"] == "never_seen"
+    data.client.portal.call(output.outbox.process, second)
+
+    async def observe():
+        async with data.job.database.transaction() as connection:
+            await connection.execute(
+                "INSERT INTO hangar.chat_account_state (account_id,state,error_code) "
+                "VALUES (%s,'error','platform_account_mismatch')",
+                (data.discord,),
+            )
+
+    data.client.portal.call(observe)
+    page = data.client.get("/api/v1/chat/outbox", params={"cursor": snapshot["next_cursor"]}).json()
+    assert page["snapshot"] == snapshot["snapshot"]
+    assert page["items"][0]["id"] == str(second) and page["items"][0]["state"] == "pending"
+    assert page["items"][0]["selected_at"] is None
+    assert data.client.get(f"/api/v1/chat/outbox/{second}").json()["state"] == "delivered"
+    saved = data.client.get(
+        "/api/v1/chat/accounts", params={"cursor": account_page["next_cursor"]}
+    ).json()
+    assert saved["items"][0]["id"] == str(data.discord)
+    assert saved["items"][0]["state"] == "never_seen"
+    current = data.client.get("/api/v1/chat/accounts?platform=discord").json()["items"][0]
+    assert current["state"] == "error" and current["error_code"] == "platform_account_mismatch"
+    assert current["observed_at"] is not None
+    assert "token" not in current and "token_env" not in current
+    assert (
+        data.client.get(
+            "/api/v1/chat/accounts", params={"cursor": snapshot["next_cursor"]}
+        ).status_code
+        == 422
+    )
+    data.client.app.state.settings = data.job.settings.model_copy(update={"cluster_id": uuid4()})
+    assert data.client.get("/api/v1/chat/accounts").json()["items"] == []
+    assert data.client.get("/api/v1/chat/outbox").json()["items"] == []
+    assert data.client.get(f"/api/v1/chat/outbox/{first}").status_code == 404
