@@ -383,9 +383,18 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
             }
         });
     let text = format!(
-        "{}\n{}\n\nSHA-256\n{}\n\n{} bytes · {}\nStored UTC: {}\n\nNames ({})\n{}\n\nPreview\n{}",
+        "{}\n{}{}\n\nSHA-256\n{}\n\n{} bytes · {}\nStored UTC: {}\n\nNames ({})\n{}\n\nPreview\n{}",
         inert(app.active_alias.as_deref().unwrap_or(&file.display_name)),
         inert(&file.availability),
+        if app
+            .preview
+            .as_ref()
+            .is_some_and(|preview| preview.truncated)
+        {
+            " [text excerpt truncated]"
+        } else {
+            ""
+        },
         inert(&file.hash),
         file.bytes,
         inert(&file.media_type),
@@ -409,22 +418,23 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         .unwrap_or_default();
     let text = text + &web;
     let content_area = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(2));
-    frame.render_widget(
-        Paragraph::new(text)
-            .style(palette.base())
-            .block(
-                Block::bordered()
-                    .title("File details · Esc Back")
-                    .border_style(palette.base().fg(if app.detail_focus {
-                        palette.accent
-                    } else {
-                        palette.border
-                    })),
-            )
-            .wrap(Wrap { trim: false })
-            .scroll((app.detail_scroll, 0)),
-        content_area,
-    );
+    let paragraph = Paragraph::new(text)
+        .style(palette.base())
+        .block(
+            Block::bordered()
+                .title("File details · Esc Back")
+                .border_style(palette.base().fg(if app.detail_focus {
+                    palette.accent
+                } else {
+                    palette.border
+                })),
+        )
+        .wrap(Wrap { trim: false });
+    let maximum = paragraph
+        .line_count(content_area.width)
+        .saturating_sub(usize::from(content_area.height));
+    app.detail_scroll = app.detail_scroll.min(maximum.min(u16::MAX as usize) as u16);
+    frame.render_widget(paragraph.scroll((app.detail_scroll, 0)), content_area);
     let y = area.y + area.height.saturating_sub(2);
     if let Some(names) = &app.aliases
         && !names.items.is_empty()

@@ -1032,8 +1032,16 @@ impl App {
             KeyCode::Char('x') => self.action(Action::CancelTransfer),
             KeyCode::Down | KeyCode::Char('j') => self.move_selection(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_selection(-1),
+            KeyCode::PageDown if self.detail_focus && self.inspector => self.move_selection(
+                isize::try_from(self.detail_area.height.saturating_sub(4)).unwrap_or(100),
+            ),
+            KeyCode::PageUp if self.detail_focus && self.inspector => self.move_selection(
+                -isize::try_from(self.detail_area.height.saturating_sub(4)).unwrap_or(0),
+            ),
             KeyCode::PageDown => self.action(Action::Next),
             KeyCode::PageUp => self.action(Action::Previous),
+            KeyCode::Home if self.detail_focus && self.inspector => self.detail_scroll = 0,
+            KeyCode::End if self.detail_focus && self.inspector => self.detail_scroll = u16::MAX,
             KeyCode::Home => {
                 self.metric_selection = 0;
                 self.selected = 0;

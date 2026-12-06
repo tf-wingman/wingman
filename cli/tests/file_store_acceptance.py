@@ -82,6 +82,12 @@ def main():
                 terminal.wait("contract.txt")
                 filters(terminal, name="contract", sort="-bytes")
                 terminal.wait("2 files")
+                terminal.send("\r")
+                terminal.wait("text excerpt truncated")
+                terminal.send("\x1b[F")
+                terminal.wait("download contains full original")
+                terminal.send("\x1b")
+                terminal.wait("2 files")
                 target = directory / "contract.txt"
                 destination(terminal, target)
                 terminal.wait("Verified download saved")
