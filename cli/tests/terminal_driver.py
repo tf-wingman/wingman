@@ -21,7 +21,13 @@ class Terminal:
             arguments,
             encoding="utf-8",
             dimensions=(rows, columns),
-            env=os.environ | {"TERM": "xterm-256color"} | (environment or {}),
+            env={
+                key: value
+                for key, value in (
+                    os.environ | {"TERM": "xterm-256color"} | (environment or {})
+                ).items()
+                if value is not None
+            },
         )
         self.screen = Screen(columns, rows)
         self.stream = pyte.Stream(self.screen)
