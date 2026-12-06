@@ -6,12 +6,13 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 import anyio
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 from wingman_wire.errors import ApiError
+from wingman_wire.http import representation
 from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Register, Stopped
 
-from formation.scheduling_dispatch import backlog, registry, stops, updates
+from formation.scheduling_dispatch import backlog, registry, retirement, stops, updates
 from formation.task.execution import delivery
 from formation.task.replacement import release_ready
 from formation.task.stopping import expire
@@ -140,5 +141,35 @@ def configure(app):
     @router.websocket("/runtime/nodes/{node_id}/connection")
     async def runtime_connection(socket: WebSocket, node_id: UUID):
         await app.state.dispatcher.connection(socket, node_id)
+
+    @router.put(
+        "/runtime/nodes/{node_id}/retirement-fences/{operation_id}",
+        response_model=retirement.FenceResult,
+    )
+    async def prepare_retirement(
+        node_id: UUID,
+        operation_id: UUID,
+        body: retirement.FenceRequest,
+        request: Request,
+    ):
+        result = await retirement.fence(app.state.database, node_id, operation_id, body)
+        return representation(request, retirement.FenceResult.model_validate(result))
+
+    @router.delete(
+        "/runtime/nodes/{node_id}/retirement-fences/{operation_id}",
+        response_model=retirement.FenceResult,
+    )
+    async def release_retirement(node_id: UUID, operation_id: UUID, request: Request):
+        result = await retirement.finish(app.state.database, node_id, operation_id, committed=False)
+        app.state.dispatcher.wake.set()
+        return representation(request, retirement.FenceResult.model_validate(result))
+
+    @router.post(
+        "/runtime/nodes/{node_id}/retirement-fences/{operation_id}/commit",
+        response_model=retirement.FenceResult,
+    )
+    async def commit_retirement(node_id: UUID, operation_id: UUID, request: Request):
+        result = await retirement.finish(app.state.database, node_id, operation_id, committed=True)
+        return representation(request, retirement.FenceResult.model_validate(result))
 
     app.include_router(router)

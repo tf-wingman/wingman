@@ -37,6 +37,8 @@ async def ready(database, peers, concurrency):
                 "AND r.disconnected_at IS NULL AND r.registration_id IS NOT NULL "
                 "AND a.deleted_at IS NULL AND a.thread_state='available' "
                 "AND n.deleted_at IS NULL AND NOT n.spawning_fenced "
+                "AND NOT EXISTS (SELECT 1 FROM formation.retirement_fence f "
+                "WHERE f.node_id=d.node_id AND f.state_id=1) "
                 "AND (d.last_sent_at IS NULL OR "
                 "d.last_sent_at<clock_timestamp()-interval '2 seconds') "
                 "ORDER BY (d.first_sent_at IS NULL),d.created_at,d.id LIMIT 100 FOR UPDATE OF t,d",

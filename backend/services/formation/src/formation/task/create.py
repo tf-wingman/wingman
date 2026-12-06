@@ -13,6 +13,7 @@ from wingman_wire.models import Actor, TaskPayload, WireModel
 from wingman_wire.protocol import Dispatch
 
 from formation.project.record import MEMBERSHIP_LOCK
+from formation.scheduling_dispatch.retirement import require_unfenced
 
 
 class TaskCreate(WireModel):
@@ -130,6 +131,7 @@ async def create_locked(connection, request: TaskCreate):
             )
         if agent["spawning_fenced"] or agent["node_retired_at"]:
             raise ApiError(409, "node_fenced", "A worker node is fenced for new assignments")
+        await require_unfenced(connection, agent["node_id"])
     prior = await (
         await connection.execute(
             "SELECT agent_id FROM formation.worker_binding WHERE agent_id=ANY(%s)",

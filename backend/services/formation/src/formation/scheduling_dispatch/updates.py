@@ -5,6 +5,7 @@ from wingman_wire.errors import ApiError
 from wingman_wire.models import TaskPayload
 from wingman_wire.protocol import Dispatch
 
+from formation.project.record import MEMBERSHIP_LOCK
 from formation.task.handoff import continue_turn
 
 
@@ -13,6 +14,7 @@ async def ready(database, peers):
         return []
     outgoing = []
     async with database.transaction() as connection:
+        await connection.execute("SELECT pg_advisory_xact_lock_shared(%s)", (MEMBERSHIP_LOCK,))
         rows = await (
             await connection.execute(
                 "SELECT d.*,r.generation FROM formation.dispatch d "
@@ -20,9 +22,13 @@ async def ready(database, peers):
                 "JOIN formation.dispatch p ON p.id=d.target_start_dispatch_id "
                 "JOIN formation.task_entry e ON e.id=d.source_entry_id "
                 "JOIN formation.runtime_node r ON r.node_id=d.node_id "
+                "JOIN hangar.formation_node n ON n.id=d.node_id "
                 "WHERE d.node_id=ANY(%s) AND d.operation='update' "
                 "AND d.state_id IN (1,2) AND p.state_id=3 AND t.status_id IN (2,4,6) "
                 "AND r.disconnected_at IS NULL AND r.registration_id IS NOT NULL "
+                "AND n.deleted_at IS NULL AND NOT n.spawning_fenced "
+                "AND NOT EXISTS (SELECT 1 FROM formation.retirement_fence f "
+                "WHERE f.node_id=d.node_id AND f.state_id=1) "
                 "AND (d.last_sent_at IS NULL OR "
                 "d.last_sent_at<clock_timestamp()-interval '2 seconds') "
                 "AND NOT EXISTS (SELECT 1 FROM formation.dispatch earlier "

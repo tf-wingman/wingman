@@ -8,6 +8,7 @@ from wingman_wire.errors import ApiError
 from wingman_wire.protocol import Register, Registered
 
 from formation.project.record import MEMBERSHIP_LOCK
+from formation.scheduling_dispatch.retirement import require_unfenced
 
 GROUP = {1: "wingman", 2: "coordinator", 3: "project_manager", 4: "drone"}
 
@@ -16,6 +17,7 @@ async def connect(database, node_id):
     generation = uuid4()
     async with database.transaction() as connection:
         await connection.execute("SELECT pg_advisory_xact_lock_shared(%s)", (MEMBERSHIP_LOCK,))
+        await require_unfenced(connection, node_id)
         node = await (
             await connection.execute(
                 "SELECT * FROM hangar.formation_node WHERE id=%s AND deleted_at IS NULL "
@@ -54,6 +56,7 @@ async def register(database, node_id, generation, frame: Register):
     body = frame.model_dump(mode="json")
     async with database.transaction() as connection:
         await connection.execute("SELECT pg_advisory_xact_lock_shared(%s)", (MEMBERSHIP_LOCK,))
+        await require_unfenced(connection, node_id)
         current = await (
             await connection.execute(
                 "SELECT r.*,n.cluster_id,n.deleted_at,n.spawning_fenced FROM "
