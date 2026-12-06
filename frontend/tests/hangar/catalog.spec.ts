@@ -1,6 +1,14 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { endpoint, fixture, groupId, templateId, instances } from "./fixture";
+import {
+  endpoint,
+  fixture,
+  groupId,
+  templateId,
+  instances,
+  themes,
+  initialTheme,
+} from "./fixture";
 import type {
   CatalogRecord,
   Collection,
@@ -217,61 +225,74 @@ async function catalogFixture(page: Page, collection: Collection) {
 
 for (const collection of ["groups", "harnesses"] as const) {
   const label = collection === "groups" ? group.name : harness.name;
-  test(`${collection}: clone, edit and retire keep the built-in and bound instance revisions unchanged`, async ({
-    page,
-  }) => {
-    const state = await catalogFixture(page, collection);
-    await page.goto(collection);
-    await page.getByRole("link", { name: label, exact: true }).click();
-    const inspector = page.getByLabel("Definition details");
-    if (collection === "harnesses")
-      await expect(inspector).toContainText("openai/gpt-6.1-sol");
-    await expect(
-      inspector.getByRole("button", { name: "Edit", exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      inspector.getByRole("button", { name: "Remove", exact: true }),
-    ).toHaveCount(0);
-    await inspector.getByRole("button", { name: "Clone", exact: true }).click();
-    await page
-      .getByRole("textbox", { name: "Name", exact: true })
-      .fill("Custom copy");
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    await page
-      .getByRole("button", { name: "Save definition", exact: true })
-      .click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(inspector).toContainText("Custom copy");
-    expect(state.commands[0].body.source_revision).toBe(1);
-    await inspector.getByRole("button", { name: "Edit", exact: true }).click();
-    await page
-      .getByRole("textbox", { name: "Description", exact: true })
-      .fill("New custom description");
-    await expect(page.getByRole("dialog")).toContainText(
-      "Existing instances keep their bound revisions",
-    );
-    await page
-      .getByRole("button", { name: "Save definition", exact: true })
-      .click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(inspector).toContainText("New custom description");
-    expect(state.commands[1].etag).toBe('"definition-1"');
-    expect(state.source.revision).toBe(1);
-    expect(state.source.description).toBe("Perform project work");
-    await inspector
-      .getByRole("button", { name: "Remove", exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Remove definition", exact: true })
-      .click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(inspector).toContainText("Retired");
-    await page.goto(`instances/${instances[0].id}`);
-    await expect(page.getByLabel("Instance details")).toContainText(
-      "Revision 3",
-    );
-    expect(state.source.revision).toBe(1);
-  });
+  for (const theme of themes) {
+    test(`${theme} ${collection}: clone, edit and retire keep the built-in and bound instance revisions unchanged`, async ({
+      page,
+    }, info) => {
+      const state = await catalogFixture(page, collection);
+      await initialTheme(page, theme);
+      await page.goto(collection);
+      await page.getByRole("link", { name: label, exact: true }).click();
+      const inspector = page.getByLabel("Definition details");
+      if (collection === "harnesses")
+        await expect(inspector).toContainText("openai/gpt-6.1-sol");
+      await expect(
+        inspector.getByRole("button", { name: "Edit", exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        inspector.getByRole("button", { name: "Remove", exact: true }),
+      ).toHaveCount(0);
+      await inspector
+        .getByRole("button", { name: "Clone", exact: true })
+        .click();
+      await page
+        .getByRole("textbox", { name: "Name", exact: true })
+        .fill("Custom copy");
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      await page.screenshot({ path: info.outputPath("catalog-form-wide.png") });
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      await page.screenshot({
+        path: info.outputPath("catalog-form-narrow.png"),
+      });
+      await page
+        .getByRole("button", { name: "Save definition", exact: true })
+        .click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(inspector).toContainText("Custom copy");
+      expect(state.commands[0].body.source_revision).toBe(1);
+      await inspector
+        .getByRole("button", { name: "Edit", exact: true })
+        .click();
+      await page
+        .getByRole("textbox", { name: "Description", exact: true })
+        .fill("New custom description");
+      await expect(page.getByRole("dialog")).toContainText(
+        "Existing instances keep their bound revisions",
+      );
+      await page
+        .getByRole("button", { name: "Save definition", exact: true })
+        .click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(inspector).toContainText("New custom description");
+      expect(state.commands[1].etag).toBe('"definition-1"');
+      expect(state.source.revision).toBe(1);
+      expect(state.source.description).toBe("Perform project work");
+      await inspector
+        .getByRole("button", { name: "Remove", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "Remove definition", exact: true })
+        .click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(inspector).toContainText("Retired");
+      await page.goto(`instances/${instances[0].id}`);
+      await expect(page.getByLabel("Instance details")).toContainText(
+        "Revision 3",
+      );
+      expect(state.source.revision).toBe(1);
+    });
+  }
 
   test(`${collection}: stale edits preserve the draft and removal exposes live binding blockers`, async ({
     page,

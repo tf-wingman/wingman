@@ -2,6 +2,20 @@ import type { Page } from "@playwright/test";
 import type { InstanceRecord, NodeRecord } from "../../apps/hangar/src/models";
 
 export const endpoint = "https://hangar.test/fleet/api/v1";
+export const themes = [
+  "material-light",
+  "material-dark",
+  "monokai-light",
+  "monokai-dark",
+  "solarized-light",
+  "solarized-dark",
+];
+export async function initialTheme(page: Page, theme: string) {
+  await page.addInitScript(
+    (value) => localStorage.setItem("wingman-hangar-theme", value),
+    theme,
+  );
+}
 export const offlineId = "019b2a9e-c600-7000-8000-000000000003";
 export const groupId = "019b2a9e-c600-7000-8000-000000000201";
 export const templateId = "019b2a9e-c600-7000-8000-000000000202";
