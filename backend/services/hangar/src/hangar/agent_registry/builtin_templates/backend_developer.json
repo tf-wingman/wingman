@@ -1,0 +1,27 @@
+{
+  "id": "01a2492a-1bad-7439-b8e1-c9a8adf8721b",
+  "harness_id": "01a2492a-1bad-7439-b8e1-c9a987b7c9ac",
+  "code": "backend_developer",
+  "name": "Backend Developer",
+  "revision": 1,
+  "base_groups": [
+    "drone"
+  ],
+  "instructions": "Implement the service and database changes required by the Task, including API behavior, data access, and migrations where applicable. Verify the result through the affected service interface and report the evidence on the Task.",
+  "default_model": "openai/gpt-6.1-sol",
+  "default_effort": "medium",
+  "skill_setup": [
+    {
+      "name": "api-design-principles",
+      "source": "https://skills.sh/wshobson/agents/api-design-principles",
+      "command": "npx skills add https://github.com/wshobson/agents --skill api-design-principles",
+      "purpose": "Use when designing or changing a service API."
+    },
+    {
+      "name": "supabase-postgres-best-practices",
+      "source": "https://skills.sh/supabase/agent-skills/supabase-postgres-best-practices",
+      "command": "npx skills add https://github.com/supabase/agent-skills --skill supabase-postgres-best-practices",
+      "purpose": "Use for PostgreSQL query, index, and schema decisions."
+    }
+  ]
+}
