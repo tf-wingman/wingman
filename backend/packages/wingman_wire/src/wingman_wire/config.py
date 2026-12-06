@@ -21,6 +21,7 @@ from wingman_wire.settings import Settings
 
 def write_toml(path: Path, changes: dict) -> None:
     """Replace in the same directory, retaining unrelated keys and comments."""
+    path = path.resolve(strict=True)
     original = path.read_text()
     document = tomlkit.parse(original)
     for key, value in changes.items():

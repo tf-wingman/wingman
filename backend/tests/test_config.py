@@ -3,7 +3,7 @@ import tomllib
 from uuid import uuid4
 
 import pytest
-from wingman_wire.config import ConfigManager
+from wingman_wire.config import ConfigManager, write_toml
 from wingman_wire.errors import ApiError
 from wingman_wire.models import ConfigPatch
 from wingman_wire.settings import Settings
@@ -102,3 +102,14 @@ async def test_reconcile_after_file_write_failure(config, monkeypatch):
     assert status == 200
     assert result["results"][0]["effective"] == 17
     assert tomllib.loads(config.path.read_text())["dispatch_concurrency"] == 17
+
+
+def test_config_write_preserves_an_operator_symlink(tmp_path):
+    target = tmp_path / "operator.toml"
+    target.write_text('dispatch_concurrency=8\n[database]\ndsn_env="PRIVATE_DSN"\n')
+    link = tmp_path / "service.toml"
+    link.symlink_to(target)
+    write_toml(link, {"dispatch_concurrency": 12})
+    assert link.is_symlink()
+    assert tomllib.loads(target.read_text())["dispatch_concurrency"] == 12
+    assert tomllib.loads(target.read_text())["database"] == {"dsn_env": "PRIVATE_DSN"}
