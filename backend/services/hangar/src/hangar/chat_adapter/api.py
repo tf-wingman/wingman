@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 from wingman_wire.errors import ApiError
 from wingman_wire.http import representation
 from wingman_wire.models import Page
@@ -17,11 +17,13 @@ from hangar.chat_adapter.models import (
     InboxQuery,
     OutboundView,
     OutboxQuery,
+    PublishMessage,
 )
+from hangar.chat_adapter.publication import publish
 
 
 def configure(app):
-    app.state.capabilities.append("chat_delivery_read")
+    app.state.capabilities.extend(["chat_delivery_read", "chat_output"])
     router = APIRouter(prefix=app.state.settings.api_prefix + "/chat")
 
     async def page(request, query, collection, read):
@@ -46,6 +48,15 @@ def configure(app):
     @router.get("/outbox", response_model=Page[OutboundView])
     async def list_outbox(request: Request, query: Annotated[OutboxQuery, Query()]):
         return await page(request, query, "chat_outbox", outbox)
+
+    @router.post("/outbox", response_model=OutboundView, status_code=201)
+    async def publish_output(
+        request: Request,
+        body: PublishMessage,
+        key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=200)],
+    ):
+        status, result = await publish(app.state.database, app.state.settings, body, key)
+        return representation(request, result, status=status)
 
     @router.get("/accounts", response_model=Page[AccountView])
     async def list_accounts(request: Request, query: Annotated[ChatQuery, Query()]):

@@ -4,8 +4,8 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
-from wingman_wire.models import Hash, WireModel
+from pydantic import Field, model_validator
+from wingman_wire.models import Actor, Attachment, Hash, WireModel
 
 from hangar.chat_adapter.inbox import Platform
 
@@ -109,3 +109,20 @@ class AccountView(WireModel):
     state: Literal["connecting", "online", "offline", "error", "never_seen"]
     error_code: str | None
     observed_at: datetime | None
+
+
+class PublishMessage(WireModel):
+    actor: Actor
+    instance_id: UUID
+    source_message_id: UUID | None = None
+    kind: Literal["result", "question"] = "result"
+    text: str
+    attachments: list[Attachment] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def agent_output(self):
+        if self.actor.kind != "agent" or self.actor.id != self.instance_id:
+            raise ValueError("Attribute the output to its sending agent instance")
+        if not self.text and not self.attachments:
+            raise ValueError("Supply output text or an attachment")
+        return self

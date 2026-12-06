@@ -83,6 +83,15 @@ Replies use the source DM; unsolicited output selects the latest inbound DM
 when sending begins. Unknown send outcomes remain visible in the transcript
 and are not automatically sent again.
 
+Inspect original inputs through `GET /chat/inbox`, including stalled attachments
+that do not yet have a Conversation entry. `GET /chat/accounts` exposes observed
+connection state, and `GET /chat/outbox` exposes delivery intent and individual
+part receipts. These routes use the configured API prefix and snapshot pagination.
+Agents can emit text or stored files through `POST /chat/outbox` with an
+`Idempotency-Key`, their own actor and instance IDs, text, and attachment references.
+Supply `source_message_id` for a direct reply; omit it for a follow-up routed at
+send time. The generated OpenAPI describes the exact request and response.
+
 Run integration checks against a disposable PostgreSQL server with a test
 administration role allowed to create databases and roles. Each test creates
 and drops its own uniquely named database.
