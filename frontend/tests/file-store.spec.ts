@@ -443,3 +443,25 @@ test("combined filters and both size sort directions survive page boundaries", a
     else expect(nextSize).toBeLessThanOrEqual(sizes.at(-1)!);
   }
 });
+
+test("narrow detail navigation returns to the catalog scroll position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("files");
+  const row = page.getByRole("link", {
+    name: "archive-00025.bin",
+    exact: true,
+  });
+  await row.scrollIntoViewIfNeeded();
+  const position = await page.evaluate(() => window.scrollY);
+  expect(position).toBeGreaterThan(500);
+  await row.click();
+  await expect(
+    page.getByRole("heading", { name: "archive-00025.bin", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to files" }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(position - 5);
+});
