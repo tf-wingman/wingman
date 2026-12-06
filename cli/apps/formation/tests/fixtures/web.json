@@ -1,0 +1,2198 @@
+{
+  "source": "frontend/tests/formation/fixture.ts",
+  "meta": {
+    "service": "formation",
+    "api_major": 1,
+    "server_time": "2026-12-07T03:00:00Z",
+    "capabilities": [],
+    "deployment": {
+      "id": "019b2a9e-c600-7000-8000-000000000050",
+      "label": "Formation test"
+    },
+    "node": null,
+    "cluster": null,
+    "public_web_bases": {
+      "hangar": null,
+      "file_store": null,
+      "formation": null
+    }
+  },
+  "board": {
+    "as_of": "2026-12-07T03:00:00Z",
+    "snapshot": "019b2a9e-c600-7000-8000-000000000900",
+    "filter_choices": {
+      "projects": [
+        {
+          "id": "019b2a9e-c600-7000-8000-000000000001",
+          "label": "Ledger audit"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000000002",
+          "label": "Product launch"
+        }
+      ],
+      "participants": [
+        {
+          "id": "019b2a9e-c600-7000-8000-000000000011",
+          "label": "Ledger manager"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001000",
+          "label": "Worker 1"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001001",
+          "label": "Tester 1"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001010",
+          "label": "Worker 2"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001011",
+          "label": "Tester 2"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001020",
+          "label": "Worker 3"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001021",
+          "label": "Tester 3"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001030",
+          "label": "Worker 4"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001040",
+          "label": "Worker 5"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001041",
+          "label": "Tester 5"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001050",
+          "label": "Worker 6"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001051",
+          "label": "Tester 6"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001060",
+          "label": "Worker 7"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001061",
+          "label": "Tester 7"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001070",
+          "label": "Worker 8"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001071",
+          "label": "Tester 8"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001080",
+          "label": "Worker 9"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001081",
+          "label": "Tester 9"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000000012",
+          "label": "Launch manager"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001090",
+          "label": "Worker 10"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001091",
+          "label": "Tester 10"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001100",
+          "label": "Worker 11"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001101",
+          "label": "Tester 11"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001110",
+          "label": "Worker 12"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001111",
+          "label": "Tester 12"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001120",
+          "label": "Worker 13"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001121",
+          "label": "Tester 13"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001130",
+          "label": "Worker 14"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001131",
+          "label": "Tester 14"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001140",
+          "label": "Worker 15"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001141",
+          "label": "Tester 15"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001150",
+          "label": "Worker 16"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001151",
+          "label": "Tester 16"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001160",
+          "label": "Worker 17"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001161",
+          "label": "Tester 17"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001170",
+          "label": "Worker 18"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001171",
+          "label": "Tester 18"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001180",
+          "label": "Worker 19"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001181",
+          "label": "Tester 19"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001190",
+          "label": "Worker 20"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001191",
+          "label": "Tester 20"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001200",
+          "label": "Worker 21"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001201",
+          "label": "Tester 21"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001210",
+          "label": "Worker 22"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001211",
+          "label": "Tester 22"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001220",
+          "label": "Worker 23"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001221",
+          "label": "Tester 23"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001230",
+          "label": "Worker 24"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001231",
+          "label": "Tester 24"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001240",
+          "label": "Worker 25"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001241",
+          "label": "Tester 25"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001250",
+          "label": "Worker 26"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001251",
+          "label": "Tester 26"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001260",
+          "label": "Worker 27"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001261",
+          "label": "Tester 27"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001270",
+          "label": "Worker 28"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001271",
+          "label": "Tester 28"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001280",
+          "label": "Worker 29"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001281",
+          "label": "Tester 29"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001290",
+          "label": "Worker 30"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001291",
+          "label": "Tester 30"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001300",
+          "label": "Worker 31"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001301",
+          "label": "Tester 31"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001310",
+          "label": "Worker 32"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001311",
+          "label": "Tester 32"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001320",
+          "label": "Worker 33"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001321",
+          "label": "Tester 33"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001330",
+          "label": "Worker 34"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001331",
+          "label": "Tester 34"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001340",
+          "label": "Worker 35"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001341",
+          "label": "Tester 35"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001350",
+          "label": "Worker 36"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001351",
+          "label": "Tester 36"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001360",
+          "label": "Worker 37"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001361",
+          "label": "Tester 37"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001370",
+          "label": "Worker 38"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001371",
+          "label": "Tester 38"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001380",
+          "label": "Worker 39"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001381",
+          "label": "Tester 39"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001390",
+          "label": "Worker 40"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001391",
+          "label": "Tester 40"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001400",
+          "label": "Worker 41"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001401",
+          "label": "Tester 41"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001410",
+          "label": "Worker 42"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001411",
+          "label": "Tester 42"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001420",
+          "label": "Worker 43"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001421",
+          "label": "Tester 43"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001430",
+          "label": "Worker 44"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001431",
+          "label": "Tester 44"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001440",
+          "label": "Worker 45"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001441",
+          "label": "Tester 45"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001450",
+          "label": "Worker 46"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001451",
+          "label": "Tester 46"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001460",
+          "label": "Worker 47"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001461",
+          "label": "Tester 47"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001470",
+          "label": "Worker 48"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001471",
+          "label": "Tester 48"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001480",
+          "label": "Worker 49"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001481",
+          "label": "Tester 49"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001490",
+          "label": "Worker 50"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001491",
+          "label": "Tester 50"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001500",
+          "label": "Worker 51"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001501",
+          "label": "Tester 51"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001510",
+          "label": "Worker 52"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001511",
+          "label": "Tester 52"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001520",
+          "label": "Worker 53"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001521",
+          "label": "Tester 53"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001530",
+          "label": "Worker 54"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001531",
+          "label": "Tester 54"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001540",
+          "label": "Worker 55"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001541",
+          "label": "Tester 55"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001550",
+          "label": "Worker 56"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001551",
+          "label": "Tester 56"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001560",
+          "label": "Worker 57"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001561",
+          "label": "Tester 57"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001570",
+          "label": "Worker 58"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001571",
+          "label": "Tester 58"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001580",
+          "label": "Worker 59"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001581",
+          "label": "Tester 59"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001590",
+          "label": "Worker 60"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001591",
+          "label": "Tester 60"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001600",
+          "label": "Worker 61"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001601",
+          "label": "Tester 61"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001610",
+          "label": "Worker 62"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001611",
+          "label": "Tester 62"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001620",
+          "label": "Worker 63"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001621",
+          "label": "Tester 63"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001630",
+          "label": "Worker 64"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001631",
+          "label": "Tester 64"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001640",
+          "label": "Worker 65"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001641",
+          "label": "Tester 65"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001650",
+          "label": "Worker 66"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001651",
+          "label": "Tester 66"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001660",
+          "label": "Worker 67"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001661",
+          "label": "Tester 67"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001670",
+          "label": "Worker 68"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001671",
+          "label": "Tester 68"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001680",
+          "label": "Worker 69"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000001681",
+          "label": "Tester 69"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "019b2a9e-c600-7000-8000-000000000031",
+          "label": "owner@atlantis"
+        },
+        {
+          "id": "019b2a9e-c600-7000-8000-000000000032",
+          "label": "owner@endurance (retired)"
+        }
+      ],
+      "roles": [
+        {
+          "code": "creator",
+          "label": "creator"
+        },
+        {
+          "code": "assignee",
+          "label": "assignee"
+        },
+        {
+          "code": "tester",
+          "label": "tester"
+        },
+        {
+          "code": "fixer",
+          "label": "fixer"
+        }
+      ],
+      "statuses": [
+        {
+          "code": "created",
+          "label": "created"
+        },
+        {
+          "code": "in_progress",
+          "label": "in progress"
+        },
+        {
+          "code": "submitted",
+          "label": "submitted"
+        },
+        {
+          "code": "testing",
+          "label": "testing"
+        },
+        {
+          "code": "findings_submitted",
+          "label": "findings submitted"
+        },
+        {
+          "code": "fixing",
+          "label": "fixing"
+        },
+        {
+          "code": "fix_submitted",
+          "label": "fix submitted"
+        },
+        {
+          "code": "paused",
+          "label": "paused"
+        },
+        {
+          "code": "done",
+          "label": "done"
+        },
+        {
+          "code": "failed",
+          "label": "failed"
+        },
+        {
+          "code": "blocked",
+          "label": "blocked"
+        },
+        {
+          "code": "stopped_by_user",
+          "label": "stopped by user"
+        },
+        {
+          "code": "cancelled",
+          "label": "cancelled"
+        }
+      ]
+    },
+    "lanes": [
+      {
+        "code": "queue",
+        "label": "Queue",
+        "total": 56,
+        "items": [
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000100",
+            "title": "created · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000113",
+            "title": "Queued audit 013",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000114",
+            "title": "Queued audit 014",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000115",
+            "title": "Queued audit 015",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000116",
+            "title": "Queued audit 016",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000117",
+            "title": "Queued audit 017",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000118",
+            "title": "Queued audit 018",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000119",
+            "title": "Queued audit 019",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000120",
+            "title": "Queued audit 020",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000121",
+            "title": "Queued audit 021",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000122",
+            "title": "Queued audit 022",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000123",
+            "title": "Queued audit 023",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000124",
+            "title": "Queued audit 024",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000125",
+            "title": "Queued audit 025",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000126",
+            "title": "Queued audit 026",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000127",
+            "title": "Queued audit 027",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000128",
+            "title": "Queued audit 028",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000129",
+            "title": "Queued audit 029",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000130",
+            "title": "Queued audit 030",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000131",
+            "title": "Queued audit 031",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000132",
+            "title": "Queued audit 032",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000133",
+            "title": "Queued audit 033",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000134",
+            "title": "Queued audit 034",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000135",
+            "title": "Queued audit 035",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000136",
+            "title": "Queued audit 036",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "created",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          }
+        ],
+        "next_cursor": "opaque queue 901",
+        "as_of": "2026-12-07T03:00:00Z",
+        "snapshot": "019b2a9e-c600-7000-8000-000000000900"
+      },
+      {
+        "code": "work",
+        "label": "Work",
+        "total": 1,
+        "items": [
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000101",
+            "title": "in progress · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "in_progress",
+            "active_role": "assignee",
+            "active_agent": {
+              "id": "019b2a9e-c600-7000-8000-000000001010",
+              "label": "Worker 2"
+            },
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          }
+        ],
+        "next_cursor": null,
+        "as_of": "2026-12-07T03:00:00Z",
+        "snapshot": "019b2a9e-c600-7000-8000-000000000900"
+      },
+      {
+        "code": "review",
+        "label": "Review",
+        "total": 2,
+        "items": [
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000102",
+            "title": "submitted · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "submitted",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000103",
+            "title": "testing · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "testing",
+            "active_role": "tester",
+            "active_agent": {
+              "id": "019b2a9e-c600-7000-8000-000000001030",
+              "label": "Worker 4"
+            },
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          }
+        ],
+        "next_cursor": null,
+        "as_of": "2026-12-07T03:00:00Z",
+        "snapshot": "019b2a9e-c600-7000-8000-000000000900"
+      },
+      {
+        "code": "rework",
+        "label": "Rework",
+        "total": 3,
+        "items": [
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000104",
+            "title": "findings submitted · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "findings_submitted",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000105",
+            "title": "fixing · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "fixing",
+            "active_role": "fixer",
+            "active_agent": {
+              "id": "019b2a9e-c600-7000-8000-000000001051",
+              "label": "Tester 6"
+            },
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000106",
+            "title": "fix submitted · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "fix_submitted",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          }
+        ],
+        "next_cursor": null,
+        "as_of": "2026-12-07T03:00:00Z",
+        "snapshot": "019b2a9e-c600-7000-8000-000000000900"
+      },
+      {
+        "code": "on_hold",
+        "label": "On hold",
+        "total": 2,
+        "items": [
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000107",
+            "title": "paused · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "paused",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": "fixing",
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000111",
+            "title": "stopped by user · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "stopped_by_user",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": "fixing",
+            "last_change_at": "2026-12-07T03:00:00Z"
+          }
+        ],
+        "next_cursor": null,
+        "as_of": "2026-12-07T03:00:00Z",
+        "snapshot": "019b2a9e-c600-7000-8000-000000000900"
+      },
+      {
+        "code": "closed",
+        "label": "Closed",
+        "total": 5,
+        "items": [
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000108",
+            "title": "done · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "done",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000109",
+            "title": "failed · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000002",
+              "label": "Product launch"
+            },
+            "status": "failed",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000110",
+            "title": "blocked · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "blocked",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000112",
+            "title": "cancelled · audit ledger",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "cancelled",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          },
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000168",
+            "title": "Completed tax review",
+            "project": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "Ledger audit"
+            },
+            "status": "done",
+            "active_role": null,
+            "active_agent": null,
+            "prior_phase": null,
+            "last_change_at": "2026-12-07T03:00:00Z"
+          }
+        ],
+        "next_cursor": null,
+        "as_of": "2026-12-07T03:00:00Z",
+        "snapshot": "019b2a9e-c600-7000-8000-000000000900"
+      }
+    ]
+  },
+  "projects": {
+    "items": [
+      {
+        "id": "019b2a9e-c600-7000-8000-000000000001",
+        "name": "Ledger audit",
+        "workspace": "/workspace/ledger",
+        "project_manager": {
+          "id": "019b2a9e-c600-7000-8000-000000000011",
+          "label": "Ledger manager"
+        },
+        "task_count": 68,
+        "resources": [
+          {
+            "kind": "artifact",
+            "label": "Audit artifacts",
+            "reference": "/workspace/artifacts"
+          }
+        ],
+        "library_id": "019b2a9e-c600-7000-8000-000000000021"
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000000002",
+        "name": "Product launch",
+        "workspace": "/workspace/launch",
+        "project_manager": {
+          "id": "019b2a9e-c600-7000-8000-000000000012",
+          "label": "Launch manager"
+        },
+        "task_count": 1,
+        "resources": [],
+        "library_id": "019b2a9e-c600-7000-8000-000000000022"
+      }
+    ],
+    "next_cursor": null,
+    "as_of": "2026-12-07T03:00:00Z",
+    "snapshot": "019b2a9e-c600-7000-8000-000000000055"
+  },
+  "task": {
+    "id": "019b2a9e-c600-7000-8000-000000000108",
+    "project": {
+      "id": "019b2a9e-c600-7000-8000-000000000001",
+      "label": "Ledger audit"
+    },
+    "sequence": 16,
+    "original_payload": {
+      "title": "done · audit ledger",
+      "description": "Review the ledger, keep exact evidence, and report the result.",
+      "attachments": [
+        {
+          "hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "filename": "Original ledger.csv"
+        }
+      ]
+    },
+    "effective_payload": {
+      "title": "done · audit ledger",
+      "description": "Reconcile the ledger and include the tax schedule.",
+      "attachments": [
+        {
+          "hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "filename": "Original ledger.csv"
+        }
+      ]
+    },
+    "roles": {
+      "creator": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000000011",
+          "label": "Ledger manager"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000031",
+          "label": "owner@atlantis"
+        }
+      },
+      "assignee": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000001080",
+          "label": "Worker 9"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000031",
+          "label": "owner@atlantis"
+        }
+      },
+      "tester": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000001081",
+          "label": "Tester 9"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000032",
+          "label": "owner@endurance (retired)"
+        }
+      },
+      "fixer": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000001081",
+          "label": "Tester 9"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000032",
+          "label": "owner@endurance (retired)"
+        }
+      }
+    },
+    "status": "done",
+    "active_role": null,
+    "prior_phase": null,
+    "pause": null,
+    "stop": null,
+    "related_task_ids": [],
+    "successor_id": null,
+    "dispatch_state": null
+  },
+  "history": {
+    "items": [
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808001",
+        "sequence": 1,
+        "at": "2026-12-02T08:00:00.000Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000000011"
+        },
+        "role": null,
+        "kind": "created",
+        "payload": {
+          "title": "done · audit ledger",
+          "description": "Review the ledger, keep exact evidence, and report the result.",
+          "attachments": [
+            {
+              "hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "filename": "Original ledger.csv"
+            }
+          ]
+        },
+        "from_status": null,
+        "to_status": "created",
+        "links": {},
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808002",
+        "sequence": 2,
+        "at": "2026-12-02T08:04:36.923Z",
+        "actor": {
+          "kind": "system",
+          "id": null
+        },
+        "role": "assignee",
+        "kind": "started",
+        "payload": {
+          "comment": "Initial work started",
+          "attachments": []
+        },
+        "from_status": "created",
+        "to_status": "in_progress",
+        "links": {},
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808003",
+        "sequence": 3,
+        "at": "2026-12-02T08:09:13.846Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000000011"
+        },
+        "role": null,
+        "kind": "scope_amendment",
+        "payload": {
+          "comment": "Include the tax schedule.",
+          "attachments": []
+        },
+        "from_status": "in_progress",
+        "to_status": "in_progress",
+        "links": {},
+        "conversation_ref": null,
+        "amendment": {
+          "description": "Reconcile the ledger and include the tax schedule."
+        }
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808004",
+        "sequence": 4,
+        "at": "2026-12-02T08:13:50.769Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000001080"
+        },
+        "role": "assignee",
+        "kind": "submitted",
+        "payload": {
+          "comment": "Initial reconciliation is ready.",
+          "attachments": [
+            {
+              "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "filename": "Ledger <signed> final.pdf"
+            }
+          ]
+        },
+        "from_status": "in_progress",
+        "to_status": "submitted",
+        "links": {},
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808005",
+        "sequence": 5,
+        "at": "2026-12-02T08:18:27.692Z",
+        "actor": {
+          "kind": "system",
+          "id": null
+        },
+        "role": "tester",
+        "kind": "started",
+        "payload": {
+          "comment": "Testing the initial submission",
+          "attachments": []
+        },
+        "from_status": "submitted",
+        "to_status": "testing",
+        "links": {},
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808006",
+        "sequence": 6,
+        "at": "2026-12-02T08:23:04.615Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000001081"
+        },
+        "role": "tester",
+        "kind": "findings_submitted",
+        "payload": {
+          "comment": "First check: rounding differs by one cent.",
+          "attachments": []
+        },
+        "from_status": "testing",
+        "to_status": "findings_submitted",
+        "links": {
+          "evaluated_submission_id": "019b2a9e-c600-7000-8000-000000808004"
+        },
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808007",
+        "sequence": 7,
+        "at": "2026-12-02T08:27:41.538Z",
+        "actor": {
+          "kind": "system",
+          "id": null
+        },
+        "role": "fixer",
+        "kind": "started",
+        "payload": {
+          "comment": "Addressing the rounding finding",
+          "attachments": []
+        },
+        "from_status": "findings_submitted",
+        "to_status": "fixing",
+        "links": {},
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808008",
+        "sequence": 8,
+        "at": "2026-12-02T08:32:18.461Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000001081"
+        },
+        "role": "fixer",
+        "kind": "fix_submitted",
+        "payload": {
+          "comment": "First rounding correction.",
+          "attachments": [
+            {
+              "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "filename": "Rounding correction.pdf"
+            }
+          ]
+        },
+        "from_status": "fixing",
+        "to_status": "fix_submitted",
+        "links": {
+          "findings_entry_id": "019b2a9e-c600-7000-8000-000000808006"
+        },
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808009",
+        "sequence": 9,
+        "at": "2026-12-02T08:36:55.384Z",
+        "actor": {
+          "kind": "system",
+          "id": null
+        },
+        "role": "tester",
+        "kind": "started",
+        "payload": {
+          "comment": "Retesting the first correction",
+          "attachments": []
+        },
+        "from_status": "fix_submitted",
+        "to_status": "testing",
+        "links": {},
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808010",
+        "sequence": 10,
+        "at": "2026-12-02T08:41:32.307Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000001081"
+        },
+        "role": "tester",
+        "kind": "findings_submitted",
+        "payload": {
+          "comment": "Second check: tax subtotal needs adjustment.",
+          "attachments": []
+        },
+        "from_status": "testing",
+        "to_status": "findings_submitted",
+        "links": {
+          "evaluated_submission_id": "019b2a9e-c600-7000-8000-000000808008"
+        },
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808011",
+        "sequence": 11,
+        "at": "2026-12-02T08:46:09.230Z",
+        "actor": {
+          "kind": "system",
+          "id": null
+        },
+        "role": "fixer",
+        "kind": "started",
+        "payload": {
+          "comment": "Correcting the tax subtotal",
+          "attachments": []
+        },
+        "from_status": "findings_submitted",
+        "to_status": "fixing",
+        "links": {},
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808012",
+        "sequence": 12,
+        "at": "2026-12-02T08:50:46.153Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000001081"
+        },
+        "role": "fixer",
+        "kind": "fix_submitted",
+        "payload": {
+          "comment": "Tax subtotal corrected.",
+          "attachments": [
+            {
+              "hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "filename": "Accepted reconciliation.pdf"
+            }
+          ]
+        },
+        "from_status": "fixing",
+        "to_status": "fix_submitted",
+        "links": {
+          "findings_entry_id": "019b2a9e-c600-7000-8000-000000808010"
+        },
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808013",
+        "sequence": 13,
+        "at": "2026-12-02T08:55:23.076Z",
+        "actor": {
+          "kind": "system",
+          "id": null
+        },
+        "role": "tester",
+        "kind": "started",
+        "payload": {
+          "comment": "Retesting the final correction",
+          "attachments": []
+        },
+        "from_status": "fix_submitted",
+        "to_status": "testing",
+        "links": {},
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808014",
+        "sequence": 14,
+        "at": "2026-12-02T09:00:00.000Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000001081"
+        },
+        "role": "tester",
+        "kind": "done",
+        "payload": {
+          "comment": "Both checks pass. Reconciliation accepted.",
+          "attachments": []
+        },
+        "from_status": "testing",
+        "to_status": "done",
+        "links": {
+          "evaluated_submission_id": "019b2a9e-c600-7000-8000-000000808012"
+        },
+        "conversation_ref": {
+          "conversation_id": "019b2a9e-c600-7000-8000-000000920008",
+          "entry_id": "019b2a9e-c600-7000-8000-000000930008"
+        }
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808015",
+        "sequence": 15,
+        "at": "2026-12-02T09:00:01.000Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000000011"
+        },
+        "role": null,
+        "kind": "comment",
+        "payload": {
+          "comment": "The accepted amount is 105.",
+          "attachments": []
+        },
+        "from_status": "done",
+        "to_status": "done",
+        "links": {},
+        "conversation_ref": null
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000808016",
+        "sequence": 16,
+        "at": "2026-12-02T09:00:02.000Z",
+        "actor": {
+          "kind": "agent",
+          "id": "019b2a9e-c600-7000-8000-000000000011"
+        },
+        "role": null,
+        "kind": "correction",
+        "payload": {
+          "comment": "Correction: the accepted amount is 150.",
+          "attachments": []
+        },
+        "from_status": "done",
+        "to_status": "done",
+        "links": {
+          "supersedes_entry_id": "019b2a9e-c600-7000-8000-000000808015"
+        },
+        "conversation_ref": null
+      }
+    ],
+    "next_cursor": null,
+    "as_of": "2026-12-07T03:00:00Z",
+    "snapshot": "019b2a9e-c600-7000-8000-000000000902"
+  },
+  "stopped": {
+    "id": "019b2a9e-c600-7000-8000-000000000111",
+    "project": {
+      "id": "019b2a9e-c600-7000-8000-000000000001",
+      "label": "Ledger audit"
+    },
+    "sequence": 7,
+    "original_payload": {
+      "title": "stopped by user · audit ledger",
+      "description": "Review the ledger, keep exact evidence, and report the result.",
+      "attachments": []
+    },
+    "effective_payload": {
+      "title": "stopped by user · audit ledger",
+      "description": "Review the ledger, keep exact evidence, and report the result.",
+      "attachments": []
+    },
+    "roles": {
+      "creator": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000000011",
+          "label": "Ledger manager"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000031",
+          "label": "owner@atlantis"
+        }
+      },
+      "assignee": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000001110",
+          "label": "Worker 12"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000031",
+          "label": "owner@atlantis"
+        }
+      },
+      "tester": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000001111",
+          "label": "Tester 12"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000032",
+          "label": "owner@endurance (retired)"
+        }
+      },
+      "fixer": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000001111",
+          "label": "Tester 12"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000032",
+          "label": "owner@endurance (retired)"
+        }
+      }
+    },
+    "status": "stopped_by_user",
+    "active_role": null,
+    "prior_phase": "fixing",
+    "pause": null,
+    "stop": {
+      "id": "019b2a9e-c600-7000-8000-000000900011",
+      "entry_id": "019b2a9e-c600-7000-8000-000000811007",
+      "state": "confirmed",
+      "reason": "Hold this audit until I confirm the input.",
+      "issuer": {
+        "kind": "commander",
+        "id": null
+      },
+      "requested_at": "2026-12-07T02:00:07.000Z",
+      "stopped_at": "2026-12-07T02:00:07.500Z",
+      "cutoff_at": "2026-12-07T14:00:07.000Z"
+    },
+    "related_task_ids": [],
+    "successor_id": null,
+    "dispatch_state": null
+  },
+  "cancelled": {
+    "id": "019b2a9e-c600-7000-8000-000000000112",
+    "project": {
+      "id": "019b2a9e-c600-7000-8000-000000000001",
+      "label": "Ledger audit"
+    },
+    "sequence": 8,
+    "original_payload": {
+      "title": "cancelled · audit ledger",
+      "description": "Review the ledger, keep exact evidence, and report the result.",
+      "attachments": []
+    },
+    "effective_payload": {
+      "title": "cancelled · audit ledger",
+      "description": "Review the ledger, keep exact evidence, and report the result.",
+      "attachments": []
+    },
+    "roles": {
+      "creator": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000000011",
+          "label": "Ledger manager"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000031",
+          "label": "owner@atlantis"
+        }
+      },
+      "assignee": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000001120",
+          "label": "Worker 13"
+        },
+        "node": null
+      },
+      "tester": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000001121",
+          "label": "Tester 13"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000032",
+          "label": "owner@endurance (retired)"
+        }
+      },
+      "fixer": {
+        "agent": {
+          "id": "019b2a9e-c600-7000-8000-000000001121",
+          "label": "Tester 13"
+        },
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000032",
+          "label": "owner@endurance (retired)"
+        }
+      }
+    },
+    "status": "cancelled",
+    "active_role": null,
+    "prior_phase": null,
+    "pause": null,
+    "stop": {
+      "id": "019b2a9e-c600-7000-8000-000000900012",
+      "entry_id": "019b2a9e-c600-7000-8000-000000812007",
+      "state": "confirmed",
+      "reason": "Hold this audit until I confirm the input.",
+      "issuer": {
+        "kind": "commander",
+        "id": null
+      },
+      "requested_at": "2026-12-07T02:00:07.000Z",
+      "stopped_at": "2026-12-07T02:00:07.500Z",
+      "cutoff_at": "2026-12-07T14:00:07.000Z"
+    },
+    "related_task_ids": [],
+    "successor_id": "019b2a9e-c600-7000-8000-000000000113",
+    "dispatch_state": null
+  },
+  "reports": {
+    "as_of": "2026-12-07T03:00:00Z",
+    "snapshot": "019b2a9e-c600-7000-8000-000000000903",
+    "from_date": "2026-12-01",
+    "until_date": "2026-12-08",
+    "daily": [
+      {
+        "date": "2026-12-01",
+        "done_count": 0,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": null,
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": "2026-12-01T00:00:00.000Z",
+          "done_until": "2026-12-02T00:00:00.000Z",
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "date": "2026-12-02",
+        "done_count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": null,
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": "2026-12-02T00:00:00.000Z",
+          "done_until": "2026-12-03T00:00:00.000Z",
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "date": "2026-12-03",
+        "done_count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": null,
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": "2026-12-03T00:00:00.000Z",
+          "done_until": "2026-12-04T00:00:00.000Z",
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "date": "2026-12-04",
+        "done_count": 0,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": null,
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": "2026-12-04T00:00:00.000Z",
+          "done_until": "2026-12-05T00:00:00.000Z",
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "date": "2026-12-05",
+        "done_count": 0,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": null,
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": "2026-12-05T00:00:00.000Z",
+          "done_until": "2026-12-06T00:00:00.000Z",
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "date": "2026-12-06",
+        "done_count": 0,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": null,
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": "2026-12-06T00:00:00.000Z",
+          "done_until": "2026-12-07T00:00:00.000Z",
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "date": "2026-12-07",
+        "done_count": 0,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": null,
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": "2026-12-07T00:00:00.000Z",
+          "done_until": "2026-12-08T00:00:00.000Z",
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      }
+    ],
+    "cohort_size": 2,
+    "median_elapsed": {
+      "value": 7200,
+      "unit": "seconds"
+    },
+    "status_counts": [
+      {
+        "status": "created",
+        "count": 56,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "created",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "in_progress",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "in_progress",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "submitted",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "submitted",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "testing",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "testing",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "findings_submitted",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "findings_submitted",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "fixing",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "fixing",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "fix_submitted",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "fix_submitted",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "paused",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "paused",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "done",
+        "count": 2,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "done",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "failed",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "failed",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "blocked",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "blocked",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "stopped_by_user",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "stopped_by_user",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      },
+      {
+        "status": "cancelled",
+        "count": 1,
+        "drill_down": {
+          "project_id": null,
+          "participant_id": null,
+          "role": null,
+          "node_id": null,
+          "status": "cancelled",
+          "updated_from": null,
+          "updated_until": null,
+          "done_from": null,
+          "done_until": null,
+          "snapshot": "019b2a9e-c600-7000-8000-000000000903"
+        }
+      }
+    ]
+  }
+}

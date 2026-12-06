@@ -1,0 +1,3 @@
+//! Formation's read-only board, Project and Task contracts.
+
+pub mod model;

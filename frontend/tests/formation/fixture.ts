@@ -303,8 +303,11 @@ export async function fixture(page: Page) {
       body = {
         service: "formation",
         api_major: 1,
+        server_time: observed,
+        capabilities: [],
         deployment: { id: uuid(50), label: "Formation test" },
         node: null,
+        cluster: null,
         public_web_bases: { hangar: null, file_store: null, formation: null },
       };
     else if (path === "reports") {

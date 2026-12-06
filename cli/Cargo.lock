@@ -2497,6 +2497,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wingman-formation"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "url",
+ "wingman-terminal",
+]
+
+[[package]]
 name = "wingman-hangar"
 version = "0.1.0"
 dependencies = [
