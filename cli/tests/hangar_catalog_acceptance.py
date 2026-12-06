@@ -270,6 +270,16 @@ def journey(binary, certificates, temporary, collection, keyboard):
                 assert "[d Remove]" not in terminal.text
                 click(terminal, "[c Clone]")
             terminal.wait("[Review changes]")
+            if keyboard:
+                terminal.send("\x1b[F\r")
+                terminal.wait("Backend Developer")
+                terminal.wait("[Back to fields]")
+                terminal.send("\x1b")
+                terminal.wait("[Review changes]")
+                terminal.send("\x1b[H\r")
+                terminal.wait("[Keep value]")
+                terminal.send("\x1b")
+                wait_absent(terminal, "[Keep value]")
             controls.name("CLI clone")
             controls.review()
             controls.save()

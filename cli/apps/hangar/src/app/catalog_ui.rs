@@ -290,6 +290,34 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => self.catalog_move(1),
             KeyCode::PageUp => self.catalog_move(-10),
             KeyCode::PageDown => self.catalog_move(10),
+            KeyCode::Home | KeyCode::End => {
+                self.keyboard_focus = None;
+                let end = key.code == KeyCode::End;
+                if let Some(dialog) = &mut self.catalog {
+                    let field_last = dialog.fields().len().saturating_sub(1);
+                    let template_last = dialog.template_rows().len().saturating_sub(1);
+                    let choice_last = if let Screen::Choices { index, .. } = dialog.screen {
+                        dialog.choices(index).len().saturating_sub(1)
+                    } else {
+                        0
+                    };
+                    match &mut dialog.screen {
+                        Screen::Fields => dialog.selected = if end { field_last } else { 0 },
+                        Screen::Templates { selected } => {
+                            *selected = if end { template_last } else { 0 }
+                        }
+                        Screen::Choices { selected, .. } => {
+                            *selected = if end { choice_last } else { 0 }
+                        }
+                        Screen::Review if end => dialog
+                            .reader
+                            .end(self.detail_area.height.saturating_sub(2).into()),
+                        Screen::Review => dialog.reader.start(),
+                        Screen::Text { .. } => {} // The editor handles its own keys above.
+                    }
+                }
+                self.dirty = true;
+            }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let action = self.keyboard_focus.clone().or_else(|| {
                     let dialog = self.catalog.as_ref()?;
