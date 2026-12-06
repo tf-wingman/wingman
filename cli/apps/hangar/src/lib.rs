@@ -3,6 +3,7 @@
 pub mod app;
 pub mod catalog;
 pub mod command;
+pub mod commander;
 pub mod config;
 pub mod directory;
 pub mod membership;

@@ -100,6 +100,11 @@ pub struct Metric {
     pub value: Option<f64>,
     pub unit: String,
     pub state: String,
+    pub reporting_count: Option<u64>,
+    pub eligible_count: Option<u64>,
+    pub observed_at: Option<String>,
+    pub window_start: Option<String>,
+    pub window_end: Option<String>,
     pub drill_down: Option<DrillDown>,
 }
 
