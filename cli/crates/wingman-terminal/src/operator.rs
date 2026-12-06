@@ -91,7 +91,18 @@ pub struct Config {
 #[derive(Clone, Debug, Deserialize)]
 pub struct DrillDown {
     pub route: String,
+    #[serde(deserialize_with = "drill_query")]
     pub query: BTreeMap<String, String>,
+}
+
+fn drill_query<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, String>, D::Error> {
+    let query = BTreeMap::<String, Option<String>>::deserialize(deserializer)?;
+    Ok(query
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|value| (key, value)))
+        .collect())
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -190,6 +201,19 @@ pub fn integer_change(config: &Config, key: &str, text: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn null_drilldown_filters_are_absent_and_literal_values_stay_intact() {
+        let drill: DrillDown = serde_json::from_value(json!({
+            "route": "/board", "query": {
+                "project_id": null, "snapshot": "one snapshot", "node_id": "host&status=done"
+            }
+        }))
+        .unwrap();
+        assert!(!drill.query.contains_key("project_id"));
+        assert_eq!(drill.query["snapshot"], "one snapshot");
+        assert_eq!(drill.query["node_id"], "host&status=done");
+    }
 
     fn setting(kind: &str) -> Setting {
         serde_json::from_value(json!({"key": "setting", "label": "Setting", "type": kind,
