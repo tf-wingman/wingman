@@ -197,3 +197,20 @@ async def test_supervised_recovery_runs_only_a_never_attempted_prompt(creation_j
         supervisor.cancel()
         await asyncio.gather(supervisor, return_exceptions=True)
         await worker.close()
+
+
+async def test_change_notification_follows_committed_start_and_outcome(creation_job, administrator):
+    job, runtime = creation_job, Runtime()
+    worker = harness(job, runtime)
+    request = request_for(administrator)
+    caller = asyncio.create_task(worker.commander_text(request))
+    await asyncio.wait_for(worker.changed.wait(), 3)
+    started = await worker.current(request.request_id)
+    assert started["state"] == "running" and started["started_at"] is not None
+    assert started["output_entry_id"] is None
+    worker.changed.clear()
+    runtime.client.release.set()
+    await asyncio.wait_for(worker.changed.wait(), 3)
+    finished = await worker.current(request.request_id)
+    assert finished["state"] == "completed" and finished["output_entry_id"] is not None
+    assert await caller == finished

@@ -20,6 +20,7 @@ class AgentHarness:
         self.runtime = runtime
         self.commands = InstanceCreation(database, settings, runtime)
         self.jobs = {}
+        self.changed = asyncio.Event()
 
     async def commander_text(self, request, *, timeout=None):
         await accept_commander_text(self.database, self.settings, request)
@@ -146,6 +147,7 @@ class AgentHarness:
                 (turn["id"],),
             )
             await self._instance_state(connection, turn, 3)
+        self.changed.set()
 
     async def _complete(self, turn, result):
         async with self.database.transaction() as connection:
@@ -175,6 +177,7 @@ class AgentHarness:
                 ),
             )
             await self._instance_state(connection, turn, 2)
+        self.changed.set()
 
     async def _error(self, turn, code, text, *, kind="error", terminal=False):
         async with self.database.transaction() as connection:
@@ -206,6 +209,7 @@ class AgentHarness:
                 await record_thread_loss(connection, turn["instance_id"], self.settings.node_id)
             else:
                 await self._instance_state(connection, turn, 5)
+        self.changed.set()
 
     async def recover_interrupted(self):
         async with self.database.transaction() as connection:
