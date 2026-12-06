@@ -8,6 +8,7 @@ import pytest
 from hangar.agent_registry.gateway import NodeGateway
 from hangar.agent_registry.instance_commands import InstanceCommands
 from hangar.agent_registry.instances import InstanceDirectory
+from wingman_wire.database import Receipt
 from wingman_wire.errors import ApiError
 
 
@@ -122,3 +123,28 @@ async def test_remote_field_errors_are_preserved(creation_job, remote):
         creation_job.request.model_copy(update={"node_id": node_id}), "invalid-effort"
     )
     assert status == 422 and body["fields"] == [{"path": "effort", "reason": "Unavailable"}]
+
+
+async def test_committed_remote_create_replays_when_owner_is_unavailable(creation_job, remote):
+    node_id, response_body = remote
+    request = creation_job.request.model_copy(update={"node_id": node_id})
+    receipt = Receipt(
+        creation_job.database,
+        request.actor,
+        "create_instance",
+        "already-created",
+        request.model_dump(mode="json"),
+    )
+    async with creation_job.database.transaction() as connection:
+        assert await receipt.begin(connection) is None
+        await receipt.finish(connection, 201, response_body)
+        await connection.execute(
+            "UPDATE hangar.node SET spawning_fenced=true WHERE id=%s", (node_id,)
+        )
+    commands = InstanceCommands(creation_job.database, creation_job.settings, None)
+    assert await commands.create(request, "already-created") == (201, response_body)
+    with pytest.raises(ApiError) as caught:
+        await commands.create(
+            request.model_copy(update={"label": "Different request"}), "already-created"
+        )
+    assert caught.value.body.code == "idempotency_conflict"

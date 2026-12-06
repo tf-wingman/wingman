@@ -21,7 +21,14 @@ class InstanceCommands:
         self.gateway = NodeGateway(database, settings)
 
     async def create(self, request, key):
+        receipt = Receipt(
+            self.database, request.actor, "create_instance", key, request.model_dump(mode="json")
+        )
         if request.node_id != self.settings.node_id:
+            async with self.database.transaction() as connection:
+                replay = await receipt.lookup(connection)
+            if replay:
+                return replay
             status, body = await self.gateway.call(
                 request.node_id, "POST", "instances", body=request.model_dump(mode="json"), key=key
             )
@@ -49,9 +56,6 @@ class InstanceCommands:
                     "The hosting node returned an unexpected create response",
                 )
             return status, body
-        receipt = Receipt(
-            self.database, request.actor, "create_instance", key, request.model_dump(mode="json")
-        )
         async with self.database.transaction() as connection:
             replay = await receipt.begin(connection)
             if replay:
