@@ -37,7 +37,7 @@ async def read(connection, request_id, node_id):
     return row
 
 
-def prepare(instance, text):
+def prepare(instance, text, *, source_label="Commander message"):
     parts = [
         f"Wingman agent: {instance['label']} ({instance['id']})",
         f"Group: {instance['group_name']}",
@@ -46,8 +46,28 @@ def prepare(instance, text):
     ]
     if instance["harness_instructions"]:
         parts.append("Harness instructions:\n" + instance["harness_instructions"])
-    parts.append("Commander message:\n" + text)
+    parts.append(source_label + ":\n" + text)
     return "\n\n".join(parts)
+
+
+async def bound_instance(connection, settings, instance_id):
+    instance = await (
+        await connection.execute(
+            "SELECT a.*,g.name AS group_name,t.instructions AS template_instructions,"
+            "h.instructions AS harness_instructions,v.id AS conversation_id,"
+            "b.provider_thread_ref,n.deleted_at AS node_retired,n.spawning_fenced "
+            "FROM hangar.agent_instance a "
+            "JOIN hangar.agent_group_revision g ON g.id=a.group_revision_id "
+            "JOIN hangar.agent_template_revision t ON t.id=a.template_revision_id "
+            "JOIN hangar.harness_profile_revision h ON h.id=a.harness_revision_id "
+            "JOIN hangar.conversation v ON v.instance_id=a.id "
+            "JOIN hangar.node n ON n.id=a.node_id "
+            "LEFT JOIN hangar.thread_binding b ON b.instance_id=a.id "
+            "WHERE a.id=%s AND a.node_id=%s AND a.cluster_id=%s FOR UPDATE OF a",
+            (instance_id, settings.node_id, settings.cluster_id),
+        )
+    ).fetchone()
+    return instance
 
 
 async def accept_commander_text(database, settings, request: CommanderText):
@@ -65,22 +85,7 @@ async def accept_commander_text(database, settings, request: CommanderText):
             if existing["request_fingerprint"] != digest:
                 raise ApiError(409, "request_conflict", "Request ID was used for another input")
             return await read(connection, request.request_id, settings.node_id)
-        instance = await (
-            await connection.execute(
-                "SELECT a.*,g.name AS group_name,t.instructions AS template_instructions,"
-                "h.instructions AS harness_instructions,v.id AS conversation_id,"
-                "b.provider_thread_ref,n.deleted_at AS node_retired,n.spawning_fenced "
-                "FROM hangar.agent_instance a "
-                "JOIN hangar.agent_group_revision g ON g.id=a.group_revision_id "
-                "JOIN hangar.agent_template_revision t ON t.id=a.template_revision_id "
-                "JOIN hangar.harness_profile_revision h ON h.id=a.harness_revision_id "
-                "JOIN hangar.conversation v ON v.instance_id=a.id "
-                "JOIN hangar.node n ON n.id=a.node_id "
-                "LEFT JOIN hangar.thread_binding b ON b.instance_id=a.id "
-                "WHERE a.id=%s AND a.node_id=%s AND a.cluster_id=%s FOR UPDATE OF a",
-                (request.instance_id, settings.node_id, settings.cluster_id),
-            )
-        ).fetchone()
+        instance = await bound_instance(connection, settings, request.instance_id)
         if not instance:
             raise ApiError(404, "unknown_instance", "No instance belongs to this node")
         if instance["base_group_id"] not in (1, 2):
