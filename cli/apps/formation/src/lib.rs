@@ -4,4 +4,5 @@ pub mod app;
 pub mod board;
 pub mod model;
 pub mod projects;
+pub mod task_history;
 mod view;
