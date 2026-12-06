@@ -15,6 +15,8 @@ from formation.task.control import TaskCommand
 from formation.task.create import TaskCreate, create
 from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
 from formation.task.outcome import Appended, Outcome, append_outcome
+from formation.task.read_models import TaskCard, TaskFilters, TasksQuery
+from formation.task.read_snapshot import capture, decode_cursor, page
 from formation.task.replacement import Replaced, Replacement, replace
 from formation.task.resumption import Resume, Resumed, resume
 from formation.task.stopping import stop
@@ -34,6 +36,19 @@ class HistoryQuery(DetailQuery):
 def configure(app):
     router = APIRouter(prefix=app.state.settings.api_prefix)
     app.state.capabilities.append("task_create")
+
+    @router.get("/tasks", response_model=Page[TaskCard])
+    async def list_tasks(request: Request, query: Annotated[TasksQuery, Query()]):
+        filters = query.model_dump(
+            mode="json", include=set(TaskFilters.model_fields) | {"lane"}, exclude_none=True
+        )
+        snapshot_id, offset = query.snapshot, 0
+        if query.cursor:
+            snapshot_id, offset = decode_cursor(query.cursor, filters, snapshot_id)
+        async with app.state.database.transaction() as connection:
+            await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            record = await capture(app.state.database, connection, snapshot_id)
+        return representation(request, page(record, filters, limit=query.limit, offset=offset))
 
     @router.post("/tasks", status_code=201, response_model=TaskCreated)
     async def create_task(
