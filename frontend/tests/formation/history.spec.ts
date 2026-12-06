@@ -3,7 +3,7 @@ import { endpoint, fixture, uuid } from "./fixture";
 
 test("ordered test/fix rounds preserve actor roles, exact submissions, corrections and revisions", async ({
   page,
-}) => {
+}, info) => {
   const state = await fixture(page);
   await page.goto(`tasks/${uuid(108)}`);
   const history = page.getByLabel("Task history", { exact: true });
@@ -48,6 +48,10 @@ test("ordered test/fix rounds preserve actor roles, exact submissions, correctio
   await expect(
     history.locator(`[data-entry-id="${uuid(808015)}"]`),
   ).toContainText("accepted amount is 105");
+  await correction.screenshot({
+    path: info.outputPath("correction-and-original.png"),
+    animations: "disabled",
+  });
   await page.getByLabel("Revision (entry sequence)").fill("4");
   await page
     .getByRole("button", { name: "View revision", exact: true })
