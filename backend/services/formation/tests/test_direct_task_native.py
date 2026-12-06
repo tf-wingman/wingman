@@ -18,7 +18,7 @@ import httpx
 import psycopg
 import pytest
 import tomlkit
-from hangar.coding_agent_connector.runtime import OpenCodeRuntime
+from hangar.coding_agent_connector.runtime import CONNECTOR_IDS, ConnectorRuntime
 from wingman_wire.settings import Settings
 
 pytestmark = pytest.mark.skipif(
@@ -33,8 +33,24 @@ def port():
         return listener.getsockname()[1]
 
 
-@pytest.mark.parametrize("scenario", ["normal", "disconnect", "stop", "steer"])
-def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario):
+@pytest.mark.parametrize(
+    "scenario,connector",
+    [
+        ("normal", "opencode"),
+        ("disconnect", "opencode"),
+        ("stop", "opencode"),
+        ("steer", "opencode"),
+        pytest.param(
+            "normal",
+            "codex",
+            marks=pytest.mark.skipif(
+                os.environ.get("WINGMAN_TEST_CODEX") != "1",
+                reason="Enable installed Codex qualification",
+            ),
+        ),
+    ],
+)
+def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario, connector):
     disconnect, stop = scenario == "disconnect", scenario == "stop"
     steer = scenario == "steer"
     expected_marker = "STEERED_TASK_READY_992" if steer else "DIRECT_TASK_READY_542"
@@ -148,17 +164,45 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
 
         def spawn(group, code):
             template = templates[code]
+            harness_id = template["recommended_profile"]["id"]
+            tool = connector if group == "drone" else "opencode"
+            if tool == "codex":
+                probe = hangar_client.post(
+                    "coding-tools/codex/probes",
+                    json={"actor": {"kind": "commander"}},
+                    headers={"Idempotency-Key": "codex-probe"},
+                )
+                assert probe.status_code == 201, probe.text
+                profile = hangar_client.get(f"harnesses/{harness_id}").json()
+                cloned = hangar_client.post(
+                    f"harnesses/{harness_id}/clones",
+                    headers={"Idempotency-Key": "codex-worker"},
+                    json={
+                        "actor": {"kind": "commander"},
+                        "source_revision": profile["revision"],
+                        "overrides": {
+                            "name": "Codex Direct Task worker",
+                            "connector": "codex",
+                            "default_model": "gpt-6.1-terra",
+                            "default_effort": "low",
+                        },
+                    },
+                )
+                assert cloned.status_code == 201, cloned.text
+                harness_id = cloned.json()["id"]
             request = {
                 "actor": {"kind": "commander"},
                 "node_id": str(node_id),
                 "label": group,
                 "group_id": groups[group]["id"],
                 "template_id": template["id"],
-                "harness_id": template["recommended_profile"]["id"],
+                "harness_id": harness_id,
                 "workspace": str(workspace),
                 "model": "openai/gpt-6.1-terra" if group == "drone" else "openai/gpt-6.1-sol",
                 "effort": "low",
             }
+            if tool == "codex":
+                request["model"] = "gpt-6.1-terra"
             if group == "project_manager":
                 request["project_id"] = str(project_id)
             response = hangar_client.post(
@@ -166,7 +210,7 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
             )
             assert response.status_code == 201, response.text
             instance = response.json()
-            threads.append(instance["thread_ref"])
+            threads.append((tool, instance["thread_ref"]))
             return instance
 
         administrator = spawn("coordinator", "hangar_administrator")
@@ -335,16 +379,59 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
         assert len(set(threads)) == 3
         if disconnect:
             assert marker.read_text() == task["dispatch_id"]
-        exported = subprocess.run(
-            [shutil.which("opencode"), "session", "export", drone["thread_ref"]],
-            cwd=workspace,
-            check=True,
-            capture_output=True,
-            text=True,
+        if connector == "opencode":
+            exported = subprocess.run(
+                [shutil.which("opencode"), "session", "export", drone["thread_ref"]],
+                cwd=workspace,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            native = json.loads(exported.stdout)
+            message_types = [message["type"] for message in native["messages"]]
+            assert message_types.count("user") == (2 if stop or steer else 1), message_types
+        else:
+
+            async def inspect_native():
+                runtime = ConnectorRuntime()
+                try:
+                    provider = await runtime.provider(workspace, connector_id=2)
+                    saved = await provider.rpc.call(
+                        "thread/turns/list", {"threadId": drone["thread_ref"], "itemsView": "full"}
+                    )
+                    return [
+                        item
+                        for turn in saved["data"]
+                        for item in turn["items"]
+                        if item["type"] == "userMessage"
+                    ]
+                finally:
+                    await runtime.close()
+
+            user_messages = asyncio.run(inspect_native())
+            assert len(user_messages) == 1
+            assert user_messages[0]["clientId"] == task["dispatch_id"]
+        board = formation_client.get("board").json()
+        closed = next(lane for lane in board["lanes"] if lane["code"] == "closed")
+        assert closed["total"] == 1 and closed["items"][0]["id"] == task["task_id"]
+        report = formation_client.get("reports", params={"snapshot": board["snapshot"]}).json()
+        assert report["cohort_size"] == 1 and sum(row["done_count"] for row in report["daily"]) == 1
+        assert report["median_elapsed"]["value"] > 0
+        (tmp_path / "qualification.json").write_text(
+            json.dumps(
+                {
+                    "connector": connector,
+                    "task_id": task["task_id"],
+                    "status": detail["status"],
+                    "dispatch_id": task["dispatch_id"],
+                    "native_thread": drone["thread_ref"],
+                    "history": [entry["kind"] for entry in history],
+                    "board_snapshot": board["snapshot"],
+                    "done_cohort": report["cohort_size"],
+                },
+                indent=2,
+            )
         )
-        native = json.loads(exported.stdout)
-        message_types = [message["type"] for message in native["messages"]]
-        assert message_types.count("user") == (2 if stop or steer else 1), message_types
     finally:
         for client in clients:
             client.close()
@@ -360,11 +447,13 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
             log.close()
 
         async def cleanup():
-            runtime = OpenCodeRuntime()
+            runtime = ConnectorRuntime()
             try:
-                if threads:
-                    provider = await runtime.provider(workspace)
-                    for thread in threads:
+                for tool, thread in threads:
+                    provider = await runtime.provider(workspace, connector_id=CONNECTOR_IDS[tool])
+                    if tool == "codex":
+                        await provider.rpc.call("thread/delete", {"threadId": thread})
+                    else:
                         await provider.rpc.call("session/delete", {"sessionId": thread})
             finally:
                 await runtime.close()
