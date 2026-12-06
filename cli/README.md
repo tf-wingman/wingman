@@ -5,6 +5,11 @@ File Store. It browses immutable objects, attachment names and bounded text
 previews; downloads verified originals; edits the service's preview limit; and
 shows Commander totals and daily drill-downs. It connects directly to HTTPS.
 
+`wingman-hangar` independently connects to Hangar. It manages node membership,
+custom groups and harnesses; inspects instances and stored Conversations; edits
+an explicitly selected node's Config; and shows reported token usage with
+measurement coverage. Neither terminal client needs the webapp to run.
+
 ## Install and connect
 
 From this directory, with the stable Rust toolchain:
@@ -12,6 +17,8 @@ From this directory, with the stable Rust toolchain:
 ```sh
 cargo install --path apps/file-store --locked
 wingman-file-store --url https://files.cluster.example/api/v1 --ca-file /path/to/cluster-ca.pem
+cargo install --path apps/hangar --locked
+wingman-hangar --url https://hangar.cluster.example/api/v1 --ca-file /path/to/cluster-ca.pem
 ```
 
 The endpoint may include a deployment path prefix. The client verifies the
@@ -20,7 +27,8 @@ service kind and API major before enabling operations. Help and version work
 without a terminal. Normal operation requires interactive stdin and stdout.
 
 Endpoint precedence is `--url`, `WINGMAN_FILE_STORE_URL`, then the selected local
-profile. `--profile NAME` selects a profile; `--config PATH` selects another
+profile. Hangar uses `WINGMAN_HANGAR_URL` and the profile's `hangar` section.
+`--profile NAME` selects a profile; `--config PATH` selects another
 profiles file. With no endpoint, the client opens Connection. Explicit overrides
 stay temporary until Save local profile is selected.
 
@@ -102,3 +110,35 @@ connection recovery, 500 ms delayed reads, local input-to-paint measurements,
 and resizing, and all themes at reduced color depth. `terminal_release.py` tests
 80×24 and 160×48 and requires p95 local input-to-paint below 50 ms. Fault injection
 runs in a test HTTPS proxy; the service runs unchanged.
+
+## Hangar journeys
+
+Nodes opens Instances with the selected node filter; an instance opens its
+lifetime Conversation, including after it has ended. Search exposes each
+matching entry separately. Transcript windows stay fixed while new entries
+arrive; `l` explicitly opens Latest. Use `[` / `]` for adjacent entries and
+Page Up/Down for older/newer windows. Stored text renders as inert cell content.
+
+On Nodes, `a` opens SSH admission and `d` reviews removal. The backend verifies
+the SSH fingerprint and installed identity. On Groups or Harnesses, `a`, `c`,
+`e` and `d` add, clone, edit and remove a custom definition. Built-ins remain
+protected. Multiline editors accept literal paste; Ctrl-S or F2 keeps the value.
+Unknown write outcomes retain the original request for an exact retry.
+
+On Config, `t` chooses the node, Enter or `e` edits a setting, `v` reviews changes
+and `a` applies them. Successful acknowledgement stays locked until readback
+confirms the revision and values. `g` inspects Commander-handle drift. Commander
+shows absolute reported tokens, daily history and reporting coverage; `?` in
+the sparkline means missing measurement and `_` means measured zero. Count
+drill-downs use the routes published by the service.
+
+The six `cli/tests/hangar_*_acceptance.py` fixture scripts (`read`, `transcript`,
+`membership`, `catalog`, `config`, `commander`) take `--binary` and `--report`.
+They reuse records exported from the web fixtures. They exercise real terminal
+input over HTTPS, including simulated failures and SSH effects. The release
+script adds real PTYs, isolated attached tmux, all 24 theme/depth combinations,
+10,000 records, latency and idle measurements, resize, suspend and restoration:
+
+```sh
+uv run cli/tests/hangar_terminal_release.py --binary /path/to/wingman-hangar --report-directory /tmp/wingman-hangar-release
+```
