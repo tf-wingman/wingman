@@ -64,6 +64,7 @@ export function RemoveNodeDialog({
         Remove <strong>{nodeName(node)}</strong> from this cluster?
       </p>
       <p className="mono">{node.id}</p>
+      <p>SSH port: {node.ssh.port}</p>
       <p>
         Last observed: <Observed at={node.observed_at} />
       </p>
