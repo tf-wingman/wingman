@@ -41,7 +41,10 @@ class Gateway(discord.Client):
 
     async def on_message(self, message):
         if incoming := decode(self.adapter.account_id, message):
-            self.adapter.messages.put_nowait(incoming)
+            if accept := getattr(self.adapter, "accept", None):
+                await accept(incoming)
+            else:
+                self.adapter.messages.put_nowait(incoming)
 
 
 class Discord:
@@ -50,6 +53,7 @@ class Discord:
     ):
         self.token, self.account_id = token, account_id
         self.messages = asyncio.Queue()
+        self.accept = None
         self.client = client_factory(self)
         self.http = httpx.AsyncClient(
             base_url="https://discord.com/api/v10/",
@@ -74,6 +78,8 @@ class Discord:
         return str(self.client.user.id)
 
     async def listen(self, accept, **kwargs):
+        self.accept = accept
+
         async def consume():
             while True:
                 await accept(await self.messages.get())
@@ -90,6 +96,7 @@ class Discord:
                 raise TransportError("platform_disconnected", retryable=True) from None
             raise TransportError("platform_disconnected", retryable=True)
         finally:
+            self.accept = None
             for task in (gateway, receiver):
                 task.cancel()
             await asyncio.gather(gateway, receiver, return_exceptions=True)

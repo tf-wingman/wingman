@@ -106,14 +106,26 @@ class Telegram:
             updates = await self.call("getUpdates", data=data)
             if not isinstance(updates, list):
                 raise TransportError("platform_invalid_reply", retryable=True)
-            for update in updates:
-                if message := decode(self.account_id, update):
-                    await accept(message)
-                # Advance only after the original committed or was deliberately ignored.
-                following = int(update["update_id"]) + 1
-                if checkpoint:
-                    await checkpoint(following)
-                cursor = following
+            receipts = []
+            try:
+                for update in updates:
+                    message = decode(self.account_id, update)
+                    pending = asyncio.ensure_future(accept(message)) if message else None
+                    receipts.append((int(update["update_id"]) + 1, pending))
+                for following, pending in receipts:
+                    if pending:
+                        await pending
+                    # Advance only after this original committed or was deliberately ignored.
+                    if checkpoint:
+                        await checkpoint(following)
+                    cursor = following
+            finally:
+                for _, pending in receipts:
+                    if pending and not pending.done():
+                        pending.cancel()
+                await asyncio.gather(
+                    *[pending for _, pending in receipts if pending], return_exceptions=True
+                )
             await asyncio.sleep(0)
 
     async def download(self, remote_id, path):
