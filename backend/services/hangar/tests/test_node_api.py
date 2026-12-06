@@ -34,8 +34,9 @@ def test_directory_from_either_member_and_conditionals(database, tmp_path, monke
         with psycopg.connect(database) as connection:
             # Joining is covered separately through the SSH-probe command path.
             connection.execute(
-                "INSERT INTO hangar.node (id,cluster_id,ssh_user,ssh_host,role_id,https_base) "
-                "VALUES (%s,%s,'owner','secondary',2,'https://secondary/hangar/api/v1')",
+                "INSERT INTO hangar.node "
+                "(id,cluster_id,ssh_user,ssh_host,role_id,https_base,identity_host) "
+                "VALUES (%s,%s,'owner','secondary',2,'https://secondary/hangar/api/v1','secondary')",
                 (secondary_id, cluster_id),
             )
             connection.execute(

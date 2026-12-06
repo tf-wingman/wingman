@@ -68,8 +68,8 @@ class NodeDirectory:
                     raise RuntimeError("Cluster already has a different Main node")
                 await connection.execute(
                     "INSERT INTO hangar.node "
-                    "(id,cluster_id,ssh_user,ssh_host,ssh_port,role_id,https_base) "
-                    "VALUES (%s,%s,%s,%s,%s,1,%s) ON CONFLICT (id) DO NOTHING",
+                    "(id,cluster_id,ssh_user,ssh_host,ssh_port,role_id,https_base,identity_host) "
+                    "VALUES (%s,%s,%s,%s,%s,1,%s,%s) ON CONFLICT (id) DO NOTHING",
                     (
                         settings.node_id,
                         settings.cluster_id,
@@ -77,6 +77,7 @@ class NodeDirectory:
                         settings.ssh_host,
                         settings.ssh_port,
                         self.local_endpoint,
+                        settings.ssh_host,
                     ),
                 )
             local = await (
