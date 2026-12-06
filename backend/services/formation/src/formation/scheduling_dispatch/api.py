@@ -9,9 +9,9 @@ import anyio
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 from wingman_wire.errors import ApiError
-from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Register
+from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Register, Stopped
 
-from formation.scheduling_dispatch import backlog, registry
+from formation.scheduling_dispatch import backlog, registry, stops
 from formation.task.execution import delivery
 from formation.task.stopping import expire
 
@@ -61,6 +61,9 @@ class DispatchHub:
                 elif isinstance(frame, Delivery):
                     await delivery(self.database, node_id, frame, generation)
                     self.wake.set()
+                elif isinstance(frame, Stopped):
+                    await stops.stopped(self.database, node_id, frame, generation)
+                    self.wake.set()
                 else:
                     raise ApiError(422, "unexpected_frame", "Node sent an unexpected frame")
         except WebSocketDisconnect:
@@ -90,9 +93,12 @@ class DispatchHub:
         while True:
             self.wake.clear()
             await expire(self.database)
+            peers = {node_id: peer.generation for node_id, peer in self.peers.items()}
+            control = await stops.ready(self.database, peers)
+            await asyncio.gather(*(self._send(*item) for item in control))
             outgoing = await backlog.ready(
                 self.database,
-                {node_id: peer.generation for node_id, peer in self.peers.items()},
+                peers,
                 self.settings.dispatch_concurrency,
             )
             await asyncio.gather(*(self._send(*item) for item in outgoing))

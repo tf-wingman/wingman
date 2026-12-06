@@ -114,3 +114,101 @@ def test_unknown_node_cannot_open_runtime_connection(formation_client):
     with pytest.raises(WebSocketDisconnect):
         with formation_client.websocket_connect(f"/api/v1/runtime/nodes/{uuid4()}/connection"):
             pass
+
+
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_stop_control_bypasses_capacity_and_replays_until_confirmed(
+    formation_client, project_agents, accepted_task, database, disconnect
+):
+    from contextlib import ExitStack
+
+    from test_task_stop import command
+
+    client, agents, task = formation_client, project_agents, accepted_task
+    path = f"/api/v1/runtime/nodes/{agents.settings.node_id}/connection"
+    route = "/api/v1/tasks/" + task["task_id"]
+    hub = client.app.state.dispatcher
+
+    def wait_stop(state):
+        for _ in range(150):
+            detail = client.get(route).json()
+            if detail["stop"]["state"] == state:
+                return detail
+            time.sleep(0.01)
+        raise AssertionError(detail)
+
+    with ExitStack() as stack:
+        socket = stack.enter_context(client.websocket_connect(path))
+        socket.send_json(registration(agents))
+        assert socket.receive_json()["type"] == "registered"
+        original = socket.receive_json()
+        report = {
+            "type": "delivery",
+            "dispatch_id": task["dispatch_id"],
+            "agent_id": str(agents.drone),
+            "state": "started",
+            "observed_at": datetime.now(UTC).isoformat(),
+        }
+        socket.send_json(report)
+        wait_detail(client, route, "status", "in_progress")
+        hub.settings = hub.settings.model_copy(update={"dispatch_concurrency": 0})
+        stopped = command(client, task["task_id"], "stops", key="stop")
+        assert stopped.status_code == 201 and stopped.json()["stopped_at"] is None
+        control = socket.receive_json()
+        assert control["type"] == "stop"
+        assert control["target_start_dispatch_id"] == original["dispatch_id"]
+        if disconnect:
+            stack.close()
+            with psycopg.connect(database) as connection:
+                connection.execute("UPDATE formation.task_stop SET last_sent_at=NULL")
+            socket = stack.enter_context(client.websocket_connect(path))
+            socket.send_json(registration(agents))
+            assert socket.receive_json()["type"] == "registered"
+            assert socket.receive_json() == control
+        ack = {
+            "type": "stopped",
+            "stop_id": control["stop_id"],
+            "target_start_dispatch_id": original["dispatch_id"],
+            "agent_id": str(agents.drone),
+            "state": "uncertain",
+            "observed_at": datetime.now(UTC).isoformat(),
+        }
+        socket.send_json(ack)
+        assert wait_stop("uncertain")["stop"]["stopped_at"] is None
+        held = command(
+            client,
+            task["task_id"],
+            "resumptions",
+            key="not-stopped",
+            interruption_entry_id=stopped.json()["entry_id"],
+        )
+        assert held.status_code == 409 and held.json()["code"] == "stop_unconfirmed"
+        ack["state"] = "confirmed"
+        socket.send_json(ack)
+        assert wait_stop("confirmed")["stop"]["stopped_at"] is not None
+        assert client.get(route).json()["dispatch_state"] is None
+        socket.send_json(report)
+        assert client.get(route).json()["status"] == "stopped_by_user"
+        hub.settings = hub.settings.model_copy(update={"dispatch_concurrency": 1})
+        resumed = command(
+            client,
+            task["task_id"],
+            "resumptions",
+            key="resume",
+            interruption_entry_id=stopped.json()["entry_id"],
+        )
+        assert resumed.status_code == 201, resumed.text
+        next_turn = socket.receive_json()
+        assert next_turn["type"] == "dispatch" and next_turn["operation"] == "resume"
+        assert next_turn["dispatch_id"] != original["dispatch_id"]
+        assert next_turn["agent_id"] == original["agent_id"]
+        assert next_turn["payload"] == original["payload"]
+        socket.send_json(ack)  # An old confirmation cannot clear the newly resumed execution.
+        with psycopg.connect(database) as connection:
+            active = connection.execute("SELECT active_dispatch_id FROM formation.task").fetchone()[
+                0
+            ]
+            assert str(active) == next_turn["dispatch_id"]
+            assert connection.execute(
+                "SELECT state_id FROM formation.dispatch WHERE id=%s", (task["dispatch_id"],)
+            ).fetchone() == (7,)

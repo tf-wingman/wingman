@@ -14,10 +14,12 @@ async def ready(database, peers, concurrency):
         await connection.execute("SELECT pg_advisory_xact_lock_shared(%s)", (MEMBERSHIP_LOCK,))
         count = await (
             await connection.execute(
-                "SELECT count(*) AS n FROM formation.dispatch d "
+                "SELECT count(*) AS n FROM (SELECT d.id FROM formation.dispatch d "
                 "JOIN formation.task t ON t.active_dispatch_id=d.id "
                 "WHERE d.first_sent_at IS NOT NULL AND d.state_id IN (1,2,3,5) "
-                "AND t.status_id NOT IN (9,10,11,13)"
+                "AND t.status_id NOT IN (9,10,11,13) "
+                "UNION SELECT prior_dispatch_id FROM formation.task_stop "
+                "WHERE state_id<>2 AND body IS NOT NULL) admitted"
             )
         ).fetchone()
         available = max(0, concurrency - count["n"])
