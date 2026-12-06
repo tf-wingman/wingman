@@ -265,3 +265,59 @@ def test_fixer_can_declare_unachievable_after_findings(
     failed = finish(client, hosting_database, fixer, "failed")
     assert failed.status_code == 201 and failed.json()["status"] == "failed"
     assert client.get(f"/api/v1/tasks/{task_id}").json()["status"] == "failed"
+
+
+def test_registered_workers_receive_each_queued_review_and_fix_phase(
+    formation_client, project_agents, hosting_database, workers, database
+):
+    from formation.scheduling_dispatch.backlog import ready
+    from formation.scheduling_dispatch.registry import connect, register
+    from wingman_wire.protocol import Register
+
+    client, agents = formation_client, project_agents
+    task_id, _ = create_tested(client, agents, *workers)
+    db, node_id = client.app.state.database, agents.settings.node_id
+    generation, _ = client.portal.call(connect, db, node_id)
+    client.portal.call(
+        register,
+        db,
+        node_id,
+        generation,
+        Register(
+            type="register",
+            node_id=node_id,
+            cluster_id=agents.settings.cluster_id,
+            protocol_major=1,
+            registration_id=uuid4(),
+            part=0,
+            final=True,
+            instances=[
+                {
+                    "agent_id": agent,
+                    "base_group": "drone",
+                    "status": "idle",
+                    "thread_state": "available",
+                }
+                for agent in workers
+            ],
+        ),
+    )
+    peers, links = {node_id: generation}, {}
+    for role, kind in [
+        ("assignee", "submitted"),
+        ("tester", "findings_submitted"),
+        ("fixer", "fix_submitted"),
+        ("tester", "done"),
+    ]:
+        frame = active(database, task_id)
+        assert frame.role == role
+        assert client.portal.call(ready, db, peers, 0) == []
+        outgoing = client.portal.call(ready, db, peers, 1)
+        assert outgoing == [(node_id, generation, frame.model_dump(mode="json"))]
+        start(client, node_id, frame)
+        assert client.portal.call(ready, db, peers, 1) == []
+        response = finish(client, hosting_database, frame, kind, links=links)
+        assert response.status_code == 201, response.text
+        key = "findings_entry_id" if kind == "findings_submitted" else "evaluated_submission_id"
+        links = {key: response.json()["entry_id"]}
+    assert client.portal.call(ready, db, peers, 1) == []
