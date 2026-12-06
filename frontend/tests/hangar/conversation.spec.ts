@@ -1,6 +1,13 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { endpoint, fixture, instances, offlineId } from "./fixture";
+import {
+  endpoint,
+  fixture,
+  instances,
+  offlineId,
+  themes,
+  initialTheme,
+} from "./fixture";
 import type {
   Conversation,
   Entry,
@@ -146,96 +153,99 @@ async function conversationsFixture(page: Page) {
   return state;
 }
 
-test("search uses server filters and restores the selected hit after reading exact repeated transcript entries", async ({
-  page,
-}, info) => {
-  const state = await conversationsFixture(page);
-  await page.goto("conversations");
-  await page
-    .getByRole("searchbox", { name: "Search stored entries" })
-    .fill("Repeated");
-  await page
-    .getByRole("combobox", { name: "Agent", exact: true })
-    .selectOption(instances[1].id);
-  await page
-    .getByRole("combobox", { name: "Node", exact: true })
-    .selectOption(offlineId);
-  await page
-    .getByRole("combobox", { name: "Platform", exact: true })
-    .selectOption("discord");
-  await page
-    .getByRole("combobox", { name: "Entry kind", exact: true })
-    .selectOption("question");
-  await page
-    .getByRole("textbox", { name: "Task ID", exact: true })
-    .fill(taskId);
-  await page.getByLabel("From (UTC)").fill("2026-12-01T00:00");
-  await page.getByLabel("Until (UTC)").fill("2026-12-07T00:00");
-  await page.getByRole("button", { name: "Search", exact: true }).click();
-  await expect(
-    page.getByRole("link", { name: "Entry 60", exact: true }),
-  ).toBeVisible();
-  expect(
-    Object.fromEntries(
-      state.requests
-        .filter((url) => url.pathname.endsWith("/conversations"))
-        .at(-1)!.searchParams,
-    ),
-  ).toMatchObject({
-    q: "Repeated",
-    agent_id: instances[1].id,
-    node_id: offlineId,
-    platform: "discord",
-    kind: "question",
-    task_id: taskId,
-    from: "2026-12-01T00:00:00Z",
-    until: "2026-12-07T00:00:00Z",
+for (const theme of themes) {
+  test(`${theme} search uses server filters and restores the selected hit after reading exact repeated transcript entries`, async ({
+    page,
+  }, info) => {
+    const state = await conversationsFixture(page);
+    await initialTheme(page, theme);
+    await page.goto("conversations");
+    await page
+      .getByRole("searchbox", { name: "Search stored entries" })
+      .fill("Repeated");
+    await page
+      .getByRole("combobox", { name: "Agent", exact: true })
+      .selectOption(instances[1].id);
+    await page
+      .getByRole("combobox", { name: "Node", exact: true })
+      .selectOption(offlineId);
+    await page
+      .getByRole("combobox", { name: "Platform", exact: true })
+      .selectOption("discord");
+    await page
+      .getByRole("combobox", { name: "Entry kind", exact: true })
+      .selectOption("question");
+    await page
+      .getByRole("textbox", { name: "Task ID", exact: true })
+      .fill(taskId);
+    await page.getByLabel("From (UTC)").fill("2026-12-01T00:00");
+    await page.getByLabel("Until (UTC)").fill("2026-12-07T00:00");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(
+      page.getByRole("link", { name: "Entry 60", exact: true }),
+    ).toBeVisible();
+    expect(
+      Object.fromEntries(
+        state.requests
+          .filter((url) => url.pathname.endsWith("/conversations"))
+          .at(-1)!.searchParams,
+      ),
+    ).toMatchObject({
+      q: "Repeated",
+      agent_id: instances[1].id,
+      node_id: offlineId,
+      platform: "discord",
+      kind: "question",
+      task_id: taskId,
+      from: "2026-12-01T00:00:00Z",
+      until: "2026-12-07T00:00:00Z",
+    });
+    await page.getByRole("link", { name: "Entry 60", exact: true }).click();
+    await expect(page.getByRole("article")).toHaveCount(50);
+    await expect(
+      page.getByRole("article", { name: "Entry 60", exact: true }),
+    ).toContainText(text);
+    await expect(
+      page.getByRole("article", { name: "Entry 61", exact: true }),
+    ).toContainText(text);
+    await expect(page.locator(".transcript-entry script")).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: `Task ${taskId}`, exact: true }),
+    ).toHaveAttribute(
+      "href",
+      `https://formation.test/board/tasks/${taskId}?entry=${taskEntryId}`,
+    );
+    await expect(
+      page.getByRole("link", { name: "Ledger <final>.pdf", exact: true }),
+    ).toHaveAttribute(
+      "href",
+      `https://files.test/store/files/${"a".repeat(64)}?filename=Ledger%20%3Cfinal%3E.pdf`,
+    );
+    await expect(
+      page.getByRole("article", { name: "Entry 60", exact: true }),
+    ).toContainText(
+      "Discord · inbound · Account review-bot · DM private-channel",
+    );
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.screenshot({ path: info.outputPath("transcript-wide.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("#entry-60").scrollIntoViewIfNeeded();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.screenshot({ path: info.outputPath("transcript-narrow.png") });
+    await page.reload();
+    await expect(page.locator("#entry-60")).toHaveClass(/is-anchor/);
+    await page.getByRole("link", { name: "Back to results" }).click();
+    await expect(
+      page.getByRole("searchbox", { name: "Search stored entries" }),
+    ).toHaveValue("Repeated");
+    await expect(
+      page.getByRole("link", { name: "Entry 60", exact: true }),
+    ).toHaveAttribute("aria-current", "true");
   });
-  await page.getByRole("link", { name: "Entry 60", exact: true }).click();
-  await expect(page.getByRole("article")).toHaveCount(50);
-  await expect(
-    page.getByRole("article", { name: "Entry 60", exact: true }),
-  ).toContainText(text);
-  await expect(
-    page.getByRole("article", { name: "Entry 61", exact: true }),
-  ).toContainText(text);
-  await expect(page.locator(".transcript-entry script")).toHaveCount(0);
-  await expect(
-    page.getByRole("link", { name: `Task ${taskId}`, exact: true }),
-  ).toHaveAttribute(
-    "href",
-    `https://formation.test/board/tasks/${taskId}?entry=${taskEntryId}`,
-  );
-  await expect(
-    page.getByRole("link", { name: "Ledger <final>.pdf", exact: true }),
-  ).toHaveAttribute(
-    "href",
-    `https://files.test/store/files/${"a".repeat(64)}?filename=Ledger%20%3Cfinal%3E.pdf`,
-  );
-  await expect(
-    page.getByRole("article", { name: "Entry 60", exact: true }),
-  ).toContainText(
-    "Discord · inbound · Account review-bot · DM private-channel",
-  );
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await page.screenshot({ path: info.outputPath("transcript-wide.png") });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator("#entry-60").scrollIntoViewIfNeeded();
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(390);
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await page.screenshot({ path: info.outputPath("transcript-narrow.png") });
-  await page.reload();
-  await expect(page.locator("#entry-60")).toHaveClass(/is-anchor/);
-  await page.getByRole("link", { name: "Back to results" }).click();
-  await expect(
-    page.getByRole("searchbox", { name: "Search stored entries" }),
-  ).toHaveValue("Repeated");
-  await expect(
-    page.getByRole("link", { name: "Entry 60", exact: true }),
-  ).toHaveAttribute("aria-current", "true");
-});
+}
 
 test("an initially empty Conversation reports its first arriving entry without replacing the empty snapshot", async ({
   page,
