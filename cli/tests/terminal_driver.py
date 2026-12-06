@@ -7,6 +7,13 @@ import pexpect
 import pyte
 
 
+class Screen(pyte.Screen):
+    def report_device_status(self, mode, **kwargs):
+        # tmux probes private terminal capabilities in addition to standard DSR.
+        if not kwargs.get("private"):
+            super().report_device_status(mode)
+
+
 class Terminal:
     def __init__(self, executable, arguments, columns=80, rows=24, environment=None):
         self.process = pexpect.spawn(
@@ -16,7 +23,7 @@ class Terminal:
             dimensions=(rows, columns),
             env=os.environ | {"TERM": "xterm-256color"} | (environment or {}),
         )
-        self.screen = pyte.Screen(columns, rows)
+        self.screen = Screen(columns, rows)
         self.stream = pyte.Stream(self.screen)
         self.output = ""
 
@@ -25,6 +32,8 @@ class Terminal:
             data = self.process.read_nonblocking(65536, timeout=timeout)
         except pexpect.TIMEOUT:
             return ""
+        if "\x1b[?6n" in data:
+            self.process.send("\x1b[?1;1R")
         if "\x1b[6n" in data:
             self.process.send("\x1b[1;1R")
         self.stream.feed(data)
