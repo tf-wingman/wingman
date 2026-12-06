@@ -758,10 +758,15 @@ dialog .dialog-actions {
     font-size: 8px;
   }
   .service-rail nav {
-    grid-row: 1;
-    grid-column: 2;
+    grid-row: 2;
+    grid-column: 1 / -1;
     display: flex;
-    justify-content: center;
+    min-width: 0;
+    overflow-x: auto;
+    padding-bottom: 3px;
+  }
+  .service-rail nav a {
+    flex: 0 0 auto;
   }
   .rail-footer {
     display: flex;
