@@ -10,12 +10,13 @@ from wingman_wire.models import Page, WireModel
 from wingman_wire.paging import Snapshots
 
 from formation.task.annotation import Annotation, append_annotation
+from formation.task.board import board
 from formation.task.cancellation import Cancellation, cancel
 from formation.task.control import TaskCommand
 from formation.task.create import TaskCreate, create
 from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
 from formation.task.outcome import Appended, Outcome, append_outcome
-from formation.task.read_models import TaskCard, TaskFilters, TasksQuery
+from formation.task.read_models import BoardQuery, BoardView, TaskCard, TaskFilters, TasksQuery
 from formation.task.read_snapshot import capture, decode_cursor, page
 from formation.task.replacement import Replaced, Replacement, replace
 from formation.task.resumption import Resume, Resumed, resume
@@ -35,7 +36,17 @@ class HistoryQuery(DetailQuery):
 
 def configure(app):
     router = APIRouter(prefix=app.state.settings.api_prefix)
-    app.state.capabilities.append("task_create")
+    app.state.capabilities.extend(["task_create", "task_read", "task_board"])
+
+    @router.get("/board", response_model=BoardView)
+    async def get_board(request: Request, query: Annotated[BoardQuery, Query()]):
+        filters = query.model_dump(
+            mode="json", include=set(TaskFilters.model_fields), exclude_none=True
+        )
+        async with app.state.database.transaction() as connection:
+            await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            record = await capture(app.state.database, connection, query.snapshot)
+        return representation(request, board(record, filters, query.limit))
 
     @router.get("/tasks", response_model=Page[TaskCard])
     async def list_tasks(request: Request, query: Annotated[TasksQuery, Query()]):

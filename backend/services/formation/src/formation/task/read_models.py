@@ -63,3 +63,31 @@ class TaskCard(WireModel):
     active_agent: Reference | None
     prior_phase: TaskStatus | None
     last_change_at: datetime
+
+
+class CodeChoice(WireModel):
+    code: str
+    label: str
+
+
+class FilterChoices(WireModel):
+    projects: list[Reference]
+    participants: list[Reference]
+    nodes: list[Reference]
+    roles: list[CodeChoice]
+    statuses: list[CodeChoice]
+
+
+class BoardLane(WireModel):
+    code: Lane
+    label: str
+    total: int
+    items: list[TaskCard]
+    next_cursor: str | None
+
+
+class BoardView(WireModel):
+    as_of: datetime
+    snapshot: UUID
+    filter_choices: FilterChoices
+    lanes: list[BoardLane]
