@@ -108,7 +108,8 @@ def test_alias_filters_and_snapshot_paging(api, database):
     with psycopg.connect(database) as connection:
         connection.execute("CREATE TABLE hangar.file_api_fixture (id uuid,hash text,filename text)")
         connection.execute(
-            "CREATE VIEW hangar.attachment_reference AS SELECT * FROM hangar.file_api_fixture"
+            "CREATE OR REPLACE VIEW hangar.attachment_reference "
+            "AS SELECT * FROM hangar.file_api_fixture"
         )
         for hash, name in ((hashes[0], "a.txt"), (hashes[0], "b.txt"), (hashes[1], "a.txt")):
             connection.execute(

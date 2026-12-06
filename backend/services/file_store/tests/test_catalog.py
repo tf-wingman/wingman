@@ -59,12 +59,13 @@ async def test_alias_backfill_preserves_deduplicated_names(catalog):
     _, result = await upload(service, path, b"abc")
     hash = result["hash"]
     async with service.database.transaction() as connection:
-        # Owner projection fixture until real Hangar/Formation attachments land in stage 8.
+        # Override the owner projection to inject missed and out-of-order reference commits.
         await connection.execute(
             "CREATE TABLE hangar.attachment_fixture (id uuid PRIMARY KEY,hash text,filename text)"
         )
         await connection.execute(
-            "CREATE VIEW hangar.attachment_reference AS SELECT * FROM hangar.attachment_fixture"
+            "CREATE OR REPLACE VIEW hangar.attachment_reference "
+            "AS SELECT * FROM hangar.attachment_fixture"
         )
         for name in ("second.txt", "first.txt", "first.txt"):
             await connection.execute(

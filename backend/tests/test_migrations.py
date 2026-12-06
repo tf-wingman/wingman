@@ -91,6 +91,7 @@ def test_canonical_matches_migrations(empty_database):
         "0032_formation_retirement_fence.sql",
         "0033_hangar_node_retirement.sql",
         "0034_formation_library.sql",
+        "0035_attachment_reference_projection.sql",
     ]
     canonical = schema_dump(dsn)
     canonical_seeds = lookup_seeds(dsn)
@@ -133,6 +134,7 @@ def test_canonical_matches_migrations(empty_database):
         "0032_formation_retirement_fence.sql",
         "0033_hangar_node_retirement.sql",
         "0034_formation_library.sql",
+        "0035_attachment_reference_projection.sql",
     ]
     assert schema_dump(dsn) == canonical
     assert lookup_seeds(dsn) == canonical_seeds
@@ -205,17 +207,16 @@ def test_file_store_role_reads_only_named_projections(database):
     role = "wingman_test_role_" + uuid4().hex
     with psycopg.connect(database, autocommit=True) as connection:
         connection.execute(f"CREATE ROLE {role}")
-        connection.execute("CREATE VIEW hangar.attachment_reference AS SELECT uuidv7() AS id")
     try:
         grant_service_role(database, "file_store", role)
         with psycopg.connect(database) as connection:
             connection.execute(f"SET ROLE {role}")
             assert connection.execute(
-                "SELECT to_regclass('formation.attachment_reference')"
-            ).fetchone() == (None,)
+                "SELECT count(*) FROM formation.attachment_reference"
+            ).fetchone() == (0,)
             assert connection.execute(
                 "SELECT count(*) FROM hangar.attachment_reference"
-            ).fetchone() == (1,)
+            ).fetchone() == (0,)
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 connection.execute("SELECT * FROM hangar.config_target")
     finally:
