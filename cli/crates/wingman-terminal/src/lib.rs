@@ -1,6 +1,9 @@
 //! Shared terminal lifecycle, service connections and local client settings.
 
 use clap::{CommandFactory, FromArgMatches, Parser};
+use std::path::PathBuf;
+
+pub mod profile;
 
 #[derive(Debug, Parser)]
 #[command(version, about = "Inspect a Wingman service from the terminal")]
@@ -14,6 +17,12 @@ pub struct Arguments {
     /// Use keyboard input and native terminal text selection.
     #[arg(long)]
     pub no_mouse: bool,
+    /// Additional cluster CA certificate in PEM format.
+    #[arg(long)]
+    pub ca_file: Option<PathBuf>,
+    /// Alternate local profiles file.
+    #[arg(long)]
+    pub config: Option<PathBuf>,
 }
 
 impl Arguments {
