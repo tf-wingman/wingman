@@ -1,8 +1,6 @@
 """DM text/files over the Bot API; credentials never appear in reported errors or logs."""
 
 import asyncio
-import logging
-import re
 from pathlib import PurePosixPath
 from urllib.parse import quote
 
@@ -10,14 +8,7 @@ import httpx
 from pydantic import SecretStr
 
 from hangar.chat_adapter.inbox import Incoming, RemoteAttachment
-from hangar.chat_adapter.transport import TransportError
-
-
-class RedactBotURL(logging.Filter):
-    def filter(self, record):
-        record.msg = re.sub(r"/bot[^/\s\"']+", "/bot[redacted]", record.getMessage())
-        record.args = ()
-        return True
+from hangar.chat_adapter.transport import TransportError, protect_platform_logs
 
 
 def sent_id(result):
@@ -72,9 +63,7 @@ class Telegram:
             transport=transport,
             follow_redirects=False,
         )
-        logger = logging.getLogger("httpx")
-        if not any(isinstance(item, RedactBotURL) for item in logger.filters):
-            logger.addFilter(RedactBotURL())
+        protect_platform_logs()
 
     async def call(self, method, *, data=None, files=None, writing=False):
         url = f"/bot{quote(self.token.get_secret_value(), safe=':')}/{method}"
@@ -154,11 +143,11 @@ class Telegram:
             path.unlink(missing_ok=True)
             raise
 
-    async def send_text(self, dm_id, text):
+    async def send_text(self, dm_id, text, *, request_id=None):
         result = await self.call("sendMessage", data={"chat_id": dm_id, "text": text}, writing=True)
         return sent_id(result)
 
-    async def send_file(self, dm_id, path, filename):
+    async def send_file(self, dm_id, path, filename, *, request_id=None):
         with path.open("rb") as source:
             result = await self.call(
                 "sendDocument",

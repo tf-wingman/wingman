@@ -2,7 +2,11 @@
 name = "wingman-hangar-backend"
 version = "0.1.0"
 requires-python = ">=3.14"
-dependencies = ["wingman-wire", "websockets>=17.3"]
+dependencies = [
+    "wingman-wire",
+    "websockets>=17.3",
+    "discord-py>=2.6,<3",
+]
 
 [project.scripts]
 wingman-hangar-server = "hangar.app:main"

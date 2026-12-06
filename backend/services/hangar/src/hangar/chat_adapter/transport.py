@@ -1,8 +1,29 @@
 """Platform adapters expose safe failures and file operations to the shared delivery worker."""
 
+import logging
+import re
 from pathlib import Path
 from typing import Protocol
 from uuid import UUID
+
+
+class RedactPlatformURL(logging.Filter):
+    def filter(self, record):
+        text = re.sub(r"/bot[^/\s\"']+", "/bot[redacted]", record.getMessage())
+        text = re.sub(
+            r"https://(?:cdn\.discordapp\.com|media\.discordapp\.net)/[^\s\"']+",
+            lambda match: match[0].split("?", 1)[0] + ("?[redacted]" if "?" in match[0] else ""),
+            text,
+        )
+        record.msg, record.args = text, ()
+        return True
+
+
+def protect_platform_logs():
+    for name in ("httpx", "discord.http"):
+        logger = logging.getLogger(name)
+        if not any(isinstance(item, RedactPlatformURL) for item in logger.filters):
+            logger.addFilter(RedactPlatformURL())
 
 
 class TransportError(Exception):
@@ -19,8 +40,8 @@ class Transport(Protocol):
 
     async def identity(self) -> str: ...
     async def download(self, remote_id: str, path: Path) -> None: ...
-    async def send_text(self, dm_id: str, text: str) -> str: ...
-    async def send_file(self, dm_id: str, path: Path, filename: str) -> str: ...
+    async def send_text(self, dm_id: str, text: str, *, request_id=None) -> str: ...
+    async def send_file(self, dm_id: str, path: Path, filename: str, *, request_id=None) -> str: ...
     async def close(self) -> None: ...
 
 
