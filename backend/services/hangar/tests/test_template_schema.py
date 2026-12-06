@@ -116,3 +116,51 @@ def test_group_clone_keeps_exact_source_revision_and_template_membership(databas
         )
     with pytest.raises(psycopg.errors.RestrictViolation), psycopg.connect(database) as connection:
         connection.execute("DELETE FROM hangar.agent_group WHERE id=%s", (group_id,))
+
+
+def test_harness_profile_defaults_are_versioned_independently_of_the_template(database):
+    with psycopg.connect(database) as connection:
+        template_id, _ = create_template(connection)
+        harness_id = connection.execute(
+            "INSERT INTO hangar.harness_profile (name,origin_id) VALUES ('OpenCode',2) RETURNING id"
+        ).fetchone()[0]
+        original = connection.execute(
+            "INSERT INTO hangar.harness_profile_revision "
+            "(harness_id,revision,name,description,connector_id,instructions,"
+            "default_model,default_effort) VALUES (%s,1,'OpenCode','Runtime',1,'',"
+            "'openai/gpt-6.1-sol','medium') RETURNING id",
+            (harness_id,),
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO hangar.template_in_harness_revision (template_id,harness_revision_id) "
+            "VALUES (%s,%s)",
+            (template_id, original),
+        )
+    with psycopg.connect(database) as connection:
+        connection.execute(
+            "UPDATE hangar.harness_profile SET revision=2,updated_at=now() WHERE id=%s",
+            (harness_id,),
+        )
+        connection.execute(
+            "INSERT INTO hangar.harness_profile_revision "
+            "(harness_id,revision,name,description,connector_id,instructions,"
+            "default_model,default_effort) VALUES (%s,2,'OpenCode','Updated runtime',1,"
+            "'Additional instructions','openai/gpt-6.2-sol','high')",
+            (harness_id,),
+        )
+    with psycopg.connect(database) as connection:
+        assert connection.execute(
+            "SELECT instructions,default_model,default_effort "
+            "FROM hangar.harness_profile_revision WHERE id=%s",
+            (original,),
+        ).fetchone() == ("", "openai/gpt-6.1-sol", "medium")
+        assert connection.execute(
+            "SELECT default_model,default_effort FROM hangar.agent_template_revision "
+            "WHERE template_id=%s",
+            (template_id,),
+        ).fetchone() == ("model", "low")
+    with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
+        connection.execute(
+            "UPDATE hangar.harness_profile_revision SET default_effort='low' WHERE id=%s",
+            (original,),
+        )
