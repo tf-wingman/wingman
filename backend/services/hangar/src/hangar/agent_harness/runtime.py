@@ -98,11 +98,19 @@ class AgentHarness:
                 if effective != {"model": turn["model"], "effort": turn["effort"]}:
                     raise ValueError("The provider did not confirm the saved turn settings")
                 async with connection.transaction():
-                    await connection.execute(
-                        "UPDATE hangar.thread_turn SET attempted_at=clock_timestamp(),"
-                        "updated_at=clock_timestamp() WHERE id=%s",
-                        (turn["id"],),
-                    )
+                    claimed = await (
+                        await connection.execute(
+                            "UPDATE hangar.thread_turn SET attempted_at=clock_timestamp(),"
+                            "updated_at=clock_timestamp() WHERE id=%s AND state_id=1 "
+                            "AND attempted_at IS NULL AND NOT EXISTS "
+                            "(SELECT 1 FROM hangar.task_stop_fence "
+                            "WHERE target_start_dispatch_id=%s "
+                            "AND node_id=%s) RETURNING id",
+                            (turn["id"], request_id, self.settings.node_id),
+                        )
+                    ).fetchone()
+                    if not claimed:
+                        return await read(connection, request_id, self.settings.node_id)
                     await self._instance_state(connection, turn, 5)
             # No pool connection or row lock is held while the model does its work.
             started = asyncio.Event()

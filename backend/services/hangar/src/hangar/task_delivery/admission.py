@@ -27,6 +27,15 @@ async def existing_delivery(connection, settings, frame, digest):
 
 
 async def require_assignment(connection, settings, frame, body):
+    fenced = await (
+        await connection.execute(
+            "SELECT id FROM hangar.task_stop_fence "
+            "WHERE target_start_dispatch_id=%s AND node_id=%s",
+            (frame.dispatch_id, settings.node_id),
+        )
+    ).fetchone()
+    if fenced:
+        raise ApiError(409, "execution_stopped", "This execution has a permanent stop fence")
     assignment = await (
         await connection.execute(
             "SELECT * FROM formation.worker_assignment "
