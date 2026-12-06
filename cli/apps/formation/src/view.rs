@@ -20,6 +20,7 @@ pub fn commands() -> Vec<(&'static str, Action)> {
         ("Projects", Action::Navigate(Section::Projects)),
         ("Reports", Action::Navigate(Section::Reports)),
         ("Commander", Action::Navigate(Section::Commander)),
+        ("Config", Action::Navigate(Section::Config)),
         ("Connection", Action::Navigate(Section::Connection)),
         ("Filters / search", Action::Filter),
         ("Refresh / reconnect", Action::Refresh),
@@ -88,6 +89,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
             Section::Board => app.board.error.as_deref(),
             Section::Projects => app.projects.error.as_deref(),
             Section::Reports | Section::Commander => app.analytics.error.as_deref(),
+            Section::Config => app.configuration.error.as_deref(),
             Section::Connection => None,
         })
         .unwrap_or(&app.status)
@@ -122,6 +124,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
                 analytics_view::draw(frame, app, list_area, palette)
             }
             Section::Connection => connection(frame, app, list_area, palette),
+            Section::Config => config_view::draw(frame, app, list_area, palette),
         }
     }
     if detail {
@@ -163,9 +166,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         }
     }
     if app.help {
-        let area = centered(frame.area(), 90, 20);
+        let area = centered(frame.area(), 90, 21);
         frame.render_widget(Clear, area);
-        frame.render_widget(Paragraph::new("Formation is read-only except explicit remote Config actions.\n\nLeft/Right: change board lane. Up/Down or j/k: select or scroll.\nEnter: open. Esc: close detail or dialog.\nPage Up/Down: previous/next server page. Home/End: first/last row.\nTab/Shift-Tab: visible controls. /: filters or Project search.\nCtrl-P: actions. m: navigation. r: refresh/reconnect. q: quit.\n\nTask: h history, b payload, v revision, c current, l links.\nHistory: [ / ] select entry; Up/Down scroll its body.\nPage Up/Down changes history page; Esc returns from a reference.\n\nConnection: e edits endpoint/profile/theme/mouse/motion; s saves.\nCtrl-Z restores the shell before suspension.\n\nEsc closes Help.").style(palette.base()).block(Block::bordered().title("Keys")),area);
+        frame.render_widget(Paragraph::new("Formation is read-only except explicit remote Config actions.\n\nLeft/Right: change board lane. Up/Down or j/k: select or scroll.\nEnter: open. Esc: close detail or dialog.\nPage Up/Down: previous/next server page. Home/End: first/last row.\nTab/Shift-Tab: visible controls. /: filters or Project search.\nCtrl-P: actions. m: navigation. r: refresh/reconnect. q: quit.\n\nTask: h history, b payload, v revision, c current, l links.\nHistory: [ / ] select entry; Up/Down scroll its body.\nPage Up/Down changes history page; Esc returns from a reference.\n\nConfig: e edits, v reviews, a applies/retries, r reads back.\nConnection: e edits endpoint/profile/theme/mouse/motion; s saves.\nCtrl-Z restores the shell before suspension.\n\nEsc closes Help.").style(palette.base()).block(Block::bordered().title("Keys")),area);
         app.hits.clear();
         app.hits.push(HitTarget {
             area,
@@ -226,6 +229,7 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
 
 mod analytics_view;
 mod board;
+mod config_view;
 mod detail;
 mod projects;
 mod task;

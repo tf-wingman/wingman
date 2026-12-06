@@ -20,6 +20,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
     let (project_sender, mut project_receiver) = mpsc::channel(16);
     let (task_sender, mut task_receiver) = mpsc::channel(16);
     let (analytics_sender, mut analytics_receiver) = mpsc::channel(16);
+    let (config_sender, mut config_receiver) = mpsc::channel(16);
     let mut app = App::new(
         arguments,
         io_sender,
@@ -27,6 +28,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
         project_sender,
         task_sender,
         analytics_sender,
+        config_sender,
     )?;
     let mut terminal = TerminalSession::enter(app.settings.mouse)?;
     let mut events = EventStream::new();
@@ -69,6 +71,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
             Some(reply)=project_receiver.recv()=>{let retry=reply.result.as_ref().err().is_some_and(retryable);if app.projects.accept(reply){if retry{app.retry_later();}app.pointer.clear();app.dirty=true;}},
             Some(reply)=task_receiver.recv()=>{if app.task_history.accept(reply){app.pointer.clear();app.dirty=true;}},
             Some(reply)=analytics_receiver.recv()=>{let retry=reply.result.as_ref().err().is_some_and(retryable);if app.analytics.accept(reply){if retry{app.retry_later();}app.pointer.clear();app.dirty=true;}},
+            Some(reply)=config_receiver.recv()=>{let retry=matches!(&reply,crate::config::Reply::Read{result:Err(error),..} if retryable(error));if app.configuration.accept(reply,app.config_sender.clone()){if retry{app.retry_later();}app.pointer.clear();app.dirty=true;}},
             _=observation.tick(),if matches!(app.detail, Some(super::Detail::Task(_))) && app.client.is_some()=>{app.task_history.poll(app.client.clone().unwrap(),app.task_sender.clone());},
             _=tokio::time::sleep_until(retry.into()),if app.retry_at.is_some()=>app.connect(true),
             _=tokio::time::sleep_until(next_paint.into()),if app.dirty=>{},

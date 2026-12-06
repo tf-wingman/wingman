@@ -1,7 +1,7 @@
 //! Input and rendering remain local while reads run in cancellable jobs.
 
 use crate::model::{LaneCode, Project, Task};
-use crate::{analytics, board, projects, task_history, view};
+use crate::{analytics, board, config, projects, task_history, view};
 use anyhow::{Result, bail};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
@@ -27,18 +27,26 @@ pub enum Section {
     Projects,
     Reports,
     Commander,
+    Config,
     Connection,
 }
 impl Section {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Board,
         Self::Projects,
         Self::Reports,
         Self::Commander,
+        Self::Config,
         Self::Connection,
     ];
-    pub const LABELS: [&'static str; 5] =
-        ["Board", "Projects", "Reports", "Commander", "Connection"];
+    pub const LABELS: [&'static str; 6] = [
+        "Board",
+        "Projects",
+        "Reports",
+        "Commander",
+        "Config",
+        "Connection",
+    ];
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|value| *value == self).unwrap()
     }
@@ -80,6 +88,11 @@ pub enum Action {
     EvaluationReference(String),
     LinkedTask(String),
     ChartOpen(String, u64),
+    ConfigEdit,
+    ConfigReview,
+    ConfigApply,
+    ConfigDiscard,
+    ConfigBack,
     Edit(FormAction),
 }
 pub enum Detail {
@@ -97,6 +110,8 @@ pub enum FormKind {
     ProjectFilter,
     TaskRevision,
     ReportFilter,
+    ConfigValue,
+    ConfigDeparture,
 }
 pub const BOARD_FILTERS: [(&str, &str); 9] = [
     ("project_id", "Project ID (empty: all projects)"),
@@ -120,6 +135,7 @@ pub struct App {
     pub projects: projects::State,
     pub analytics: analytics::State,
     pub analytics_area: Rect,
+    pub configuration: config::State,
     pub task_history: task_history::State,
     pub task_revision: Option<u64>,
     pub task_links: Option<(Vec<(String, Action)>, usize)>,
@@ -150,6 +166,8 @@ pub struct App {
     requested_revision: Option<u64>,
     task_back: Vec<task_ui::Bookmark>,
     analytics_return: Option<analytics::Kind>,
+    after_config: Option<Action>,
+    suspended_form: Option<(FormKind, Form)>,
     connection_job: Option<JoinHandle<()>>,
     detail_job: Option<JoinHandle<()>>,
     retry_at: Option<Instant>,
@@ -159,6 +177,7 @@ pub struct App {
     project_sender: mpsc::Sender<projects::Reply>,
     task_sender: mpsc::Sender<task_history::Reply>,
     analytics_sender: mpsc::Sender<analytics::Reply>,
+    config_sender: mpsc::Sender<config::Reply>,
 }
 impl App {
     pub fn new(
@@ -168,6 +187,7 @@ impl App {
         project_sender: mpsc::Sender<projects::Reply>,
         task_sender: mpsc::Sender<task_history::Reply>,
         analytics_sender: mpsc::Sender<analytics::Reply>,
+        config_sender: mpsc::Sender<config::Reply>,
     ) -> Result<Self> {
         let profile_path = arguments
             .config
@@ -198,6 +218,7 @@ impl App {
             projects: Default::default(),
             analytics: Default::default(),
             analytics_area: Rect::default(),
+            configuration: Default::default(),
             task_history: Default::default(),
             task_revision: None,
             task_links: None,
@@ -228,6 +249,8 @@ impl App {
             requested_revision: None,
             task_back: vec![],
             analytics_return: None,
+            after_config: None,
+            suspended_form: None,
             connection_job: None,
             detail_job: None,
             retry_at: None,
@@ -237,11 +260,18 @@ impl App {
             project_sender,
             task_sender,
             analytics_sender,
+            config_sender,
         };
         app.connect(false);
         Ok(app)
     }
     fn connect(&mut self, retry: bool) {
+        if !retry && let Err(error) = self.configuration.reset() {
+            self.error = Some(format!("{error:#}"));
+            self.dirty = true;
+            return;
+        }
+        self.configuration.cancel_read();
         self.epoch = self.epoch.wrapping_add(1);
         if let Some(job) = self.connection_job.take() {
             job.abort();
@@ -440,6 +470,17 @@ impl App {
                         self.analytics_sender.clone(),
                         false,
                     ),
+                    Section::Config => {
+                        if let Some(meta) = &self.meta
+                            && let Err(error) = self.configuration.load(
+                                client,
+                                &meta.deployment.id,
+                                self.config_sender.clone(),
+                            )
+                        {
+                            self.error = Some(format!("{error:#}"));
+                        }
+                    }
                     Section::Connection => {}
                 }
             }
@@ -520,6 +561,14 @@ impl App {
                 }
                 FormKind::TaskRevision => self.submit_task_revision(&values)?,
                 FormKind::ReportFilter => self.submit_report_filters(values)?,
+                FormKind::ConfigValue => self.configuration.edit(&values[0])?,
+                FormKind::ConfigDeparture => {
+                    self.configuration.discard()?;
+                    self.suspended_form = None;
+                    if let Some(action) = self.after_config.take() {
+                        self.action(action);
+                    }
+                }
             }
             Ok(())
         })();
@@ -531,6 +580,22 @@ impl App {
     pub fn action(&mut self, action: Action) {
         self.keyboard_focus = None;
         let result = (|| -> Result<()> {
+            if self.guard_config_departure(&action)? {
+                return Ok(());
+            }
+            if self.section == Section::Config
+                && matches!(
+                    action,
+                    Action::ConfigEdit
+                        | Action::ConfigReview
+                        | Action::ConfigApply
+                        | Action::ConfigDiscard
+                        | Action::ConfigBack
+                        | Action::Edit(FormAction::Submit)
+                )
+            {
+                self.error = None;
+            }
             match action {
                 Action::Menu => {
                     self.navigation = !self.navigation;
@@ -539,6 +604,7 @@ impl App {
                 Action::Navigate(section) => {
                     self.error = None;
                     self.analytics.cancel();
+                    self.configuration.cancel_read();
                     self.analytics_return = None;
                     self.reset_task();
                     self.section = section;
@@ -559,7 +625,7 @@ impl App {
                     self.cancel_detail();
                     self.detail = None;
                     self.detail_id = None;
-                    self.detail_focus = section == Section::Connection;
+                    self.detail_focus = matches!(section, Section::Connection | Section::Config);
                     self.reader = Reader::default();
                     self.refresh();
                 }
@@ -601,7 +667,14 @@ impl App {
                     }
                 }
                 Action::Back => {
-                    if self.form.is_some() {
+                    if self.form.is_some() && matches!(self.form_kind, FormKind::ConfigDeparture) {
+                        self.form = None;
+                        self.after_config = None;
+                        if let Some((kind, form)) = self.suspended_form.take() {
+                            self.form_kind = kind;
+                            self.form = Some(form);
+                        }
+                    } else if self.form.is_some() {
                         self.form = None;
                     } else if self.help {
                         self.help = false;
@@ -609,6 +682,9 @@ impl App {
                         self.palette = None;
                     } else if self.navigation {
                         self.navigation = false;
+                    } else if self.section == Section::Config {
+                        self.configuration.review = None;
+                        self.detail_focus = true;
                     } else if self.task_links.is_some() {
                         self.task_links = None;
                     } else if !self.task_history.references.is_empty() {
@@ -719,6 +795,17 @@ impl App {
                 Action::FocusList => self.detail_focus = false,
                 Action::FocusDetail => self.detail_focus = true,
                 Action::ChartOpen(key, version) => self.open_chart(&key, version)?,
+                Action::ConfigEdit => self.open_config_edit()?,
+                Action::ConfigReview => {
+                    let client = self
+                        .client
+                        .clone()
+                        .ok_or_else(|| anyhow::anyhow!("Connect to Formation first"))?;
+                    self.configuration.review(client)?;
+                }
+                Action::ConfigApply => self.configuration.apply(self.config_sender.clone())?,
+                Action::ConfigDiscard => self.configuration.discard()?,
+                Action::ConfigBack => self.configuration.review = None,
                 action @ (Action::TaskHistory
                 | Action::TaskPayload
                 | Action::TaskRevision
@@ -751,7 +838,10 @@ impl App {
     }
     pub fn move_selection(&mut self, delta: isize) {
         self.keyboard_focus = None;
-        if self.detail_focus && (self.detail_id.is_some() || self.section == Section::Connection) {
+        if self.detail_focus
+            && (self.detail_id.is_some()
+                || matches!(self.section, Section::Connection | Section::Config))
+        {
             if self.task_history.history_mode && matches!(self.detail, Some(Detail::Task(_))) {
                 self.task_scroll(delta);
             } else {
@@ -950,6 +1040,15 @@ impl App {
                 self.dirty = true;
             }
             KeyCode::Char('r') => self.action(Action::Refresh),
+            KeyCode::Char('e') if self.section == Section::Config => {
+                self.action(Action::ConfigEdit)
+            }
+            KeyCode::Char('v') if self.section == Section::Config => {
+                self.action(Action::ConfigReview)
+            }
+            KeyCode::Char('a') if self.section == Section::Config => {
+                self.action(Action::ConfigApply)
+            }
             KeyCode::Char('h') if matches!(self.detail, Some(Detail::Task(_))) => {
                 self.action(Action::TaskHistory)
             }
@@ -1004,4 +1103,5 @@ fn retryable(error: &anyhow::Error) -> bool {
 mod runtime;
 pub use runtime::run;
 mod analytics_ui;
+mod config_ui;
 mod task_ui;

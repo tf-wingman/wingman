@@ -108,7 +108,7 @@ pub(super) fn connection(frame: &mut Frame, app: &mut App, area: Rect, palette: 
     app.detail_area = rows[1];
     render_reader(frame, app, rows[1], &text, "Connection", palette);
 }
-fn render_reader(
+pub(super) fn render_reader(
     frame: &mut Frame,
     app: &mut App,
     area: Rect,

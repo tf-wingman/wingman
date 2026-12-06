@@ -75,7 +75,20 @@ const server = createServer(
           headers: () => request.headers,
           postDataJSON: () => JSON.parse(body),
         }),
-        abort: () => response.destroy(),
+        abort: () => {
+          appendFileSync(
+            values.requests,
+            JSON.stringify({
+              method: request.method,
+              path: request.url,
+              status: "aborted",
+              key: request.headers["idempotency-key"],
+              etag: request.headers["if-match"],
+              request_body: body ? JSON.parse(body) : undefined,
+            }) + "\n",
+          );
+          response.destroy();
+        },
         fulfill: async (value) => {
           const data = value.json;
           if (relative === "/meta") {
@@ -88,6 +101,10 @@ const server = createServer(
               method: request.method,
               path: request.url,
               status: value.status || 200,
+              key: request.headers["idempotency-key"],
+              etag: request.headers["if-match"],
+              request_body: body ? JSON.parse(body) : undefined,
+              revision: data.revision,
               snapshot: data.snapshot,
               cohort_size: data.cohort_size,
               median_elapsed: data.median_elapsed,
@@ -134,6 +151,19 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (command.delay_ms !== undefined) delay = command.delay_ms;
     if (command.service !== undefined) service = command.service;
     if (command.major !== undefined) major = command.major;
+    for (const [input, field] of [
+      ["conflict", "conflict"],
+      ["lost", "lost"],
+      ["pending_once", "pendingOnce"],
+      ["stale_read", "staleRead"],
+      ["wrong_read", "wrongRead"],
+      ["wrong_ack", "wrongAck"],
+      ["missing_tag", "missingTag"],
+      ["wrong_value", "wrongValue"],
+      ["read_failure", "readFailure"],
+      ["supersede", "supersede"],
+    ])
+      if (command[input] !== undefined) state[field] = command[input];
     if (command.fail_board !== undefined) state.failBoard = command.fail_board;
     if (command.fail_report !== undefined)
       state.failReport = command.fail_report;
