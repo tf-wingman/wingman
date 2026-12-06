@@ -4,6 +4,7 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 use std::path::PathBuf;
 
 pub mod api;
+pub mod cache;
 pub mod profile;
 pub mod terminal;
 pub mod text;
