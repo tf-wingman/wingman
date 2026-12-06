@@ -1,0 +1,451 @@
+//! One captured board, independent bounded lane pages, and cancellable HTTPS reads.
+
+use crate::model::{Board, LaneCode, TaskCard, query_path};
+use anyhow::{Result, bail};
+use std::collections::{BTreeMap, BTreeSet};
+use tokio::{sync::mpsc, task::JoinHandle};
+use wingman_terminal::api::{ApiFailure, Page, ServiceClient};
+
+pub struct LanePage {
+    pub items: Vec<TaskCard>,
+    pub next_cursor: Option<String>,
+    cursor: Option<String>,
+    history: Vec<Option<String>>,
+}
+
+#[derive(Clone)]
+enum Read {
+    Capture,
+    Lane {
+        lane: LaneCode,
+        cursor: String,
+        history: Vec<Option<String>>,
+    },
+}
+pub enum Data {
+    Capture(Box<Board>),
+    Lane(Page<TaskCard>),
+}
+pub struct Reply {
+    pub generation: u64,
+    pub origin: String,
+    pub path: String,
+    pub result: Result<Data>,
+}
+
+pub struct State {
+    pub board: Option<Board>,
+    pub filters: BTreeMap<String, String>,
+    pub lane: LaneCode,
+    pub pages: BTreeMap<LaneCode, LanePage>,
+    pub selected_id: Option<String>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub expired: bool,
+    generation: u64,
+    origin: String,
+    pending: Option<(String, Read)>,
+    job: Option<JoinHandle<()>>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            board: None,
+            filters: BTreeMap::new(),
+            lane: LaneCode::Queue,
+            pages: BTreeMap::new(),
+            selected_id: None,
+            loading: false,
+            error: None,
+            expired: false,
+            generation: 0,
+            origin: String::new(),
+            pending: None,
+            job: None,
+        }
+    }
+}
+
+impl State {
+    pub fn cancel(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        if let Some(job) = self.job.take() {
+            job.abort();
+        }
+        self.pending = None;
+        self.loading = false;
+    }
+    pub fn reset(&mut self) {
+        self.cancel();
+        self.board = None;
+        self.pages.clear();
+        self.selected_id = None;
+        self.error = None;
+        self.expired = false;
+    }
+    pub fn set_filters(&mut self, filters: BTreeMap<String, String>) {
+        self.reset();
+        self.filters = filters;
+    }
+    pub fn current(&self) -> Option<&TaskCard> {
+        let rows = &self.pages.get(&self.lane)?.items;
+        rows.iter()
+            .find(|row| Some(&row.id) == self.selected_id.as_ref())
+    }
+    pub fn select(&mut self, lane: LaneCode, index: usize) {
+        self.lane = lane;
+        self.selected_id = self
+            .pages
+            .get(&lane)
+            .and_then(|page| page.items.get(index))
+            .map(|row| row.id.clone());
+    }
+    pub fn select_lane(&mut self, lane: LaneCode) {
+        self.select(lane, 0);
+    }
+    pub fn fresh(&mut self, client: ServiceClient, sender: mpsc::Sender<Reply>) {
+        self.load(client, sender, Read::Capture);
+    }
+    pub fn next(&mut self, client: ServiceClient, sender: mpsc::Sender<Reply>) {
+        if self.loading {
+            return;
+        }
+        if let Some(page) = self.pages.get(&self.lane)
+            && let Some(cursor) = &page.next_cursor
+        {
+            let mut history = page.history.clone();
+            history.push(page.cursor.clone());
+            if history.len() > 64 {
+                history.remove(0);
+            }
+            self.load(
+                client,
+                sender,
+                Read::Lane {
+                    lane: self.lane,
+                    cursor: cursor.clone(),
+                    history,
+                },
+            );
+        }
+    }
+    pub fn previous(&mut self, client: ServiceClient, sender: mpsc::Sender<Reply>) {
+        if self.loading {
+            return;
+        }
+        if let Some(page) = self.pages.get(&self.lane)
+            && page.cursor.is_some()
+        {
+            let mut history = page.history.clone();
+            if let Some(Some(cursor)) = history.pop() {
+                self.load(
+                    client,
+                    sender,
+                    Read::Lane {
+                        lane: self.lane,
+                        cursor,
+                        history,
+                    },
+                );
+            } else {
+                self.first();
+            }
+        }
+    }
+    pub fn first(&mut self) {
+        self.cancel();
+        if let Some(lane) = self
+            .board
+            .as_ref()
+            .and_then(|board| board.lanes.iter().find(|lane| lane.code == self.lane))
+        {
+            self.pages.insert(
+                self.lane,
+                LanePage {
+                    items: lane.items.clone(),
+                    next_cursor: lane.next_cursor.clone(),
+                    cursor: None,
+                    history: vec![],
+                },
+            );
+            self.select_lane(self.lane);
+        }
+    }
+    pub fn can_previous(&self) -> bool {
+        self.pages
+            .get(&self.lane)
+            .is_some_and(|page| page.cursor.is_some())
+    }
+    pub fn previous_label(&self) -> &'static str {
+        if self
+            .pages
+            .get(&self.lane)
+            .is_some_and(|page| page.history.len() > 1)
+        {
+            "Previous"
+        } else {
+            "First page"
+        }
+    }
+    fn load(&mut self, client: ServiceClient, sender: mpsc::Sender<Reply>, read: Read) {
+        self.cancel();
+        if self.origin != client.base.as_str() {
+            self.reset();
+            self.origin = client.base.to_string();
+        }
+        let path = match &read {
+            Read::Capture => query_path("board", &self.filters, None, None, 25),
+            Read::Lane { lane, cursor, .. } => {
+                let Some(board) = &self.board else {
+                    return;
+                };
+                let mut filters = self.filters.clone();
+                filters.insert("lane".into(), lane.code().into());
+                query_path("tasks", &filters, Some(&board.snapshot), Some(cursor), 25)
+            }
+        };
+        self.pending = Some((path.clone(), read.clone()));
+        self.loading = true;
+        self.error = None;
+        let generation = self.generation;
+        let origin = self.origin.clone();
+        self.job = Some(tokio::spawn(async move {
+            let result = match read {
+                Read::Capture => client
+                    .get::<Board>(&path)
+                    .await
+                    .map(|board| Data::Capture(Box::new(board))),
+                Read::Lane { .. } => client.get::<Page<TaskCard>>(&path).await.map(Data::Lane),
+            };
+            let _ = sender
+                .send(Reply {
+                    generation,
+                    origin,
+                    path,
+                    result,
+                })
+                .await;
+        }));
+    }
+    pub fn accept(&mut self, reply: Reply) -> bool {
+        if reply.generation != self.generation
+            || reply.origin != self.origin
+            || self
+                .pending
+                .as_ref()
+                .is_none_or(|(path, _)| *path != reply.path)
+        {
+            return false;
+        }
+        let (_, read) = self.pending.take().unwrap();
+        self.loading = false;
+        self.job = None;
+        let result = reply.result.and_then(|data| self.install(read, data));
+        match result {
+            Ok(()) => {
+                self.error = None;
+                self.expired = false;
+            }
+            Err(error) => {
+                self.expired = error
+                    .downcast_ref::<ApiFailure>()
+                    .is_some_and(|error| error.status == 410);
+                self.error = Some(format!("{error:#}"));
+            }
+        }
+        true
+    }
+    fn install(&mut self, read: Read, data: Data) -> Result<()> {
+        match (read, data) {
+            (Read::Capture, Data::Capture(board)) => {
+                let mut codes = BTreeSet::new();
+                let mut ids = BTreeSet::new();
+                for lane in &board.lanes {
+                    if !codes.insert(lane.code)
+                        || lane.items.len() > 25
+                        || lane.items.iter().any(|row| {
+                            row.status.lane() != lane.code || !ids.insert(row.id.clone())
+                        })
+                    {
+                        bail!("The board returned inconsistent lane records");
+                    }
+                }
+                if codes.len() != 6 {
+                    bail!("The board did not return all six lanes");
+                }
+                self.pages = board
+                    .lanes
+                    .iter()
+                    .map(|lane| {
+                        (
+                            lane.code,
+                            LanePage {
+                                items: lane.items.clone(),
+                                next_cursor: lane.next_cursor.clone(),
+                                cursor: None,
+                                history: vec![],
+                            },
+                        )
+                    })
+                    .collect();
+                if let Some(selected) = &self.selected_id
+                    && let Some(lane) = board
+                        .lanes
+                        .iter()
+                        .find(|lane| lane.items.iter().any(|row| row.id == *selected))
+                {
+                    self.lane = lane.code;
+                }
+                if self.selected_id.is_none() {
+                    self.select_lane(self.lane);
+                }
+                self.board = Some(*board);
+            }
+            (
+                Read::Lane {
+                    lane,
+                    cursor,
+                    history,
+                },
+                Data::Lane(page),
+            ) => {
+                let Some(board) = &self.board else {
+                    bail!("The lane has no board snapshot");
+                };
+                if page.snapshot != board.snapshot
+                    || page.as_of != board.as_of
+                    || page.items.len() > 25
+                    || page.items.iter().any(|row| row.status.lane() != lane)
+                    || page
+                        .items
+                        .iter()
+                        .map(|row| &row.id)
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                        != page.items.len()
+                {
+                    bail!("The lane page does not match the displayed board snapshot");
+                }
+                self.pages.insert(
+                    lane,
+                    LanePage {
+                        items: page.items,
+                        next_cursor: page.next_cursor,
+                        cursor: Some(cursor),
+                        history,
+                    },
+                );
+                if self.lane == lane {
+                    self.select_lane(lane);
+                }
+            }
+            _ => bail!("The service returned a different kind of board response"),
+        }
+        Ok(())
+    }
+}
+impl Drop for State {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+    use wingman_terminal::profile::Service;
+    #[derive(Deserialize)]
+    struct Fixture {
+        board: Board,
+    }
+    fn board() -> Board {
+        serde_json::from_str::<Fixture>(include_str!("../tests/fixtures/web.json"))
+            .unwrap()
+            .board
+    }
+    fn client(endpoint: &str) -> ServiceClient {
+        ServiceClient::new(endpoint, Service::Formation, None).unwrap()
+    }
+    fn reply(state: &State, data: Result<Data>) -> Reply {
+        Reply {
+            generation: state.generation,
+            origin: state.origin.clone(),
+            path: state.pending.as_ref().unwrap().0.clone(),
+            result: data,
+        }
+    }
+    #[tokio::test]
+    async fn previous_project_and_endpoint_responses_cannot_replace_the_current_board() {
+        let (sender, _) = mpsc::channel(8);
+        let mut state = State::default();
+        state.fresh(client("https://old.example/api/v1"), sender.clone());
+        let late = reply(&state, Ok(Data::Capture(Box::new(board()))));
+        state.set_filters(BTreeMap::from([("project_id".into(), "current".into())]));
+        state.fresh(client("https://new.example/control/api/v1"), sender);
+        assert!(!state.accept(late));
+        assert!(state.board.is_none());
+        assert!(state.loading);
+        let current = reply(&state, Ok(Data::Capture(Box::new(board()))));
+        assert!(state.accept(current));
+        assert_eq!(state.board.as_ref().unwrap().lanes.len(), 6);
+    }
+    #[tokio::test]
+    async fn failed_or_wrong_snapshot_page_retains_the_timestamp_cursor_and_selection() {
+        let (sender, _) = mpsc::channel(8);
+        let mut state = State::default();
+        let api = client("https://formation.example/api/v1");
+        state.fresh(api.clone(), sender.clone());
+        state.accept(reply(&state, Ok(Data::Capture(Box::new(board())))));
+        state.select(LaneCode::Queue, 3);
+        let selected = state.selected_id.clone();
+        let observed = state.board.as_ref().unwrap().as_of.clone();
+        state.next(api.clone(), sender.clone());
+        let path = state.pending.as_ref().unwrap().0.clone();
+        assert!(path.contains("snapshot="));
+        assert!(path.contains("lane=queue"));
+        state.accept(reply(
+            &state,
+            Err(anyhow::anyhow!("Connection interrupted")),
+        ));
+        assert_eq!(state.selected_id, selected);
+        assert_eq!(state.board.as_ref().unwrap().as_of, observed);
+        assert!(!state.can_previous());
+        state.next(api, sender);
+        let items = state.pages[&LaneCode::Queue].items.clone();
+        let wrong = Page {
+            items,
+            next_cursor: None,
+            as_of: observed,
+            snapshot: "another snapshot".into(),
+        };
+        state.accept(reply(&state, Ok(Data::Lane(wrong))));
+        assert!(state.error.as_deref().unwrap().contains("does not match"));
+        assert_eq!(state.selected_id, selected);
+        assert!(!state.can_previous());
+    }
+    #[tokio::test]
+    async fn refresh_keeps_a_selected_task_when_it_moves_to_another_lane() {
+        let (sender, _) = mpsc::channel(8);
+        let mut state = State::default();
+        let api = client("https://formation.example/api/v1");
+        state.fresh(api.clone(), sender.clone());
+        state.accept(reply(&state, Ok(Data::Capture(Box::new(board())))));
+        let mut changed = board();
+        let mut task = changed.lanes[0].items.remove(0);
+        state.selected_id = Some(task.id.clone());
+        task.status = crate::model::Status::InProgress;
+        changed.lanes[0].total -= 1;
+        changed.lanes[1].total += 1;
+        changed.lanes[1].items.push(task);
+        changed.snapshot = "new snapshot".into();
+        state.fresh(api, sender);
+        state.accept(reply(&state, Ok(Data::Capture(Box::new(changed)))));
+        assert_eq!(state.lane, LaneCode::Work);
+        assert_eq!(
+            state.current().unwrap().status,
+            crate::model::Status::InProgress
+        );
+    }
+}
