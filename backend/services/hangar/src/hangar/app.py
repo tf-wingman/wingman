@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from wingman_wire.http import create_service, run
 from wingman_wire.settings import Settings
 
+from hangar import commander
 from hangar.agent_harness.runtime import AgentHarness
 from hangar.agent_registry import api as catalog_api
 from hangar.agent_registry import connector_api, instance_api, node_api
@@ -28,6 +29,7 @@ from hangar.task_delivery.connection import FormationConnection
 
 
 def configure(app):
+    commander.configure(app)
     catalog_api.configure(app)
     node_api.configure(app)
     instance_api.configure(app)
