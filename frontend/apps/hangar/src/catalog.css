@@ -1,0 +1,20 @@
+.catalog-actions,
+.page-heading > .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.template-options {
+  border: 1px solid var(--line);
+  padding: 12px;
+}
+.template-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.stored-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

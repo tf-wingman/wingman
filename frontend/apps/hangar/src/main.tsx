@@ -8,11 +8,12 @@ import {
   RouterProvider,
   ScrollRestoration,
 } from "react-router-dom";
-import { Boxes, Network } from "lucide-react";
+import { Boxes, Network, Users, SlidersHorizontal } from "lucide-react";
 import { CommanderPage, ConfigPage, ServiceProvider, Shell } from "@wingman/ui";
 import "@wingman/ui/style.css";
 import { NodesPage } from "./nodes";
 import { InstancesPage } from "./instances";
+import { CatalogPage } from "./catalog";
 
 const router = createBrowserRouter(
   createRoutesFromElements(
@@ -32,6 +33,16 @@ const router = createBrowserRouter(
                 label: "Instances",
                 icon: <Boxes size={18} aria-hidden="true" />,
               },
+              {
+                to: "/groups",
+                label: "Groups",
+                icon: <Users size={18} aria-hidden="true" />,
+              },
+              {
+                to: "/harnesses",
+                label: "Harnesses",
+                icon: <SlidersHorizontal size={18} aria-hidden="true" />,
+              },
             ]}
           >
             <Outlet />
@@ -46,6 +57,22 @@ const router = createBrowserRouter(
       <Route path="/nodes/:id" element={<NodesPage />} />
       <Route path="/instances" element={<InstancesPage />} />
       <Route path="/instances/:id" element={<InstancesPage />} />
+      <Route
+        path="/groups"
+        element={<CatalogPage key="groups" collection="groups" />}
+      />
+      <Route
+        path="/groups/:id"
+        element={<CatalogPage key="groups" collection="groups" />}
+      />
+      <Route
+        path="/harnesses"
+        element={<CatalogPage key="harnesses" collection="harnesses" />}
+      />
+      <Route
+        path="/harnesses/:id"
+        element={<CatalogPage key="harnesses" collection="harnesses" />}
+      />
       <Route path="/config" element={<ConfigPage />} />
       <Route
         path="/commander"
