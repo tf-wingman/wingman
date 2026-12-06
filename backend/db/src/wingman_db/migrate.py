@@ -85,7 +85,7 @@ def grant_service_role(dsn: str, schema: str, role: str) -> None:
                 ("formation", "attachment_reference"),
             ],
             "formation": [("hangar", "formation_instance"), ("hangar", "formation_node")],
-            "hangar": [("formation", "worker_assignment")],
+            "hangar": [("formation", "worker_assignment"), ("formation", "worker_stop")],
         }
         for owner, name in projections.get(schema, []):
             connection.execute(
