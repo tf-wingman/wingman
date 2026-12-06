@@ -7,6 +7,7 @@ pub mod api;
 pub mod profile;
 pub mod terminal;
 pub mod text;
+pub mod theme;
 
 #[derive(Debug, Parser)]
 #[command(version, about = "Inspect a Wingman service from the terminal")]
