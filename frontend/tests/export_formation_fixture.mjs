@@ -1,16 +1,6 @@
 // Regenerate the terminal wire fixture from the browser's actual response handlers.
-import { registerHooks } from "node:module";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith(".") && context.parentURL?.endsWith(".ts")) {
-      const candidate = new URL(specifier + ".ts", context.parentURL);
-      if (existsSync(candidate)) return next(candidate.href, context);
-    }
-    return next(specifier, context);
-  },
-});
+import "./typescript-fixture.mjs";
+import { readFileSync, writeFileSync } from "node:fs";
 const { fixture, endpoint, uuid } = await import("./formation/fixture.ts");
 let handle;
 await fixture({

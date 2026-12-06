@@ -1,0 +1,129 @@
+// A real HTTPS endpoint backed by the same handlers used for browser acceptance.
+import "./typescript-fixture.mjs";
+import { createServer } from "node:https";
+import { readFileSync, appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { parseArgs } from "node:util";
+
+const { values } = parseArgs({
+  options: {
+    certificate: { type: "string" },
+    key: { type: "string" },
+    requests: { type: "string" },
+  },
+});
+const { endpoint, statuses } = await import("./formation/fixture.ts");
+const { operatorFixture } = await import("./formation/operator-fixture.ts");
+const routes = [];
+const state = await operatorFixture({
+  addInitScript: async () => {},
+  route: async (pattern, handle) => {
+    routes.push({ pattern, handle });
+  },
+});
+let delay = 0;
+let service = "formation";
+let major = 1;
+const prefix = "/formation-api/api/v1";
+const server = createServer(
+  { cert: readFileSync(values.certificate), key: readFileSync(values.key) },
+  async (request, response) => {
+    try {
+      const url = new URL(request.url, "https://fixture.test");
+      if (!url.pathname.startsWith(prefix + "/")) {
+        response.writeHead(404).end();
+        return;
+      }
+      const relative = request.url.slice(prefix.length);
+      const canonical = endpoint + relative;
+      const route = routes.findLast(({ pattern }) =>
+        pattern.endsWith("**")
+          ? canonical.startsWith(pattern.slice(0, -2))
+          : canonical === pattern,
+      );
+      if (!route) throw new Error("No fixture handler: " + relative);
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const body = Buffer.concat(chunks).toString();
+      const delayed =
+        relative.startsWith("/board") || relative.startsWith("/projects")
+          ? delay
+          : 0;
+      await route.handle({
+        request: () => ({
+          method: () => request.method,
+          url: () => canonical,
+          headers: () => request.headers,
+          postDataJSON: () => JSON.parse(body),
+        }),
+        abort: () => response.destroy(),
+        fulfill: async (value) => {
+          const data = value.json;
+          if (relative === "/meta") {
+            data.service = service;
+            data.api_major = major;
+          }
+          appendFileSync(
+            values.requests,
+            JSON.stringify({
+              method: request.method,
+              path: request.url,
+              status: value.status || 200,
+              snapshot: data.snapshot,
+              task_ids: data.lanes?.flatMap((lane) =>
+                lane.items.map((row) => row.id),
+              ),
+            }) + "\n",
+          );
+          if (delayed)
+            await new Promise((resolve) => setTimeout(resolve, delayed));
+          if (!response.destroyed)
+            response
+              .writeHead(value.status || 200, {
+                "Content-Type": "application/json",
+                ...value.headers,
+              })
+              .end(JSON.stringify(data));
+        },
+      });
+    } catch (error) {
+      response
+        .writeHead(500, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ code: "fixture_error", message: String(error) }));
+    }
+  },
+);
+createInterface({ input: process.stdin }).on("line", (line) => {
+  try {
+    const command = JSON.parse(line);
+    if (command.delay_ms !== undefined) delay = command.delay_ms;
+    if (command.service !== undefined) service = command.service;
+    if (command.major !== undefined) major = command.major;
+    if (command.fail_board !== undefined) state.failBoard = command.fail_board;
+    if (command.move_task) {
+      const row = state.records.find(
+        (row) => row.card.id === command.move_task,
+      );
+      row.card.status = "in_progress";
+      row.card.active_role = "assignee";
+      row.card.active_agent = row.detail.roles.assignee.agent;
+    }
+    if (command.expire)
+      for (const snapshot of state.snapshots.keys())
+        state.expiredSnapshots.add(snapshot);
+    if (command.literal_title)
+      state.records[0].card.title = command.literal_title;
+    process.stdout.write(JSON.stringify({ controlled: true }) + "\n");
+  } catch (error) {
+    process.stdout.write(JSON.stringify({ error: String(error) }) + "\n");
+  }
+});
+server.listen(0, "127.0.0.1", () =>
+  process.stdout.write(
+    JSON.stringify({
+      base: `https://127.0.0.1:${server.address().port}${prefix}`,
+      statuses,
+    }) + "\n",
+  ),
+);
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
