@@ -28,6 +28,13 @@ def available_port():
         return listener.getsockname()[1]
 
 
+def membership_rows(rows):
+    return [
+        {key: value for key, value in row.items() if key not in {"reachability", "observed_at"}}
+        for row in rows
+    ]
+
+
 def test_real_main_secondary_admission_and_restart(database, tmp_path):
     certificate, key = tmp_path / "certificate.pem", tmp_path / "tls-key.pem"
     subprocess.run(
@@ -122,7 +129,7 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
                 f'service="hangar"\ndeployment_id="{uuid4()}"\ndeployment_label="{role}"\n'
                 f'node_id="{node_id}"\ncluster_id="{cluster_id}"\nnode_role="{role}"\n'
                 f'ssh_user="{getpass.getuser()}"\nssh_host="127.0.0.1"\nssh_port={ssh_port}\n'
-                f'https_base="{base}"\nport={https_port}\npath_prefix="/remote"\n'
+                f'https_base="{base}"\nport={https_port}\npath_prefix="/remote"\nheartbeat_interval=1\n'
                 f'[ssh_identities]\nfleet="{identity}"\n'
                 '[database]\ndsn_env="WINGMAN_MEMBERSHIP_PROCESS_DSN"\n'
                 f'[tls]\ncertificate="{certificate}"\nprivate_key="{key}"\nca_file="{certificate}"\n'
@@ -177,7 +184,9 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
         assert added.status_code == 201, added.text
         expected = commander.get("nodes").json()["items"]
         assert len(expected) == 2
-        assert secondary["client"].get("nodes").json()["items"] == expected
+        assert membership_rows(secondary["client"].get("nodes").json()["items"]) == membership_rows(
+            expected
+        )
         if os.environ.get("WINGMAN_TEST_OPENCODE") == "1":
             template = next(
                 row
@@ -224,7 +233,15 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
         os.killpg(processes[-1].pid, signal.SIGTERM)
         processes[-1].wait(timeout=10)
         launch(secondary)
-        assert secondary["client"].get("nodes").json()["items"] == expected
+        assert membership_rows(secondary["client"].get("nodes").json()["items"]) == membership_rows(
+            expected
+        )
+        for _ in range(100):
+            observed = commander.get("nodes/" + secondary["id"]).json()
+            if observed["reachability"] == "reachable":
+                break
+            time.sleep(0.05)
+        assert observed["reachability"] == "reachable" and observed["observed_at"]
         if native_threads:
             instance = secondary["instance"]
             route = "instances/" + instance["id"]

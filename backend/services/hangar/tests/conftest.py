@@ -1,5 +1,6 @@
 """A Hangar-owned pool over an isolated shared service database."""
 
+import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -11,6 +12,23 @@ from hangar.agent_registry.spawning import SpawnRequest, reserve
 from wingman_wire.database import Database, Receipt
 from wingman_wire.models import Actor
 from wingman_wire.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def in_process_observer(monkeypatch):
+    # TestClient has no external HTTPS listener. Separately spawned service processes
+    # still use the real observer and real TLS sockets in their integration tests.
+    class NoopObserver:
+        def __init__(self, *args):
+            pass
+
+        async def run(self):
+            await asyncio.Event().wait()
+
+        async def stop(self):
+            pass
+
+    monkeypatch.setattr("hangar.app.NodeObserver", NoopObserver)
 
 
 @pytest.fixture

@@ -12,6 +12,7 @@ from hangar.agent_registry import api as catalog_api
 from hangar.agent_registry import instance_api, node_api
 from hangar.agent_registry.instance_commands import InstanceCommands
 from hangar.agent_registry.node_commands import NodeCommands
+from hangar.agent_registry.node_observer import NodeObserver
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.preflight import NodePreflight
 from hangar.coding_agent_connector.runtime import OpenCodeRuntime
@@ -35,13 +36,19 @@ async def lifespan(app):
             app.state.database, app.state.settings, runtime
         )
         worker = asyncio.create_task(app.state.instance_commands.run())
-        app.state.supervisors.append(worker)
+        observer = NodeObserver(app.state.database, app.state.settings)
+        observations = asyncio.create_task(observer.run())
+        app.state.supervisors.extend([worker, observations])
         try:
             yield
         finally:
             worker.cancel()
-            await asyncio.gather(worker, return_exceptions=True)
-            await runtime.close()
+            observations.cancel()
+            await asyncio.gather(worker, observations, return_exceptions=True)
+            try:
+                await observer.stop()
+            finally:
+                await runtime.close()
 
 
 def create_app(settings: Settings, config_path: Path) -> FastAPI:
