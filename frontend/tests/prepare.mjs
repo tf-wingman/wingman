@@ -11,6 +11,7 @@ const openssl = (...args) =>
 try {
   readFileSync(`${directory}/ca.pem`);
   openssl("x509", "-in", `${directory}/certificate.pem`, "-checkend", "3600", "-noout");
+  openssl("verify", "-x509_strict", "-CAfile", `${directory}/ca.pem`, `${directory}/certificate.pem`);
 } catch {
   openssl(
     "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "7",
@@ -27,6 +28,8 @@ try {
     "basicConstraints=critical,CA:FALSE",
     "keyUsage=critical,digitalSignature,keyEncipherment",
     "extendedKeyUsage=serverAuth",
+    "subjectKeyIdentifier=hash",
+    "authorityKeyIdentifier=keyid,issuer",
     "subjectAltName=DNS:localhost,IP:127.0.0.1",
     "",
   ].join("\n"));
