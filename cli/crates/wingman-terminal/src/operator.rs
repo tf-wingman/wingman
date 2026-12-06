@@ -19,6 +19,7 @@ pub struct Setting {
     pub restart_required: bool,
     pub min: Option<f64>,
     pub max: Option<f64>,
+    pub configured: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -137,5 +138,6 @@ mod tests {
         .unwrap();
         assert!(setting.effective.is_null());
         assert!(setting.pending.is_null());
+        assert_eq!(setting.configured, Some(true));
     }
 }

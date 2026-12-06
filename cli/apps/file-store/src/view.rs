@@ -449,13 +449,26 @@ fn configuration(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette)
             text.push_str(&format!(
                 "{}: {}{}{}\n",
                 inert(&setting.label),
-                inert(&setting.effective.to_string()),
+                setting
+                    .configured
+                    .map(|configured| if configured {
+                        "configured".into()
+                    } else {
+                        "not configured".into()
+                    })
+                    .unwrap_or_else(|| inert(&setting.effective.to_string())),
                 if setting.mutable { "" } else { " [read-only]" },
                 if setting.restart_required {
                     " [restart required]"
                 } else {
                     ""
                 }
+            ));
+        }
+        if !version.data.drift.is_null() {
+            text.push_str(&format!(
+                "\nConfiguration drift: {}\n",
+                inert(&version.data.drift.to_string())
             ));
         }
     } else {
