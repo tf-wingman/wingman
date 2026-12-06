@@ -9,11 +9,16 @@ from wingman_wire.paging import Snapshots
 
 from hangar.agent_registry.api import CatalogQuery
 from hangar.agent_registry.nodes import NodePage, NodeView
+from hangar.agent_registry.preflight import InstalledNode
 
 
 def configure(app):
     app.state.capabilities.append("node_directory")
     router = APIRouter(prefix=app.state.settings.api_prefix)
+
+    @router.get("/node-identity", response_model=InstalledNode)
+    async def installed_node(request: Request):
+        return representation(request, InstalledNode.local(app.state.settings))
 
     @router.get("/nodes", response_model=NodePage)
     async def list_nodes(request: Request, query: Annotated[CatalogQuery, Query()]):

@@ -70,6 +70,7 @@ class Settings(WireModel):
     ssh_user: str | None = None
     ssh_host: str | None = None
     ssh_port: int = Field(default=22, ge=1, le=65535)
+    ssh_identities: dict[str, Path] = Field(default_factory=dict)
     https_base: str | None = None
     formation_url: str | None = None
     file_store_url: str | None = None
