@@ -2501,6 +2501,10 @@ name = "wingman-formation"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "crossterm",
+ "futures-util",
+ "ratatui",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",

@@ -79,17 +79,47 @@ class Terminal:
     def send(self, text):
         self.process.send(text)
 
+    def wait_wrapped(self, text, timeout=10):
+        expected = "".join(text.split())
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            self.pump()
+            if expected in "".join(self.text.replace("│", "").split()):
+                return
+        raise AssertionError(f"Expected wrapped {text!r}\n{self.text}")
+
+    def wait_gone(self, text, timeout=10):
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            self.pump()
+            if text not in self.text:
+                return
+        raise AssertionError(f"Unexpected retained {text!r}\n{self.text}")
+
+    def click(self, text):
+        self.wait(text)
+        for y, row in enumerate(self.screen.display):
+            if text in row:
+                x = row.index(text) + 1
+                y += 1
+                self.send(f"\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m")
+                return
+        raise AssertionError(f"No visible control {text!r}")
+
     def resize(self, columns, rows):
         self.screen.resize(lines=rows, columns=columns)
         self.process.setwinsize(rows, columns)
 
     def quit(self):
         self.send("q")
+        self.finish()
+
+    def finish(self):
         self.process.expect(pexpect.EOF, timeout=5)
         self.output += self.process.before
         self.process.close()
         assert self.process.exitstatus == 0, self.output
-        for mode in ["\x1b[?1049l", "\x1b[?2004l", "\x1b[?25h"]:
+        for mode in ["\x1b[?1049l", "\x1b[?2004l", "\x1b[?25h", "\x1b[?1006l"]:
             assert mode in self.output, f"Mode not restored: {mode!r}"
 
     def close(self):
