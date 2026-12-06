@@ -14,6 +14,7 @@ from formation.task.board import board
 from formation.task.cancellation import Cancellation, cancel
 from formation.task.control import TaskCommand
 from formation.task.create import TaskCreate, create
+from formation.task.follower import Follow, Following, set_following
 from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
 from formation.task.outcome import Appended, Outcome, append_outcome
 from formation.task.read_models import BoardQuery, BoardView, TaskCard, TaskFilters, TasksQuery
@@ -95,6 +96,32 @@ def configure(app):
             await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             result = await detail(connection, task_id, query.sequence)
         return representation(request, TaskDetail.model_validate(result))
+
+    @router.put("/tasks/{task_id}/followers/{agent_id}", response_model=Following)
+    async def follow_task(
+        task_id: UUID,
+        agent_id: UUID,
+        body: Follow,
+        request: Request,
+        key: Annotated[str, Header(alias="Idempotency-Key")],
+    ):
+        status, result = await set_following(
+            app.state.database, task_id, agent_id, body, key, following=True
+        )
+        return representation(request, Following.model_validate(result), status=status)
+
+    @router.delete("/tasks/{task_id}/followers/{agent_id}", response_model=Following)
+    async def unfollow_task(
+        task_id: UUID,
+        agent_id: UUID,
+        body: Follow,
+        request: Request,
+        key: Annotated[str, Header(alias="Idempotency-Key")],
+    ):
+        status, result = await set_following(
+            app.state.database, task_id, agent_id, body, key, following=False
+        )
+        return representation(request, Following.model_validate(result), status=status)
 
     @router.post("/tasks/{task_id}/resumptions", response_model=Resumed, status_code=201)
     async def resume_task(
