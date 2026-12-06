@@ -41,9 +41,10 @@ async def require_assignment(connection, settings, frame, body):
             "The Drone is not assigned to this Task and role on this node",
         )
     waiting = {"assignee": (1,), "tester": (3, 7), "fixer": (5,)}
+    statuses = (8,) if frame.operation == "resume" else waiting[frame.role]
     if (
         assignment["active_dispatch_id"] != frame.dispatch_id
-        or assignment["status_id"] not in waiting[frame.role]
+        or assignment["status_id"] not in statuses
     ):
         raise ApiError(
             409, "dispatch_not_eligible", "This start is not the current eligible execution"
@@ -63,7 +64,7 @@ async def accept_start(database, settings, frame: Dispatch, *, files=None):
         existing = await existing_delivery(connection, settings, frame, digest)
         if existing:
             return existing
-        if frame.operation != "start":
+        if frame.operation not in ("start", "resume"):
             raise ApiError(
                 503, "dispatch_phase_unavailable", "This delivery phase is not available yet"
             )
@@ -84,7 +85,7 @@ async def accept_start(database, settings, frame: Dispatch, *, files=None):
         if (
             not instance
             or instance["base_group_id"] != 4
-            or instance["status_id"] != 2
+            or instance["status_id"] not in ((2, 4) if frame.operation == "resume" else (2,))
             or not instance["provider_thread_ref"]
         ):
             raise ApiError(409, "worker_not_ready", "Task work requires an idle bound Drone")

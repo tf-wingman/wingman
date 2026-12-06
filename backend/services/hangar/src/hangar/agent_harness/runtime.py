@@ -177,9 +177,11 @@ class AgentHarness:
 
     async def _complete(self, turn, result):
         attachments = []
+        decision = None
         if turn["task_id"]:
             try:
-                attachments = TurnDecision.model_validate_json(result.text).payload.attachments
+                decision = TurnDecision.model_validate_json(result.text)
+                attachments = decision.payload.attachments
             except ValidationError:
                 pass  # Preserve raw output; the queue holds a malformed outcome for inspection.
         async with self.database.transaction() as connection:
@@ -222,7 +224,9 @@ class AgentHarness:
                     turn["id"],
                 ),
             )
-            await self._instance_state(connection, turn, 2)
+            await self._instance_state(
+                connection, turn, 4 if decision and decision.kind == "paused" else 2
+            )
         self.changed.set()
 
     async def _error(self, turn, code, text, *, kind="error", terminal=False):

@@ -30,6 +30,8 @@ def decide(task, active, request):
             "Outcome does not belong to the current working role and execution",
         )
     kind, tested = request.kind, task["testing_required"]
+    if kind == "paused":
+        return Transition(8)
     if kind == "failed" and role in ("assignee", "fixer"):
         return Transition(10)
     if kind == "done" and role == "assignee" and not tested:

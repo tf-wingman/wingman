@@ -7,12 +7,16 @@ async def detail(connection, task_id):
     task = await (
         await connection.execute(
             "SELECT t.*,p.name AS project_name,s.code AS status,d.code AS dispatch_state,"
-            "r.code AS active_role "
+            "r.code AS active_role,ps.code AS paused_phase,"
+            "pe.payload AS pause_payload,pe.at AS paused_at,pr.code AS paused_role "
             "FROM formation.task t JOIN formation.project p ON p.id=t.project_id "
             "JOIN formation.task_status s ON s.id=t.status_id "
             "LEFT JOIN formation.dispatch x ON x.id=t.active_dispatch_id "
             "LEFT JOIN formation.dispatch_state d ON d.id=x.state_id "
-            "LEFT JOIN formation.worker_role r ON r.id=x.role_id WHERE t.id=%s",
+            "LEFT JOIN formation.worker_role r ON r.id=x.role_id "
+            "LEFT JOIN formation.task_status ps ON ps.id=t.paused_status_id "
+            "LEFT JOIN formation.task_entry pe ON pe.id=t.pause_entry_id "
+            "LEFT JOIN formation.worker_role pr ON pr.id=pe.role_id WHERE t.id=%s",
             (task_id,),
         )
     ).fetchone()
@@ -63,8 +67,15 @@ async def detail(connection, task_id):
         "roles": roles,
         "status": task["status"],
         "active_role": task["active_role"] if task["status_id"] in (2, 4, 6) else None,
-        "prior_phase": None,
-        "pause": None,
+        "prior_phase": task["paused_phase"],
+        "pause": {
+            "entry_id": str(task["pause_entry_id"]),
+            "role": task["paused_role"],
+            "reason": task["pause_payload"]["comment"],
+            "at": task["paused_at"],
+        }
+        if task["pause_entry_id"]
+        else None,
         "stop": None,
         "related_task_ids": [str(row["related_task_id"]) for row in related],
         "successor_id": None,

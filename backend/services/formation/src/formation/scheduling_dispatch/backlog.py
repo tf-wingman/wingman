@@ -29,7 +29,7 @@ async def ready(database, peers, concurrency):
                 "JOIN formation.registered_instance a ON a.agent_id=d.agent_id "
                 "AND a.generation=r.generation AND a.registration_id=r.registration_id "
                 "JOIN hangar.formation_node n ON n.id=d.node_id "
-                "WHERE d.node_id=ANY(%s) AND t.status_id IN (1,3,5,7) AND d.state_id IN (1,2) "
+                "WHERE d.node_id=ANY(%s) AND t.status_id IN (1,3,5,7,8) AND d.state_id IN (1,2) "
                 "AND r.disconnected_at IS NULL AND r.registration_id IS NOT NULL "
                 "AND a.deleted_at IS NULL AND a.thread_state='available' "
                 "AND n.deleted_at IS NULL AND NOT n.spawning_fenced "

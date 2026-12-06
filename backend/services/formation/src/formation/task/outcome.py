@@ -18,7 +18,7 @@ from formation.task.models import ConversationRef, TaskStatus
 
 class Outcome(WireModel):
     actor: Actor
-    kind: Literal["done", "failed", "submitted", "findings_submitted", "fix_submitted"]
+    kind: Literal["done", "failed", "submitted", "findings_submitted", "fix_submitted", "paused"]
     role: Role
     start_dispatch_id: UUID
     conversation_ref: ConversationRef
@@ -29,8 +29,8 @@ class Outcome(WireModel):
     def worker_decision(self):
         if self.actor.kind != "agent":
             raise ValueError("The acting worker submits its outcome")
-        if self.kind == "failed" and not self.payload.comment.strip():
-            raise ValueError("Failed requires a reason")
+        if self.kind in ("failed", "paused") and not self.payload.comment.strip():
+            raise ValueError("Failed and Paused require a reason")
         return self
 
 
@@ -86,6 +86,7 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
             "fix_submitted": 5,
             "done": 6,
             "failed": 7,
+            "paused": 8,
         }[request.kind]
         sequence = task["latest_sequence"] + 1
         entry = await (
@@ -118,9 +119,17 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
             )
         await connection.execute(
             "UPDATE formation.task SET status_id=%s,latest_sequence=%s,active_dispatch_id=NULL,"
+            "pause_entry_id=%s,paused_status_id=%s,"
             "first_done_at=CASE WHEN %s=9 THEN clock_timestamp() ELSE first_done_at END,"
             "updated_at=clock_timestamp() WHERE id=%s",
-            (status_id, sequence, status_id, task_id),
+            (
+                status_id,
+                sequence,
+                entry["id"] if status_id == 8 else None,
+                task["status_id"] if status_id == 8 else None,
+                status_id,
+                task_id,
+            ),
         )
         if transition.freeze_scope:
             await connection.execute(

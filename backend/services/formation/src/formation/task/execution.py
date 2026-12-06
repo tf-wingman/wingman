@@ -28,7 +28,8 @@ async def delivery(database, node_id, report: Delivery, generation=None):
                 )
         row = await (
             await connection.execute(
-                "SELECT d.*,t.status_id AS task_status,t.active_dispatch_id,t.latest_sequence "
+                "SELECT d.*,t.status_id AS task_status,t.active_dispatch_id,t.latest_sequence,"
+                "t.paused_status_id "
                 "FROM formation.dispatch d JOIN formation.task t ON t.id=d.task_id "
                 "WHERE d.id=%s AND d.node_id=%s AND d.agent_id=%s FOR UPDATE OF t,d",
                 (report.dispatch_id, node_id, report.agent_id),
@@ -88,10 +89,13 @@ async def delivery(database, node_id, report: Delivery, generation=None):
         if state != "started" or row["active_dispatch_id"] != report.dispatch_id:
             return
         eligible = {1: {1}, 2: {3, 7}, 3: {5}}
-        if row["task_status"] not in eligible[row["role_id"]]:
-            return
         role = {1: "assignee", 2: "tester", 3: "fixer"}[row["role_id"]]
         next_status = WORKING_STATUS[role]
+        if row["body"]["operation"] == "resume":
+            if row["task_status"] != 8 or row["paused_status_id"] != next_status:
+                return
+        elif row["task_status"] not in eligible[row["role_id"]]:
+            return
         sequence = row["latest_sequence"] + 1
         await connection.execute(
             "INSERT INTO formation.task_entry "
@@ -111,6 +115,7 @@ async def delivery(database, node_id, report: Delivery, generation=None):
         )
         await connection.execute(
             "UPDATE formation.task SET status_id=%s,latest_sequence=%s,"
+            "pause_entry_id=NULL,paused_status_id=NULL,"
             "updated_at=clock_timestamp() WHERE id=%s",
             (next_status, sequence, row["task_id"]),
         )

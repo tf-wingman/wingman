@@ -428,3 +428,155 @@ def test_hangar_executes_two_fix_rounds_and_replays_each_committed_result_once(
             (outputs,),
         ).fetchall()
         assert {row[0] for row in linked} == set(outputs)
+
+
+@pytest.mark.parametrize("role", ["assignee", "tester", "fixer"])
+@pytest.mark.parametrize("issuer", ["commander", "agent"])
+def test_agent_pause_resumes_the_same_thread_role_phase_and_handoff(
+    formation_client, project_agents, hosting_database, workers, database, role, issuer
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import httpx
+    from hangar.agent_harness.runtime import AgentHarness
+    from hangar.coding_agent_connector.opencode import TurnResult
+    from hangar.task_delivery.admission import accept_start
+    from hangar.task_delivery.outbox import TaskOutbox
+    from hangar.task_delivery.state import refresh
+    from test_hangar_outbox import allow_retry
+
+    client, agents = formation_client, project_agents
+    task_id, _ = create_tested(client, agents, *workers)
+    initial = active(database, task_id)
+    if role != "assignee":
+        start(client, agents.settings.node_id, initial)
+        assert finish(client, hosting_database, initial, "submitted").status_code == 201
+    if role == "fixer":
+        tester = active(database, task_id)
+        start(client, agents.settings.node_id, tester)
+        assert (
+            finish(
+                client,
+                hosting_database,
+                tester,
+                "findings_submitted",
+                links={"evaluated_submission_id": str(tester.handoff.submission.id)},
+            ).status_code
+            == 201
+        )
+    original = active(database, task_id)
+    provider = SimpleNamespace(
+        settings=AsyncMock(return_value={"model": "openai/gpt-6.1-terra", "effort": "low"}),
+        run_turn=AsyncMock(
+            return_value=TurnResult(
+                json.dumps(
+                    {
+                        "kind": "paused",
+                        "payload": {"comment": "Need the signed ledger", "attachments": []},
+                    }
+                ),
+                "end_turn",
+                "native-pause",
+                None,
+            )
+        ),
+    )
+    runtime = SimpleNamespace(bind=AsyncMock(return_value=(provider, SimpleNamespace())))
+    harness = AgentHarness(hosting_database, agents.settings, runtime)
+    outbox = TaskOutbox(
+        hosting_database,
+        agents.settings.model_copy(update={"formation_url": "https://formation.test/api/v1"}),
+        transport=httpx.ASGITransport(client.app),
+    )
+    client.portal.call(accept_start, hosting_database, agents.settings, original)
+    first_result = client.portal.call(harness.process, original.dispatch_id)
+    reports = client.portal.call(refresh, hosting_database, agents.settings.node_id)
+    client.portal.call(delivery, client.app.state.database, agents.settings.node_id, reports[0])
+    client.portal.call(outbox.drain)
+    route = f"/api/v1/tasks/{task_id}"
+    paused = client.get(route).json()
+    phase = {"assignee": "in_progress", "tester": "testing", "fixer": "fixing"}[role]
+    assert paused["status"] == "paused" and paused["prior_phase"] == phase
+    assert paused["pause"]["role"] == role
+    assert paused["pause"]["reason"] == "Need the signed ledger"
+    for sql in [
+        "UPDATE formation.task SET paused_status_id=1 WHERE id=%s",
+        "UPDATE formation.task SET pause_entry_id=NULL WHERE id=%s",
+    ]:
+        with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
+            connection.execute(sql, (task_id,))
+    actor = {"kind": issuer}
+    if issuer == "agent":
+        actor["id"] = str(agents.manager)
+    body = {
+        "actor": actor,
+        "reason": "The signed ledger is available",
+        "interruption_entry_id": paused["pause"]["entry_id"],
+    }
+    wrong = client.post(
+        route + "/resumptions",
+        json=body | {"interruption_entry_id": str(uuid4())},
+        headers={"Idempotency-Key": "wrong-pause"},
+    )
+    assert wrong.status_code == 409 and wrong.json()["code"] == "interruption_mismatch"
+    response = client.post(route + "/resumptions", json=body, headers={"Idempotency-Key": "resume"})
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] == "paused" and response.json()["prior_phase"] == phase
+    repeated = client.post(route + "/resumptions", json=body, headers={"Idempotency-Key": "resume"})
+    assert repeated.json() == response.json()
+    second = client.post(
+        route + "/resumptions", json=body, headers={"Idempotency-Key": "another-resume"}
+    )
+    assert second.status_code == 409 and second.json()["code"] == "resumption_pending"
+    resumed = active(database, task_id)
+    assert resumed.operation == "resume" and resumed.agent_id == original.agent_id
+    assert resumed.role == original.role and resumed.dispatch_id != original.dispatch_id
+    assert resumed.handoff == original.handoff and resumed.payload == original.payload
+    assert [entry.sequence for entry in resumed.history] == sorted(
+        entry.sequence for entry in resumed.history
+    )
+    assert [entry.kind for entry in resumed.history][-2:] == ["paused", "resumed"]
+    assert client.portal.call(harness.process, original.dispatch_id) == first_result
+    assert provider.run_turn.await_count == 1
+    client.portal.call(accept_start, hosting_database, agents.settings, resumed)
+    assert client.get(route).json()["status"] == "paused"
+    kind = {"assignee": "submitted", "tester": "done", "fixer": "fix_submitted"}[role]
+    links = {}
+    if role == "tester":
+        links = {"evaluated_submission_id": str(original.handoff.submission.id)}
+    elif role == "fixer":
+        links = {"findings_entry_id": str(original.handoff.findings.id)}
+    provider.run_turn.return_value = TurnResult(
+        json.dumps(
+            {
+                "kind": kind,
+                "payload": {"comment": "Continued work", "attachments": []},
+                "links": links,
+            }
+        ),
+        "end_turn",
+        "native-resume",
+        None,
+    )
+    result = client.portal.call(harness.process, resumed.dispatch_id)
+    assert result["state"] == "completed" and provider.run_turn.await_count == 2
+    assert [call.args[0] for call in runtime.bind.await_args_list] == [
+        runtime.bind.await_args.args[0]
+    ] * 2
+    reports = client.portal.call(refresh, hosting_database, agents.settings.node_id)
+    assert len(reports) == 1
+    assert client.portal.call(outbox.drain) == {resumed.dispatch_id}
+    client.portal.call(delivery, client.app.state.database, agents.settings.node_id, reports[0])
+    restored = client.get(route).json()
+    assert (
+        restored["status"] == phase
+        and restored["pause"] is None
+        and restored["prior_phase"] is None
+    )
+    allow_retry(database)
+    client.portal.call(outbox.drain)
+    assert client.get(route).json()["status"] == kind
+    assert client.get(route + "/history").json()["items"][-4]["kind"] == "paused"
+    stale = client.post(route + "/resumptions", json=body, headers={"Idempotency-Key": "old-pause"})
+    assert stale.status_code == 409

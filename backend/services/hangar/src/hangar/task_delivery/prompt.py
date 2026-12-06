@@ -70,6 +70,7 @@ def instructions(frame: Dispatch, *, tested: bool, files=(), file_store_url=None
         + canonical(decision)
         + "\n"
         + alternative
+        + '\nIf you must pause, use kind "paused" and state what you need in comment.'
         + "\nAttach produced files only after a successful File Store upload. "
         "Use {hash,filename} references in payload.attachments; a workspace path is not a hash."
         + "\nDo the requested work before returning the outcome. "

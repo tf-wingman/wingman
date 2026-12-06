@@ -12,6 +12,7 @@ from wingman_wire.paging import Snapshots
 from formation.task.create import TaskCreate, create
 from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
 from formation.task.outcome import Appended, Outcome, append_outcome
+from formation.task.resumption import Resume, Resumed, resume
 from formation.task.views import detail, history
 
 
@@ -51,6 +52,17 @@ def configure(app):
             await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             result = await detail(connection, task_id)
         return representation(request, TaskDetail.model_validate(result))
+
+    @router.post("/tasks/{task_id}/resumptions", response_model=Resumed, status_code=201)
+    async def resume_task(
+        task_id: UUID,
+        body: Resume,
+        request: Request,
+        key: Annotated[str, Header(alias="Idempotency-Key")],
+    ):
+        status, result = await resume(app.state.database, task_id, body, key)
+        app.state.dispatcher.wake.set()
+        return representation(request, Resumed.model_validate(result), status=status)
 
     @router.get("/tasks/{task_id}/history", response_model=Page[TaskHistoryEntry])
     async def get_history(task_id: UUID, request: Request, query: Annotated[HistoryQuery, Query()]):
