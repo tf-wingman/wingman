@@ -1,5 +1,5 @@
 import { chromium, expect } from "@playwright/test";
-import { createHash, X509Certificate } from "node:crypto";
+import { createHash, randomUUID, X509Certificate } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const state = JSON.parse(process.env.WINGMAN_FORMATION_ACCEPTANCE);
@@ -8,7 +8,7 @@ const pin = createHash("sha256")
   .update(certificate.publicKey.export({ type: "spki", format: "der" }))
   .digest("base64");
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath: process.env.WINGMAN_BROWSER_EXECUTABLE || "/usr/bin/chromium",
   args: [`--ignore-certificate-errors-spki-list=${pin}`],
 });
 const context = await browser.newContext({
@@ -62,7 +62,7 @@ try {
   const output = history.find((entry) => entry.kind === "done");
   expect(output.links.evaluated_submission_id).toBe(history.at(-3).id);
 
-  if (state.phase === "alone") {
+  if (state.phase === "alone" || state.phase === "remote") {
     await page.goto("projects");
     await expect(page.locator("tbody tr")).toHaveCount(1);
     await page
@@ -146,7 +146,7 @@ try {
       headers: {
         "Content-Type": "application/json",
         "If-Match": current.headers.get("ETag"),
-        "Idempotency-Key": "browser-concurrent-change",
+        "Idempotency-Key": randomUUID(),
       },
       body: JSON.stringify({
         actor: { kind: "commander" },

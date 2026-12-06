@@ -1,5 +1,6 @@
 """Formation web qualification with real services, model turns and immutable artifacts."""
 
+import argparse
 import json
 import os
 import ssl
@@ -16,6 +17,7 @@ import psycopg
 from live_hangar import WebHandler
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from remote_browser import qualify_remote
 from wingman_db.migrate import migrate
 
 FRONTEND = Path(__file__).resolve().parents[1]
@@ -65,8 +67,8 @@ def start_web(fleet, service):
     return web
 
 
-def browser(fleet, review, phase):
-    state = {
+def browser_state(fleet, review, phase):
+    return {
         "phase": phase,
         "root": str(fleet.root),
         "certificate": str(fleet.certificate),
@@ -77,6 +79,10 @@ def browser(fleet, review, phase):
         "task_id": review["task_id"],
         "project_id": review["project_id"],
     }
+
+
+def browser(fleet, review, phase):
+    state = browser_state(fleet, review, phase)
     subprocess.run(
         ["node", str(FRONTEND / "tests/formation_live.mjs")],
         cwd=FRONTEND,
@@ -91,6 +97,13 @@ def browser(fleet, review, phase):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--remote-host")
+    parser.add_argument("--remote-node")
+    parser.add_argument("--remote-browser")
+    options = parser.parse_args()
+    if options.remote_host and not (options.remote_node and options.remote_browser):
+        parser.error("Remote qualification requires the host's Node and browser executable paths")
     server = os.environ["WINGMAN_TEST_DATABASE_URL"]
     directory = Path("/srv/build/wingman-implementation")
     directory.mkdir(parents=True, exist_ok=True)
@@ -125,6 +138,15 @@ def main():
         print(f"Real reviewed Task Done: {review['task_id']}", flush=True)
         webs.append(start_web(fleet, "formation"))
         alone = browser(fleet, review, "alone")
+        remote = None
+        if options.remote_host:
+            remote = qualify_remote(
+                options.remote_host,
+                options.remote_node,
+                options.remote_browser,
+                browser_state(fleet, review, "remote"),
+                FRONTEND / "tests/formation_live.mjs",
+            )
         for service in ("hangar", "file_store"):
             webs.append(start_web(fleet, service))
         connected = browser(fleet, review, "connected")
@@ -141,6 +163,7 @@ def main():
                     "alone": alone,
                     "connected": connected,
                     "offline": offline,
+                    "remote": remote,
                 },
                 indent=2,
             )
