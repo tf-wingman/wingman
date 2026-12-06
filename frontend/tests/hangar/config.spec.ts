@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { configView } from "./config-fixture";
 import { endpoint, fixture, nodes, themes, initialTheme } from "./fixture";
 
 function respond(route: Route, body: unknown, status = 200, etag?: string) {
@@ -30,7 +31,7 @@ async function configFixture(page: Page) {
       etag: string;
       body: {
         target: { id: string };
-        changes: { heartbeat_interval_seconds: number };
+        changes: { heartbeat_interval: number };
       };
     }[],
     receipts: new Map<string, object>(),
@@ -43,41 +44,7 @@ async function configFixture(page: Page) {
       const value = state.values.get(target)!;
       return respond(
         route,
-        {
-          target: { service: "hangar", id: target },
-          revision: value.revision,
-          observed_at: "2026-12-06T08:00:00Z",
-          settings: [
-            {
-              key: "heartbeat_interval_seconds",
-              label: "Heartbeat interval",
-              type: "number",
-              unit: "seconds",
-              min: 1,
-              max: 300,
-              choices: null,
-              default: 10,
-              effective: value.heartbeat,
-              pending: null,
-              mutable: true,
-              restart_required: false,
-            },
-          ],
-          drift: {
-            different: true,
-            observed_nodes: nodes.slice(0, 2).map((node, index) => ({
-              node: { id: node.id, label: `owner@${node.ssh.host}` },
-              handles: { discord: index ? "different-handle" : "commander" },
-              observed_at: "2026-12-06T08:00:00Z",
-            })),
-            unknown_nodes: [
-              {
-                node: { id: nodes[2].id, label: "owner@endurance" },
-                reason: "offline",
-              },
-            ],
-          },
-        },
+        configView(target, value),
         200,
         `"config-${target}-${value.revision}"`,
       );
@@ -106,12 +73,12 @@ async function configFixture(page: Page) {
       );
     }
     value.revision++;
-    value.heartbeat = command.body.changes.heartbeat_interval_seconds;
+    value.heartbeat = command.body.changes.heartbeat_interval;
     const result = {
       state: "applied",
       target: command.body.target,
       revision: value.revision,
-      keys: ["heartbeat_interval_seconds"],
+      keys: ["heartbeat_interval"],
     };
     state.receipts.set(command.key, result);
     if (state.lost) {

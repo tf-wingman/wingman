@@ -186,6 +186,156 @@
     "snapshot": "019b2a9e-c600-7000-8000-000000000900",
     "as_of": "2026-12-06T03:00:00Z"
   },
+  "configs": [
+    {
+      "target": {
+        "service": "hangar",
+        "id": "019b2a9e-c600-7000-8000-000000000001"
+      },
+      "revision": 1,
+      "observed_at": "2026-12-06T08:00:00Z",
+      "settings": [
+        {
+          "key": "heartbeat_interval",
+          "label": "Heartbeat interval",
+          "type": "integer",
+          "unit": "seconds",
+          "min": 1,
+          "max": 300,
+          "choices": null,
+          "default": 10,
+          "effective": 10,
+          "pending": null,
+          "mutable": true,
+          "restart_required": false
+        },
+        {
+          "key": "commander_handles",
+          "label": "Commander chat handles",
+          "type": "object",
+          "unit": null,
+          "min": null,
+          "max": null,
+          "choices": null,
+          "default": {},
+          "effective": {
+            "discord": "commander"
+          },
+          "pending": null,
+          "mutable": true,
+          "restart_required": false
+        }
+      ],
+      "drift": {
+        "different": true,
+        "observed_nodes": [
+          {
+            "node": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "owner@atlantis"
+            },
+            "handles": {
+              "discord": "commander"
+            },
+            "observed_at": "2026-12-06T08:00:00Z"
+          },
+          {
+            "node": {
+              "id": "019b2a9e-c600-7000-8000-000000000002",
+              "label": "owner@endeavour"
+            },
+            "handles": {
+              "discord": "different-handle"
+            },
+            "observed_at": "2026-12-06T08:00:00Z"
+          }
+        ],
+        "unknown_nodes": [
+          {
+            "node": {
+              "id": "019b2a9e-c600-7000-8000-000000000003",
+              "label": "owner@endurance"
+            },
+            "reason": "offline"
+          }
+        ]
+      }
+    },
+    {
+      "target": {
+        "service": "hangar",
+        "id": "019b2a9e-c600-7000-8000-000000000002"
+      },
+      "revision": 1,
+      "observed_at": "2026-12-06T08:00:00Z",
+      "settings": [
+        {
+          "key": "heartbeat_interval",
+          "label": "Heartbeat interval",
+          "type": "integer",
+          "unit": "seconds",
+          "min": 1,
+          "max": 300,
+          "choices": null,
+          "default": 10,
+          "effective": 10,
+          "pending": null,
+          "mutable": true,
+          "restart_required": false
+        },
+        {
+          "key": "commander_handles",
+          "label": "Commander chat handles",
+          "type": "object",
+          "unit": null,
+          "min": null,
+          "max": null,
+          "choices": null,
+          "default": {},
+          "effective": {
+            "discord": "different-handle"
+          },
+          "pending": null,
+          "mutable": true,
+          "restart_required": false
+        }
+      ],
+      "drift": {
+        "different": true,
+        "observed_nodes": [
+          {
+            "node": {
+              "id": "019b2a9e-c600-7000-8000-000000000001",
+              "label": "owner@atlantis"
+            },
+            "handles": {
+              "discord": "commander"
+            },
+            "observed_at": "2026-12-06T08:00:00Z"
+          },
+          {
+            "node": {
+              "id": "019b2a9e-c600-7000-8000-000000000002",
+              "label": "owner@endeavour"
+            },
+            "handles": {
+              "discord": "different-handle"
+            },
+            "observed_at": "2026-12-06T08:00:00Z"
+          }
+        ],
+        "unknown_nodes": [
+          {
+            "node": {
+              "id": "019b2a9e-c600-7000-8000-000000000003",
+              "label": "owner@endurance"
+            },
+            "reason": "offline"
+          }
+        ]
+      }
+    }
+  ],
   "groups": {
     "items": [
       {

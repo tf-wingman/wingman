@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { nodes, instances, endpoint } from "./hangar/fixture.ts";
 import { group, harness } from "./hangar/catalog-fixture.ts";
+import { configView } from "./hangar/config-fixture.ts";
 
 const destination = resolve(
   import.meta.dirname,
@@ -34,6 +35,9 @@ const fixture = {
     membership_etag: '"membership-1"',
   },
   instances: page(instances),
+  configs: nodes
+    .slice(0, 2)
+    .map((node) => configView(node.id, { revision: 1, heartbeat: 10 })),
   groups: page([group]),
   harnesses: page([harness]),
   templates: page([
