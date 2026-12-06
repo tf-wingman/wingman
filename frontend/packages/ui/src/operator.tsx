@@ -207,13 +207,14 @@ export function ConfigPage({
                       {setting.restart_required ? " · Restart required" : ""}
                     </small>
                   )}
-                  {setting.pending !== null &&
-                    setting.pending !== undefined && (
-                      <small>
-                        Effective {display(setting.effective)} · Pending{" "}
-                        {display(setting.pending)}
-                      </small>
-                    )}
+                  {setting.type !== "secret" && (
+                    <small>
+                      Effective {display(setting.effective)}
+                      {setting.pending !== null &&
+                        setting.pending !== undefined &&
+                        ` · Pending ${display(setting.pending)}`}
+                    </small>
+                  )}
                 </div>
                 <div className="setting-value">
                   {!setting.mutable ? (

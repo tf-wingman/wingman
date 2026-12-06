@@ -154,6 +154,7 @@ test("Config retains a conflicting draft and reads back the applied revision", a
     "Config changed since it was read",
   );
   await expect(input).toHaveValue("128");
+  await expect(page.getByText("Effective 80", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Review changes" }).click();
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(
