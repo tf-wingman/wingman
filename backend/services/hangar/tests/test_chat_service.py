@@ -278,7 +278,7 @@ async def test_failed_receipt_commit_is_recovered_without_another_network_send(t
                 async with data.job.database.transaction() as connection:
                     row = await (
                         await connection.execute(
-                        "SELECT state_id,error_code FROM hangar.outgoing_message",
+                            "SELECT state_id,error_code FROM hangar.outgoing_message",
                         )
                     ).fetchone()
                 if row and row["state_id"] == 4:
