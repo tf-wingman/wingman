@@ -1,0 +1,21 @@
+{
+  "id": "01a24929-ef06-75c2-b40f-184ea4705e09",
+  "harness_id": "01a24929-ef06-75c2-b40f-184fcfb1c87f",
+  "code": "accountant",
+  "name": "Accountant",
+  "revision": 1,
+  "base_groups": [
+    "drone"
+  ],
+  "instructions": "Review books and account balances against the Task’s criteria. Reconcile balances to their supporting records. Document the period, discrepancies, and evidence in the Project Library and submit the result on the Task.",
+  "default_model": "openai/gpt-6.2-sol",
+  "default_effort": "high",
+  "skill_setup": [
+    {
+      "name": "reconciliation",
+      "source": "https://skills.sh/anthropics/knowledge-work-plugins/reconciliation",
+      "command": "npx skills add https://github.com/anthropics/knowledge-work-plugins --skill reconciliation",
+      "purpose": "Use to compare ledger balances with subledgers or bank statements and explain reconciling items."
+    }
+  ]
+}
