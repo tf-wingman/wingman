@@ -3,6 +3,7 @@
 pub mod app;
 pub mod command;
 pub mod directory;
+pub mod membership;
 pub mod model;
 pub mod transcript;
 mod view;
