@@ -34,6 +34,7 @@ class NativeFleet:
         (self.project / "physical-host-marker").write_text("This is not either node workspace.")
         self.cluster_id = uuid4()
         self.certificate, self.key = root / "certificate.pem", root / "tls-key.pem"
+        ca, ca_key = root / "ca.pem", root / "ca-key.pem"
         subprocess.run(
             [
                 "openssl",
@@ -45,17 +46,71 @@ class NativeFleet:
                 "-days",
                 "1",
                 "-subj",
-                "/CN=localhost",
+                "/CN=Wingman native test CA",
                 "-addext",
-                "subjectAltName=DNS:localhost,IP:127.0.0.1",
+                "basicConstraints=critical,CA:TRUE",
+                "-addext",
+                "keyUsage=critical,keyCertSign,cRLSign",
+                "-keyout",
+                str(ca_key),
+                "-out",
+                str(ca),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        request, extensions = root / "server.csr", root / "server.ext"
+        extensions.write_text(
+            "basicConstraints=critical,CA:FALSE\n"
+            "keyUsage=critical,digitalSignature,keyEncipherment\n"
+            "extendedKeyUsage=serverAuth\n"
+            "subjectAltName=DNS:localhost,IP:127.0.0.1\n"
+            "subjectKeyIdentifier=hash\n"
+            "authorityKeyIdentifier=keyid,issuer\n"
+        )
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-new",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-subj",
+                "/CN=localhost",
                 "-keyout",
                 str(self.key),
+                "-out",
+                str(request),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            [
+                "openssl",
+                "x509",
+                "-req",
+                "-in",
+                str(request),
+                "-CA",
+                str(ca),
+                "-CAkey",
+                str(ca_key),
+                "-CAcreateserial",
+                "-days",
+                "1",
+                "-extfile",
+                str(extensions),
                 "-out",
                 str(self.certificate),
             ],
             check=True,
             capture_output=True,
         )
+        # The same bundle supplies the server chain and this run's trust anchor.
+        with self.certificate.open("a") as bundle:
+            bundle.write(ca.read_text())
         self.context = ssl.create_default_context(cafile=self.certificate)
         self.identity = root / "client-key"
         subprocess.run(
