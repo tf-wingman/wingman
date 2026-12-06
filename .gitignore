@@ -18,3 +18,4 @@ __pycache__/
 /frontend/apps/*/dist/
 /frontend/test-results/
 /frontend/playwright-report/
+/cli/target/
