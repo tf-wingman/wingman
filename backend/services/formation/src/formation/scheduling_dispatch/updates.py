@@ -25,11 +25,11 @@ async def ready(database, peers):
                 "AND r.disconnected_at IS NULL AND r.registration_id IS NOT NULL "
                 "AND (d.last_sent_at IS NULL OR "
                 "d.last_sent_at<clock_timestamp()-interval '2 seconds') "
-            "AND NOT EXISTS (SELECT 1 FROM formation.dispatch earlier "
-            "JOIN formation.task_entry be ON be.id=earlier.source_entry_id "
-            "WHERE earlier.operation='update' "
-            "AND earlier.target_start_dispatch_id=d.target_start_dispatch_id "
-            "AND earlier.state_id NOT IN (4,7) AND be.sequence<e.sequence) "
+                "AND NOT EXISTS (SELECT 1 FROM formation.dispatch earlier "
+                "JOIN formation.task_entry be ON be.id=earlier.source_entry_id "
+                "WHERE earlier.operation='update' "
+                "AND earlier.target_start_dispatch_id=d.target_start_dispatch_id "
+                "AND earlier.state_id NOT IN (4,7) AND be.sequence<e.sequence) "
                 "ORDER BY e.at,d.task_id,e.sequence LIMIT 100 FOR UPDATE OF d SKIP LOCKED",
                 (list(peers),),
             )
