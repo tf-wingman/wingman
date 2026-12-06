@@ -169,6 +169,11 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
             })
             .collect();
     }
+    if let Some(action) = &app.keyboard_focus
+        && let Some(hit) = app.hits.iter().find(|hit| hit.action == *action)
+    {
+        frame.buffer_mut().set_style(hit.area, palette.selected());
+    }
 }
 
 fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {

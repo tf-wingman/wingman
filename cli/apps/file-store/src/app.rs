@@ -89,6 +89,7 @@ pub struct App {
     pub navigation: bool,
     pub help: bool,
     pub action_palette: Option<usize>,
+    pub keyboard_focus: Option<Action>,
     pub status: String,
     pub error: Option<String>,
     pub filters: Filters,
@@ -161,6 +162,7 @@ impl App {
             navigation: false,
             help: false,
             action_palette: None,
+            keyboard_focus: None,
             status: "Connecting…".into(),
             error: None,
             filters: Filters::default(),
@@ -571,6 +573,7 @@ impl App {
     }
 
     pub fn action(&mut self, action: Action) {
+        self.keyboard_focus = None;
         if action != Action::Palette {
             self.action_palette = None;
         }
@@ -896,6 +899,16 @@ impl App {
         }
         self.pointer.clear();
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('c') {
+            if matches!(self.form_kind, FormKind::ConfigEdit)
+                && let Some(form) = &self.form
+            {
+                self.config.draft = Some(form.values()[0].clone());
+            }
+            self.form = None;
+            self.action(Action::Quit);
+            return;
+        }
         if let Some(form) = &mut self.form {
             if let Some(action) = form.key(key) {
                 self.action(Action::Edit(action));
@@ -924,10 +937,6 @@ impl App {
             self.dirty = true;
             return;
         }
-        if control && key.code == KeyCode::Char('c') {
-            self.action(Action::Quit);
-            return;
-        }
         if self.help {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('?')) {
                 self.help = false;
@@ -946,6 +955,28 @@ impl App {
             self.dirty = true;
             return;
         }
+        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) && !self.hits.is_empty() {
+            let current = self
+                .keyboard_focus
+                .as_ref()
+                .and_then(|action| self.hits.iter().position(|hit| hit.action == *action));
+            let count = self.hits.len();
+            let index = if key.code == KeyCode::Tab {
+                current.map_or(0, |index| (index + 1) % count)
+            } else {
+                current.map_or(count - 1, |index| (index + count - 1) % count)
+            };
+            self.keyboard_focus = Some(self.hits[index].action.clone());
+            self.dirty = true;
+            return;
+        }
+        if key.code == KeyCode::Enter
+            && let Some(action) = self.keyboard_focus.take()
+        {
+            self.action(action);
+            return;
+        }
+        self.keyboard_focus = None;
         match key.code {
             KeyCode::Char('q') => self.action(Action::Quit),
             KeyCode::Char('?') => self.action(Action::Help),
@@ -994,9 +1025,8 @@ impl App {
             KeyCode::Enter if self.section == 2 => {
                 self.action(Action::DrillDown(self.metric_selection))
             }
-            KeyCode::Tab | KeyCode::BackTab => {
-                self.detail_focus = self.inspector && !self.detail_focus
-            }
+            KeyCode::Left if self.inspector => self.detail_focus = false,
+            KeyCode::Right if self.inspector => self.detail_focus = true,
             KeyCode::Esc if self.inspector => self.action(Action::Back),
             _ => {}
         }
@@ -1076,6 +1106,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
             Some(message) = receiver.recv() => app.receive(message),
             _ = tokio::time::sleep_until(next_paint.into()), if app.dirty => {},
             _ = terminate.recv() => break,
+            _ = tokio::signal::ctrl_c() => app.action(Action::Quit),
             _ = suspend.recv() => { terminal.suspend_process()?; app.dirty = true; },
         }
     }
