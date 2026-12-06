@@ -54,3 +54,9 @@ class TurnResult:
 class SteeringResult:
     state: Literal["delivered", "target_finished", "uncertain"]
     message_id: str | None = None
+
+
+@dataclass(frozen=True)
+class DispatchEvidence:
+    state: Literal["unknown", "running", "completed", "interrupted", "failed"]
+    turn_id: str | None = None

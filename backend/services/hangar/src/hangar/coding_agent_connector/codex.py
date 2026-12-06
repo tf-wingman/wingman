@@ -11,6 +11,7 @@ from hangar.coding_agent_connector.jsonrpc import (
     RequestTimeout,
 )
 from hangar.coding_agent_connector.types import (
+    DispatchEvidence,
     Session,
     SteeringResult,
     ThreadMissing,
@@ -237,6 +238,40 @@ class Codex:
     async def detach(self, session):
         await self.session_call("thread/unsubscribe", {"threadId": session.thread_id})
         self.sessions.pop(session.thread_id, None)
+
+    async def observe_dispatch(self, thread_id, dispatch_id):
+        matches, cursor = {}, None
+        while True:
+            page = await self.session_call(
+                "thread/turns/list",
+                {
+                    "threadId": thread_id,
+                    "itemsView": "full",
+                    "limit": 100,
+                    "cursor": cursor,
+                },
+            )
+            for turn in page["data"]:
+                if any(
+                    item.get("type") == "userMessage" and item.get("clientId") == dispatch_id
+                    for item in turn["items"]
+                ):
+                    matches[turn["id"]] = turn
+            cursor = page.get("nextCursor")
+            if not cursor:
+                break
+        # A missing match cannot prove that an in-flight request will never take effect.
+        # Repeated client IDs are not a provider idempotency guarantee either.
+        if len(matches) != 1:
+            return DispatchEvidence("unknown")
+        turn = next(iter(matches.values()))
+        state = {
+            "inProgress": "running",
+            "completed": "completed",
+            "interrupted": "interrupted",
+            "failed": "failed",
+        }.get(turn["status"], "unknown")
+        return DispatchEvidence(state, turn["id"])
 
     async def close(self):
         await self.rpc.close()

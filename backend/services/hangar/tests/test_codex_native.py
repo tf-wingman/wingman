@@ -175,6 +175,8 @@ async def test_native_turn_keeps_context_after_restart_and_records_specific_disp
             )
         )
         assert original["status"] == "completed"
+        evidence = await provider.observe_dispatch(session.thread_id, dispatch)
+        assert evidence.state == "completed" and evidence.turn_id == original["id"]
         (tmp_path / "qualification.json").write_text(
             json.dumps(
                 {

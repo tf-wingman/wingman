@@ -209,3 +209,37 @@ async def test_invalid_settings_and_generic_native_errors_do_not_claim_thread_lo
     rpc.call = gone
     with pytest.raises(ThreadMissing):
         await provider.resume_thread("thread-1", Path("/tmp"))
+
+
+@pytest.mark.parametrize("matches", [0, 1, 2])
+async def test_dispatch_inspection_is_read_only_and_requires_one_exact_native_match(matches):
+    rpc = RPC()
+    provider = Codex(rpc, MODELS, {})
+
+    async def history(method, params):
+        rpc.calls.append((method, params))
+        assert method == "thread/turns/list" and params["threadId"] == "thread-1"
+        if params["cursor"] is None:
+            return {"data": [], "nextCursor": "older"}
+        return {
+            "data": [
+                {
+                    "id": f"turn-{index}",
+                    "status": "completed",
+                    "items": [
+                        {
+                            "type": "userMessage",
+                            "clientId": "dispatch-1",
+                        }
+                    ],
+                }
+                for index in range(matches)
+            ],
+            "nextCursor": None,
+        }
+
+    rpc.call = history
+    evidence = await provider.observe_dispatch("thread-1", "dispatch-1")
+    assert evidence.state == ("completed" if matches == 1 else "unknown")
+    assert evidence.turn_id == ("turn-0" if matches == 1 else None)
+    assert len(rpc.calls) == 2 and not provider.turns
