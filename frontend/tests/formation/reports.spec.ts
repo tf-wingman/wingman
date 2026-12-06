@@ -144,9 +144,18 @@ test("invalid ranges stay editable, a failed refresh retains data, and an expire
     reads,
   );
   await page.getByLabel("Until (UTC, exclusive)").fill("2026-12-08");
+  const filteredRead = page.waitForResponse((response) =>
+    response
+      .url()
+      .includes("/reports?from_date=2026-12-01&until_date=2026-12-08"),
+  );
   await page
     .getByRole("button", { name: "Apply report filters", exact: true })
     .click();
+  expect((await filteredRead).status()).toBe(200);
+  await expect(
+    page.getByRole("button", { name: "Refresh", exact: true }),
+  ).toBeEnabled();
   state.failReport = true;
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText(
