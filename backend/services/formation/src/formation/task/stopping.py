@@ -59,13 +59,13 @@ async def stop(database, task_id, request: TaskCommand, key):
             body = await result(connection, task["current_stop_id"])
             await receipt.finish(connection, 201, body)
             return 201, body
-        stop_id = await establish_stop(connection, task, request)
+        stop_id = await establish_stop(connection, task, request.actor, request.reason)
         body = await result(connection, stop_id)
         await receipt.finish(connection, 201, body)
         return 201, body
 
 
-async def establish_stop(connection, task, request, *, terminal=False):
+async def establish_stop(connection, task, actor, reason, *, terminal=False):
     task_id = task["id"]
     previous = await (
         await connection.execute(
@@ -83,11 +83,11 @@ async def establish_stop(connection, task, request, *, terminal=False):
                 task_id,
                 task["latest_sequence"] + 1,
                 19 if terminal else 17,
-                1 if request.actor.kind == "commander" else 2,
-                request.actor.id,
+                {"commander": 1, "agent": 2, "system": 3}[actor.kind],
+                actor.id,
                 task["status_id"],
                 13 if terminal else 12,
-                Jsonb({"comment": request.reason, "attachments": []}),
+                Jsonb({"comment": reason, "attachments": []}),
             ),
         )
     ).fetchone()
@@ -107,7 +107,7 @@ async def establish_stop(connection, task, request, *, terminal=False):
             agent_id=previous["agent_id"],
             source_entry_id=event["id"],
             target_start_dispatch_id=previous["id"],
-            reason=request.reason,
+            reason=reason,
         ).model_dump(mode="json")
     )
     await connection.execute(

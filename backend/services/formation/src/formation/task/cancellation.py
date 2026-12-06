@@ -42,47 +42,56 @@ async def cancel(database, task_id, request: Cancellation, key):
             raise ApiError(404, "unknown_task", "Task ID is unknown")
         if task["status_id"] in (9, 10, 11, 13):
             raise ApiError(409, "task_terminal", "A terminal Task cannot change its outcome")
-        if task["status_id"] == 12:
-            stop_id = task["current_stop_id"]
-            event = await (
-                await connection.execute(
-                    "INSERT INTO formation.task_entry "
-                    "(task_id,sequence,kind_id,actor_kind_id,from_status_id,to_status_id,payload) "
-                    "VALUES (%s,%s,19,1,12,13,%s) RETURNING id,at",
-                    (
-                        task_id,
-                        task["latest_sequence"] + 1,
-                        Jsonb({"comment": request.reason, "attachments": []}),
-                    ),
-                )
-            ).fetchone()
-            await connection.execute(
-                "UPDATE formation.dispatch SET state_id=7,updated_at=clock_timestamp() "
-                "WHERE task_id=%s AND state_id IN (1,2,3,5)",
-                (task_id,),
-            )
-            await connection.execute(
-                "UPDATE formation.task SET status_id=13,active_dispatch_id=NULL,"
-                "latest_sequence=latest_sequence+1,updated_at=clock_timestamp() WHERE id=%s",
-                (task_id,),
-            )
-        else:
-            stop_id = await establish_stop(connection, task, request, terminal=True)
-            event = await (
-                await connection.execute(
-                    "SELECT e.id,e.at FROM formation.task_entry e "
-                    "JOIN formation.task_stop s ON s.entry_id=e.id WHERE s.id=%s",
-                    (stop_id,),
-                )
-            ).fetchone()
-        body = await result(connection, stop_id)
-        body.update(
-            {
-                "entry_id": str(event["id"]),
-                "status": "cancelled",
-                "requested_at": event["at"].isoformat(),
-                "cutoff_at": None,
-            }
-        )
+        body = await cancel_locked(connection, task, request.actor, request.reason)
         await receipt.finish(connection, 201, body)
         return 201, body
+
+
+async def cancel_locked(connection, task, actor, reason):
+    task_id = task["id"]
+    if task["status_id"] == 12:
+        stop_id = task["current_stop_id"]
+        event = await (
+            await connection.execute(
+                "INSERT INTO formation.task_entry "
+                "(task_id,sequence,kind_id,actor_kind_id,actor_agent_id,"
+                "from_status_id,to_status_id,payload) "
+                "VALUES (%s,%s,19,%s,%s,12,13,%s) RETURNING id,at",
+                (
+                    task_id,
+                    task["latest_sequence"] + 1,
+                    {"commander": 1, "agent": 2, "system": 3}[actor.kind],
+                    actor.id,
+                    Jsonb({"comment": reason, "attachments": []}),
+                ),
+            )
+        ).fetchone()
+        await connection.execute(
+            "UPDATE formation.dispatch SET state_id=7,updated_at=clock_timestamp() "
+            "WHERE task_id=%s AND state_id IN (1,2,3,5)",
+            (task_id,),
+        )
+        await connection.execute(
+            "UPDATE formation.task SET status_id=13,active_dispatch_id=NULL,"
+            "latest_sequence=latest_sequence+1,updated_at=clock_timestamp() WHERE id=%s",
+            (task_id,),
+        )
+    else:
+        stop_id = await establish_stop(connection, task, actor, reason, terminal=True)
+        event = await (
+            await connection.execute(
+                "SELECT e.id,e.at FROM formation.task_entry e "
+                "JOIN formation.task_stop s ON s.entry_id=e.id WHERE s.id=%s",
+                (stop_id,),
+            )
+        ).fetchone()
+    body = await result(connection, stop_id)
+    body.update(
+        {
+            "entry_id": str(event["id"]),
+            "status": "cancelled",
+            "requested_at": event["at"].isoformat(),
+            "cutoff_at": None,
+        }
+    )
+    return body
