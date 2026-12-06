@@ -1946,3 +1946,14 @@ CREATE TRIGGER task_stop_fence_no_delete BEFORE DELETE ON hangar.task_stop_fence
 
 
 INSERT INTO hangar.schema_revision (revision) VALUES (19);
+
+
+
+-- Hangar observes Formation's durable confirmation without writing its stop record
+
+CREATE OR REPLACE VIEW formation.worker_stop AS
+    SELECT id, task_id, agent_id, node_id, body, state_id
+    FROM formation.task_stop WHERE body IS NOT NULL;
+
+
+INSERT INTO formation.schema_revision (revision) VALUES (12);

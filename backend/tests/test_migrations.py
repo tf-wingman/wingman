@@ -83,6 +83,7 @@ def test_canonical_matches_migrations(empty_database):
         "0024_formation_handoff.sql",
         "0025_formation_pause.sql",
         "0026_task_stop.sql",
+        "0027_stop_confirmation_projection.sql",
     ]
     canonical = schema_dump(dsn)
     canonical_seeds = lookup_seeds(dsn)
@@ -117,6 +118,7 @@ def test_canonical_matches_migrations(empty_database):
         "0024_formation_handoff.sql",
         "0025_formation_pause.sql",
         "0026_task_stop.sql",
+        "0027_stop_confirmation_projection.sql",
     ]
     assert schema_dump(dsn) == canonical
     assert lookup_seeds(dsn) == canonical_seeds
@@ -170,6 +172,9 @@ def test_service_role_cannot_write_another_service(database):
             connection.execute("INSERT INTO hangar.config_target DEFAULT VALUES")
             assert connection.execute(
                 "SELECT count(*) FROM formation.worker_assignment"
+            ).fetchone() == (0,)
+            assert connection.execute(
+                "SELECT count(state_id) FROM formation.worker_stop"
             ).fetchone() == (0,)
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 connection.execute("INSERT INTO formation.config_target DEFAULT VALUES")
