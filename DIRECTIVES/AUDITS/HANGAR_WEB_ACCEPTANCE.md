@@ -47,3 +47,12 @@ During test development, the runner's wrong Task-history endpoint was corrected
 to `/history`; its hostname command was replaced with the installed Python
 interpreter because this machine has no `hostname` executable. Those failed
 attempts are not counted as passing acceptance runs.
+
+Formation integration follow-up, 2026-12-07: transcript windows now accept an
+entry UUID as `around_entry_id`, separately from the existing sequence anchor.
+The web route `?entry=<UUID>` resolves and highlights that exact record and
+survives reload. The targeted backend Conversation file passed all three tests,
+and the Conversation browser file passed all eleven checks, retaining numeric
+anchor, paging, incoming-entry and six-theme coverage. Mixed anchors/cursors
+are rejected and an unknown entry UUID returns 404. This change does not replace
+the final live cross-service and physical remote-deployment checks.
