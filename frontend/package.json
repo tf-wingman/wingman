@@ -12,7 +12,8 @@
     "lint": "eslint apps packages tests",
     "test": "npm run test:file-store && npm run test:hangar",
     "test:file-store": "node tests/prepare.mjs && playwright test",
-    "test:hangar": "playwright test --config=playwright.hangar.config.ts"
+    "test:hangar": "playwright test --config=playwright.hangar.config.ts",
+    "test:hangar:live": "uv run --project ../backend python tests/live_hangar.py"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

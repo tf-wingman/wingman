@@ -43,13 +43,26 @@ stay outside the checkout. Each test service database is dropped on shutdown.
 Screenshots and failure traces are written to the ignored `test-results` directory.
 
 Hangar has its own bundle in `apps/hangar/dist`, runtime `config.js`, endpoint
-preference and theme preference. Its current Nodes and Instances views support
-read-only inspection, URL-backed filters and selection, bounded pages and retained
-observations when a refresh fails. Membership, catalogs, Conversations and the
-Hangar-specific operator pages are still being implemented in stage 9.
+preference and theme preference. It provides node and instance inspection,
+verified membership changes, custom group and harness catalogs, Conversation
+search and transcript paging, node-targeted Config with handle drift, and
+Commander token totals with independent measurement coverage.
 
 `npm test` runs the File Store suite followed by Hangar's browser fixtures.
 Use `npm run test:file-store` or `npm run test:hangar` to run one client alone.
-Hangar's current fixtures cover 60 nodes, offline/ended instances, deep links,
-cursor expiry, refresh recovery and accessibility in all six themes. They do
-not replace the real two-node integration checks required before stage 9 closes.
+Hangar's fixtures cover 60 nodes, offline/ended instances, membership and catalog
+conflicts, exact-command retries, transcript anchors, incoming entries, Config
+targets and telemetry. The six-theme journeys include wide and narrow forms,
+details and operator pages. These API fixtures remain distinct from live proof.
+
+`npm run test:hangar:live` uses the same isolated PostgreSQL server selection.
+It needs Linux user/mount/hostname namespaces, OpenSSH, and installed, authenticated
+OpenCode and Codex. It starts two real Hangar processes and SSH identities in
+separate host/workspace namespaces on one physical machine, plus Formation,
+File Store and a separate HTTPS static origin under `/hangar-console/`.
+The browser admits a Secondary, edits catalogs, searches real Task outputs,
+changes that node's Config, checks reported usage, then retires its membership
+and opens historical records. Model turns use GPT 6.1 Terra at low effort.
+Disposable databases, processes and owned coding threads are cleaned up.
+Evidence stays under `/srv/build/wingman-implementation/hangar-web-live-*`.
+This local namespace proof does not claim a deployment across physical computers.
