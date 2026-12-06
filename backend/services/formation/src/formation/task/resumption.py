@@ -91,7 +91,8 @@ async def resume(database, task_id, request: Resume, key):
                     (task["prior_dispatch_id"],),
                 )
             ).fetchone()
-            previous = Dispatch.model_validate(original["body"])
+            if original:
+                previous = Dispatch.model_validate(original["body"])
         elif not task_wide:
             previous = Dispatch.model_validate(source["body"])
         role_id = {"assignee": 1, "tester": 2, "fixer": 3}[previous.role] if previous else None

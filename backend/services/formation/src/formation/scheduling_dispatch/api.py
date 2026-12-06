@@ -13,6 +13,7 @@ from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Register, Stopped
 
 from formation.scheduling_dispatch import backlog, registry, stops, updates
 from formation.task.execution import delivery
+from formation.task.replacement import release_ready
 from formation.task.stopping import expire
 
 
@@ -93,6 +94,7 @@ class DispatchHub:
         while True:
             self.wake.clear()
             await expire(self.database)
+            await release_ready(self.database)
             peers = {node_id: peer.generation for node_id, peer in self.peers.items()}
             control = await stops.ready(self.database, peers)
             await asyncio.gather(*(self._send(*item) for item in control))

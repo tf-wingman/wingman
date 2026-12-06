@@ -15,6 +15,7 @@ from formation.task.control import TaskCommand
 from formation.task.create import TaskCreate, create
 from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
 from formation.task.outcome import Appended, Outcome, append_outcome
+from formation.task.replacement import Replaced, Replacement, replace
 from formation.task.resumption import Resume, Resumed, resume
 from formation.task.stopping import stop
 from formation.task.thread_loss import ReportedLoss, ThreadLoss, report
@@ -89,6 +90,17 @@ def configure(app):
         status, result = await cancel(app.state.database, task_id, body, key)
         app.state.dispatcher.wake.set()
         return representation(request, Resumed.model_validate(result), status=status)
+
+    @router.post("/tasks/{task_id}/replacements", response_model=Replaced, status_code=201)
+    async def replace_task(
+        task_id: UUID,
+        body: Replacement,
+        request: Request,
+        key: Annotated[str, Header(alias="Idempotency-Key")],
+    ):
+        status, result = await replace(app.state.database, app.state.settings, task_id, body, key)
+        app.state.dispatcher.wake.set()
+        return representation(request, Replaced.model_validate(result), status=status)
 
     @router.post("/runtime/thread-losses", response_model=ReportedLoss, status_code=201)
     async def thread_loss(

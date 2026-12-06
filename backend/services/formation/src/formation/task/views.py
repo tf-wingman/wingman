@@ -66,6 +66,12 @@ async def detail(connection, task_id):
             (task_id,),
         )
     ).fetchall()
+    successor = await (
+        await connection.execute(
+            "SELECT successor_task_id FROM formation.task_replacement WHERE old_task_id=%s",
+            (task_id,),
+        )
+    ).fetchone()
     return {
         "id": str(task_id),
         "project": {"id": str(task["project_id"]), "label": task["project_name"]},
@@ -100,7 +106,7 @@ async def detail(connection, task_id):
         if task["current_stop_id"]
         else None,
         "related_task_ids": [str(row["related_task_id"]) for row in related],
-        "successor_id": None,
+        "successor_id": str(successor["successor_task_id"]) if successor else None,
         "dispatch_state": task["dispatch_state"],
     }
 

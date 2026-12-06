@@ -2,6 +2,8 @@
 
 from wingman_wire.errors import ApiError
 
+from formation.task.replacement import activate
+
 
 async def ready(database, peers):
     if not peers:
@@ -80,3 +82,4 @@ async def stopped(database, node_id, report, generation=None):
                 "WHERE id=%s AND active_dispatch_id=%s",
                 (row["task_id"], row["prior_dispatch_id"]),
             )
+            await activate(connection, row["task_id"])
