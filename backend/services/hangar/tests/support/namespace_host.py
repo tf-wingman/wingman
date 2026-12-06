@@ -8,8 +8,12 @@ import time
 
 
 def main():
-    hostname, ssh_server, ssh_config, hangar_server, hangar_config = sys.argv[1:]
+    hostname, ssh_server, ssh_config, hangar_server, hangar_config, *workspace_mount = sys.argv[1:]
     socket.sethostname(hostname.encode())
+    if workspace_mount:
+        if len(workspace_mount) != 2:
+            raise ValueError("Workspace isolation requires a source and mount point")
+        subprocess.run(["mount", "--bind", *workspace_mount], check=True)
     children = []
     stopping = False
 
