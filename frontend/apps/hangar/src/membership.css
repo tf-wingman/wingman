@@ -1,0 +1,23 @@
+.membership-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.membership-fields label {
+  display: grid;
+  gap: 6px;
+}
+.membership-fields input {
+  width: 100%;
+}
+.membership-result {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.membership-result dl > div {
+  margin: 12px 0;
+}

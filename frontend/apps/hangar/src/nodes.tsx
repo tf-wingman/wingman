@@ -1,6 +1,15 @@
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { CopyValue, ErrorNotice, useServiceQuery } from "@wingman/ui";
+import {
+  CopyValue,
+  ErrorNotice,
+  useConnection,
+  useServiceQuery,
+} from "@wingman/ui";
+import { AddNodeDialog } from "./node-add";
+import "./membership.css";
 import { Observed, Status, useDirectory } from "./directory";
 import { nodeName, words, type NodePage, type NodeRecord } from "./models";
 
@@ -72,6 +81,9 @@ function NodeInspector({ id }: { id: string }) {
 }
 
 export function NodesPage() {
+  const [adding, setAdding] = useState(false);
+  const { api } = useConnection();
+  const cache = useQueryClient();
   const { id } = useParams();
   const { result, search, location, retry, controls } =
     useDirectory<NodePage>("nodes");
@@ -79,10 +91,15 @@ export function NodesPage() {
     <div className="page">
       <div className="page-heading">
         <h1>Nodes</h1>
-        <button onClick={() => result.refetch()} disabled={result.isFetching}>
-          <RefreshCw size={15} aria-hidden="true" />
-          Refresh
-        </button>
+        <div className="buttons">
+          <button className="primary" onClick={() => setAdding(true)}>
+            Add node
+          </button>
+          <button onClick={() => result.refetch()} disabled={result.isFetching}>
+            <RefreshCw size={15} aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
       </div>
       <div className={`record-workspace ${id ? "has-detail" : ""}`}>
         <section className="catalog-panel" aria-label="Cluster nodes">
@@ -149,6 +166,14 @@ export function NodesPage() {
         </section>
         {id && <NodeInspector key={id} id={id} />}
       </div>
+      {adding && (
+        <AddNodeDialog
+          close={() => setAdding(false)}
+          changed={() => {
+            void cache.invalidateQueries({ queryKey: [api.base] });
+          }}
+        />
+      )}
     </div>
   );
 }
