@@ -19,6 +19,7 @@ from hangar.agent_registry.node_removal import NodeRemoval
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.preflight import NodePreflight
 from hangar.agent_registry.thread_loss_reporter import ThreadLossReporter
+from hangar.chat_adapter.service import ChatService
 from hangar.coding_agent_connector.runtime import OpenCodeRuntime
 from hangar.conversation import api as conversation_api
 from hangar.shared_memory import api as memory_api
@@ -52,6 +53,8 @@ async def lifespan(app):
         )
         harness = AgentHarness(app.state.database, app.state.settings, runtime)
         app.state.harness = harness
+        chat = ChatService(app.state.database, app.state.settings, harness)
+        app.state.chat = chat
         formation = FormationConnection(
             app.state.database,
             app.state.settings,
@@ -68,7 +71,10 @@ async def lifespan(app):
         app.state.thread_loss_reporter = reporter
         losses = asyncio.create_task(reporter.run())
         removals = asyncio.create_task(remover.run())
-        app.state.supervisors.extend([worker, observations, turns, deliveries, losses, removals])
+        chats = asyncio.create_task(chat.run())
+        app.state.supervisors.extend(
+            [worker, observations, turns, deliveries, losses, removals, chats]
+        )
         try:
             yield
         finally:
@@ -78,9 +84,18 @@ async def lifespan(app):
             deliveries.cancel()
             losses.cancel()
             removals.cancel()
+            chats.cancel()
             await asyncio.gather(
-                worker, observations, turns, deliveries, losses, removals, return_exceptions=True
+                worker,
+                observations,
+                turns,
+                deliveries,
+                losses,
+                removals,
+                chats,
+                return_exceptions=True,
             )
+            await chat.close()
             await remover.close()
             await formation.close()
             try:

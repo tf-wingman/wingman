@@ -49,6 +49,40 @@ Default privileges cover future tables in the role's own schema; newly introduce
 cross-service views require reapplying these grants. The commands grant privileges
 to existing roles and do not create roles or configure their credentials.
 
+For chat, first create the local Wingman or Coordinator instance through the
+instance API. Add its returned UUID and its own bot accounts to that node's
+operator TOML, then restart Hangar. Each node needs the same Commander handle
+mapping and its own agent account bindings. Use usernames without an `@` prefix;
+`external_account_id` is the bot's platform user ID.
+
+```toml
+file_store_url = "https://files.example/api/v1"
+
+[commander_handles]
+telegram = "your_telegram_username"
+discord = "your_discord_username"
+
+[[chat_accounts]]
+instance_id = "019b2a9e-c600-7000-8000-000000000001"
+platform = "telegram"
+external_account_id = "123456789"
+token_env = "HANGAR_TELEGRAM_BOT_TOKEN"
+
+[[chat_accounts]]
+instance_id = "019b2a9e-c600-7000-8000-000000000001"
+platform = "discord"
+external_account_id = "987654321"
+token_env = "HANGAR_DISCORD_BOT_TOKEN"
+```
+
+Supply the referenced credentials in Hangar's environment. They stay out of
+coding-tool processes. Hangar verifies the bot's identity before listening.
+Only original one-to-one messages from the configured handles enter the inbox.
+Attached files must reach File Store before the message is sent to the agent.
+Replies use the source DM; unsolicited output selects the latest inbound DM
+when sending begins. Unknown send outcomes remain visible in the transcript
+and are not automatically sent again.
+
 Run integration checks against a disposable PostgreSQL server with a test
 administration role allowed to create databases and roles. Each test creates
 and drops its own uniquely named database.

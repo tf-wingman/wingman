@@ -278,20 +278,26 @@ class Outgoing:
                 return
             await self.finish(message_id, part["id"], external_id=external_id)
 
-    async def recover(self):
+    async def recover(self, message_id=None):
+        code = (
+            "chat_send_uncertain_after_restart"
+            if message_id is None
+            else "chat_send_receipt_unconfirmed"
+        )
         async with self.database.transaction() as connection:
             await connection.execute(
                 "UPDATE hangar.outgoing_part p SET state_id=4,"
-                "error_code='chat_send_uncertain_after_restart',updated_at=clock_timestamp() "
+                "error_code=%s,updated_at=clock_timestamp() "
                 "FROM hangar.outgoing_message m JOIN hangar.agent_instance a ON a.id=m.instance_id "
-                "WHERE p.message_id=m.id AND a.node_id=%s AND p.state_id=2",
-                (self.settings.node_id,),
+                "WHERE p.message_id=m.id AND a.node_id=%s AND p.state_id=2 "
+                "AND (%s::uuid IS NULL OR m.id=%s)",
+                (code, self.settings.node_id, message_id, message_id),
             )
             await connection.execute(
                 "UPDATE hangar.outgoing_message m SET state_id=4,"
-                "error_code='chat_send_uncertain_after_restart',updated_at=clock_timestamp() "
+                "error_code=%s,updated_at=clock_timestamp() "
                 "FROM hangar.agent_instance a WHERE a.id=m.instance_id AND a.node_id=%s "
-                "AND m.state_id IN (1,2) AND EXISTS "
+                "AND (%s::uuid IS NULL OR m.id=%s) AND m.state_id IN (1,2) AND EXISTS "
                 "(SELECT 1 FROM hangar.outgoing_part p WHERE p.message_id=m.id AND p.state_id=4)",
-                (self.settings.node_id,),
+                (code, self.settings.node_id, message_id, message_id),
             )
