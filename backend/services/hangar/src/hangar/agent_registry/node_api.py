@@ -8,6 +8,7 @@ from wingman_wire.http import representation
 from wingman_wire.paging import Snapshots
 
 from hangar.agent_registry.api import CatalogQuery
+from hangar.agent_registry.node_commands import AddNode
 from hangar.agent_registry.nodes import NodePage, NodeView
 from hangar.agent_registry.preflight import InstalledNode, ProbeRequest, ProbeResult
 
@@ -29,6 +30,16 @@ def configure(app):
         status, result = await app.state.node_commands.probe(body, idempotency_key)
         return representation(request, result, status=status)
 
+    @router.post("/nodes", response_model=NodeView, status_code=201)
+    async def add_node(
+        request: Request,
+        body: AddNode,
+        idempotency_key: Annotated[str, Header(min_length=1, max_length=200)],
+        if_match: Annotated[str, Header()],
+    ):
+        status, result = await app.state.node_commands.add(body, idempotency_key, if_match)
+        return representation(request, result, status=status)
+
     @router.get("/nodes", response_model=NodePage)
     async def list_nodes(request: Request, query: Annotated[CatalogQuery, Query()]):
         database = app.state.database
@@ -48,6 +59,7 @@ def configure(app):
             # The revision belongs to the snapshot, even if membership changed between pages.
             snapshot = await Snapshots(database).load(connection, body["snapshot"])
             body["membership_revision"] = snapshot["context"]["membership_revision"]
+            body["membership_etag"] = f'"membership-{body["membership_revision"]}"'
         return representation(request, body)
 
     @router.get("/nodes/{node_id}", response_model=NodeView)

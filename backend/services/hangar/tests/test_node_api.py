@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import psycopg
 from fastapi.testclient import TestClient
+from hangar.agent_registry.preflight import InstalledNode
 from hangar.agent_registry.ssh import HostKey
 from hangar.app import create_app
 from wingman_wire.settings import load_settings
@@ -109,3 +110,54 @@ def test_probe_command_contract_and_receipt(database, tmp_path, monkeypatch):
                 "application/json"
             ]["schema"]
         )
+
+
+def test_admission_uses_directory_membership_token(database, tmp_path, monkeypatch):
+    settings, config = node_settings(
+        tmp_path, monkeypatch, database, uuid4(), uuid4(), "main", "main"
+    )
+    app = create_app(settings, config)
+    key = HostKey("ssh-ed25519", base64.b64encode(b"public-key").decode())
+    installed = InstalledNode(
+        id=uuid4(),
+        cluster_id=settings.cluster_id,
+        user="owner",
+        host="secondary",
+        role="secondary",
+        api_major=1,
+    )
+
+    class Verified:
+        calls = 0
+
+        async def inspect(self, *args, **kwargs):
+            self.calls += 1
+            return key, installed
+
+    verifier = Verified()
+    base = "/hangar/api/v1"
+    with TestClient(app) as client:
+        app.state.service_app.state.node_commands.preflight = verifier
+        token = client.get(base + "/nodes").json()["membership_etag"]
+        probe = client.post(
+            base + "/node-probes",
+            json={
+                "actor": {"kind": "commander"},
+                "user": "owner",
+                "host": "ssh-alias",
+                "port": 2222,
+                "identity_ref": "fleet",
+                "https_base": "https://secondary/hangar/api/v1",
+                "approved_fingerprint": key.fingerprint,
+            },
+            headers={"Idempotency-Key": "probe"},
+        )
+        assert probe.status_code == 200
+        payload = {"actor": {"kind": "commander"}, "probe_id": probe.json()["probe_id"]}
+        headers = {"Idempotency-Key": "add", "If-Match": token}
+        response = client.post(base + "/nodes", json=payload, headers=headers)
+        assert response.status_code == 201, response.text
+        assert response.json()["ssh"]["host"] == "ssh-alias"
+        assert client.post(base + "/nodes", json=payload, headers=headers).json() == response.json()
+        assert verifier.calls == 2
+        assert client.get(base + "/nodes").json()["membership_etag"] != '"membership-1"'

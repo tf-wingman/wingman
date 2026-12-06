@@ -31,6 +31,7 @@ class NodeView(WireModel):
 
 class NodePage(Page[NodeView]):
     membership_revision: int
+    membership_etag: str
 
 
 class NodeDirectory:
