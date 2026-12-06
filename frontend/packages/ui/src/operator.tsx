@@ -1,11 +1,12 @@
-import { useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useBlocker, useBeforeUnload } from "react-router-dom";
 import {
   ApiError,
   useConnection,
   useServiceQuery,
   type Reference,
+  type Api,
 } from "./api";
 import { ConnectionForm, ErrorNotice, ThemePicker } from "./shell";
 import { Dialog } from "./dialog";
@@ -32,7 +33,7 @@ type Config = {
   observed_at: string;
   drift: unknown;
 };
-type PendingCommand = { body: string; etag: string; key: string };
+type PendingCommand = { api: Api; body: string; etag: string; key: string };
 
 function display(value: unknown): string {
   if (value === null || value === undefined) return "—";
@@ -41,15 +42,29 @@ function display(value: unknown): string {
     : String(value);
 }
 
-export function ConfigPage() {
+export function ConfigPage({
+  nodeTarget,
+  renderTarget,
+  renderDrift,
+}: {
+  nodeTarget?: Reference;
+  renderTarget?: (locked: boolean) => ReactNode;
+  renderDrift?: (value: unknown) => ReactNode;
+} = {}) {
   const { api, meta, service, endpoint } = useConnection();
-  const cache = useQueryClient();
   const path =
-    service === "hangar" ? `config?node_id=${meta?.node?.id}` : "config";
+    service === "hangar"
+      ? `config?node_id=${encodeURIComponent(nodeTarget?.id || meta?.node?.id || "")}`
+      : "config";
   const config = useQuery({
     queryKey: [api.base, path],
     enabled: !!meta,
-    queryFn: ({ signal }) => api.request<Config>(path, { signal }),
+    queryFn: async ({ signal }) => {
+      const response = await api.request<Config>(path, { signal });
+      if (nodeTarget && response.data.target.id !== nodeTarget.id)
+        throw new Error("The service returned Config for a different node");
+      return response;
+    },
   });
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState<Error | null>(null);
@@ -62,6 +77,19 @@ export function ConfigPage() {
   const changes = Object.entries(draft).filter(([key, value]) => {
     const setting = values?.settings.find((item) => item.key === key);
     return setting && display(setting.pending ?? setting.effective) !== value;
+  });
+  const locked = saving || uncertain || !!changes.length;
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      locked &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        currentLocation.search !== nextLocation.search),
+  );
+  useBeforeUnload((event) => {
+    if (locked) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
   });
 
   async function apply() {
@@ -85,6 +113,7 @@ export function ConfigPage() {
                   : value;
         }
         pending.current = {
+          api,
           body: JSON.stringify({
             actor: { kind: "commander" },
             target: values.target,
@@ -94,7 +123,10 @@ export function ConfigPage() {
           key: crypto.randomUUID(),
         };
       }
-      const response = await api.request<{ state?: string }>("config", {
+      const response = await pending.current.api.request<{
+        state?: string;
+        revision: number;
+      }>("config", {
         method: "PATCH",
         body: pending.current.body,
         headers: {
@@ -112,11 +144,18 @@ export function ConfigPage() {
       pending.current = null;
       setUncertain(false);
       setDraft({});
-      await cache.invalidateQueries({ queryKey: [api.base, path] });
+      const readBack = await config.refetch({ throwOnError: true });
+      if (
+        !readBack.data ||
+        readBack.data.data.revision < response.data.revision
+      )
+        throw new Error(
+          "Configuration was accepted, but its effective revision could not be confirmed",
+        );
       setSuccess("Configuration applied and read back.");
     } catch (cause) {
       const failure = cause instanceof Error ? cause : new Error(String(cause));
-      if (failure instanceof ApiError) {
+      if (failure instanceof ApiError && failure.status < 500) {
         pending.current = null;
         setUncertain(false);
         if (failure.status === 412) await config.refetch();
@@ -134,12 +173,14 @@ export function ConfigPage() {
       </div>
       <h2>Connection</h2>
       <p className="mono muted">{endpoint}</p>
-      <ConnectionForm />
+      <ConnectionForm disabled={locked} />
       <section className="form-section">
         <h2>Appearance</h2>
         <ThemePicker />
       </section>
+      {renderTarget?.(locked)}
       <ErrorNotice error={config.error} retry={() => config.refetch()} />
+      {values && renderDrift?.(values.drift)}
       {values && (
         <form
           onSubmit={(event) => {
@@ -149,7 +190,8 @@ export function ConfigPage() {
         >
           <section className="form-section">
             <h2>
-              {meta?.deployment.label} · Revision {values.revision}
+              {nodeTarget?.label || meta?.deployment.label} · Revision{" "}
+              {values.revision}
             </h2>
             <p className="mono muted">{values.target.id}</p>
             {values.settings.map((setting) => (
@@ -268,10 +310,11 @@ export function ConfigPage() {
           {success}
         </p>
       )}
-      {review && values && (
+      {review && values && blocker.state !== "blocked" && (
         <Dialog title="Apply configuration" close={() => setReview(false)}>
           <p>
-            {meta?.deployment.label} · {values.target.service}
+            {nodeTarget?.label || meta?.deployment.label} ·{" "}
+            {values.target.service}
           </p>
           <p className="mono">{values.target.id}</p>
           <dl>
@@ -289,6 +332,36 @@ export function ConfigPage() {
             <button className="primary" onClick={apply}>
               Apply
             </button>
+          </div>
+        </Dialog>
+      )}
+      {blocker.state === "blocked" && (
+        <Dialog
+          title={
+            saving || uncertain
+              ? "Finish configuration update"
+              : "Discard configuration draft?"
+          }
+          close={() => blocker.reset()}
+        >
+          <p>
+            {saving || uncertain
+              ? "Confirm the pending update's outcome before leaving this target."
+              : "This draft belongs to the current target. Leave and discard its unsaved changes?"}
+          </p>
+          <div className="dialog-actions">
+            <button onClick={() => blocker.reset()}>Keep editing</button>
+            {!saving && !uncertain && (
+              <button
+                onClick={() => {
+                  setDraft({});
+                  setReview(false);
+                  blocker.proceed();
+                }}
+              >
+                Discard and leave
+              </button>
+            )}
           </div>
         </Dialog>
       )}

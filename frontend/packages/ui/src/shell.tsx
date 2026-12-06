@@ -12,7 +12,7 @@ export const themes = [
   ["solarized-dark", "Solarized Dark"],
 ];
 
-export function ConnectionForm() {
+export function ConnectionForm({ disabled = false }: { disabled?: boolean }) {
   const connection = useConnection();
   const [draft, setDraft] = useState(connection.endpoint);
   return (
@@ -27,13 +27,14 @@ export function ConnectionForm() {
         API URL
         <input
           required
+          disabled={disabled}
           type="url"
           value={draft}
           placeholder="https://host/api/v1"
           onChange={(event) => setDraft(event.target.value)}
         />
       </label>
-      <button type="submit" disabled={connection.connecting}>
+      <button type="submit" disabled={disabled || connection.connecting}>
         {connection.connecting ? "Connecting…" : "Connect"}
       </button>
       {connection.error && (
