@@ -47,6 +47,13 @@ fn web_directory_records_retain_offline_ended_and_bound_identities() {
         .unwrap();
     assert_eq!(ended.end_reason.as_deref(), Some("thread_lost"));
     assert!(ended.ended_at.is_some());
+    let conversations = fixture
+        .instances
+        .items
+        .iter()
+        .map(|agent| agent.conversation_id.as_ref().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(conversations.len(), fixture.instances.items.len());
 }
 
 #[test]

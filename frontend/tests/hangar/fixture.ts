@@ -88,6 +88,7 @@ export const instances: InstanceRecord[] = [
     ...common,
     id: uuid(102),
     label: "Ended reviewer",
+    conversation_id: uuid(205),
     thread_ref: "native-ended-thread",
     status: "ended",
     ended_at: observed,
