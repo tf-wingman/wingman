@@ -185,5 +185,81 @@
     "next_cursor": null,
     "snapshot": "019b2a9e-c600-7000-8000-000000000900",
     "as_of": "2026-12-06T03:00:00Z"
+  },
+  "groups": {
+    "items": [
+      {
+        "id": "019b2a9e-c600-7000-8000-000000000201",
+        "name": "Drone",
+        "description": "Perform project work",
+        "revision": 1,
+        "origin": "built_in",
+        "retired_at": null,
+        "compatible_template_ids": [
+          "019b2a9e-c600-7000-8000-000000000202"
+        ],
+        "source_id": null,
+        "source_revision": null,
+        "live_usage": 2,
+        "base_group": "drone",
+        "cardinality": "many",
+        "worker_eligible": true
+      }
+    ],
+    "next_cursor": null,
+    "snapshot": "019b2a9e-c600-7000-8000-000000000900",
+    "as_of": "2026-12-06T03:00:00Z"
+  },
+  "harnesses": {
+    "items": [
+      {
+        "id": "019b2a9e-c600-7000-8000-000000000203",
+        "name": "Backend profile",
+        "description": "Perform project work",
+        "revision": 1,
+        "origin": "built_in",
+        "retired_at": null,
+        "compatible_template_ids": [
+          "019b2a9e-c600-7000-8000-000000000202"
+        ],
+        "source_id": null,
+        "source_revision": null,
+        "live_usage": 2,
+        "connector": "opencode",
+        "instructions": "Work in the project workspace.\n\tKeep original indentation.\n\nReport the result.\n",
+        "default_model": "openai/gpt-6.1-sol",
+        "default_effort": "medium",
+        "supported_settings": [
+          {
+            "model": "openai/gpt-6.1-sol",
+            "efforts": [
+              "low",
+              "medium"
+            ]
+          }
+        ],
+        "capabilities": {}
+      }
+    ],
+    "next_cursor": null,
+    "snapshot": "019b2a9e-c600-7000-8000-000000000900",
+    "as_of": "2026-12-06T03:00:00Z"
+  },
+  "templates": {
+    "items": [
+      {
+        "id": "019b2a9e-c600-7000-8000-000000000202",
+        "name": "Backend Developer",
+        "compatible_groups": [
+          {
+            "id": "019b2a9e-c600-7000-8000-000000000201",
+            "label": "Drone"
+          }
+        ]
+      }
+    ],
+    "next_cursor": null,
+    "snapshot": "019b2a9e-c600-7000-8000-000000000900",
+    "as_of": "2026-12-06T03:00:00Z"
   }
 }

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { nodes, instances, endpoint } from "./hangar/fixture.ts";
+import { group, harness } from "./hangar/catalog-fixture.ts";
 
 const destination = resolve(
   import.meta.dirname,
@@ -33,6 +34,15 @@ const fixture = {
     membership_etag: '"membership-1"',
   },
   instances: page(instances),
+  groups: page([group]),
+  harnesses: page([harness]),
+  templates: page([
+    {
+      id: group.compatible_template_ids[0],
+      name: "Backend Developer",
+      compatible_groups: [{ id: group.id, label: group.name }],
+    },
+  ]),
 };
 const output = JSON.stringify(fixture, null, 2) + "\n";
 if (process.argv.includes("--check")) {
