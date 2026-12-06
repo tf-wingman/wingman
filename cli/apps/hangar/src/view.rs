@@ -1,6 +1,7 @@
 //! Read surfaces render remote strings as inert, bounded terminal content.
 
 use crate::app::{Action, App};
+use crate::membership::{self, Probe};
 use crate::model::{Record, reference};
 use ratatui::{
     Frame,
@@ -124,6 +125,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         area: areas.menu,
         action: Action::Menu,
     });
+    frame.render_widget(Clear, areas.footer);
+    frame.render_widget(Block::new().style(palette.base()), areas.footer);
     let footer = Layout::horizontal([
         Constraint::Min(0),
         Constraint::Length(10),
@@ -274,6 +277,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
             ),
         );
     }
+    if app.membership.is_some() {
+        membership_dialog(frame, app, palette);
+    }
     if let Some(form) = &app.form {
         let area = centered(frame.area(), 78, (form.fields.len() as u16 * 2 + 5).min(25));
         app.hits = form
@@ -306,6 +312,9 @@ fn directory(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         rows[0],
     );
     let mut controls = vec![("[r Refresh]", Action::Refresh)];
+    if app.section == 0 && app.client.is_some() {
+        controls.push(("[a Add node]", Action::AddNode));
+    }
     if !app.collection().unwrap().filter_fields().is_empty() {
         controls.push(("[/ Filters]", Action::Filter));
     }
@@ -406,7 +415,10 @@ fn directory(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         let mut actions = vec![("[Back]", Action::Back)];
         match &record {
             Record::Node(node) => {
-                actions.push(("[i Instances]", Action::Instances(node.id.clone())))
+                actions.push(("[i Instances]", Action::Instances(node.id.clone())));
+                if node.role != "main" && node.retired_at.is_none() {
+                    actions.push(("[d Remove node]", Action::RemoveNode));
+                }
             }
             Record::Instance(agent) => {
                 if let Some(id) = &agent.conversation_id {
@@ -461,6 +473,182 @@ fn directory(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         )),
         rows[3],
     );
+}
+
+fn membership_dialog(frame: &mut Frame, app: &mut App, palette: Palette) {
+    app.hits.clear();
+    let area = centered(frame.area(), 100, 29);
+    frame.render_widget(Clear, area);
+    let dialog = app.membership.as_ref().unwrap();
+    let title = if dialog.node.is_some() {
+        "Remove node membership"
+    } else {
+        "Add a Secondary node"
+    };
+    let block = Block::bordered().title(title).style(palette.base());
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let rows = Layout::vertical([
+        Constraint::Min(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .split(inner);
+    let mut text = String::new();
+    if let Some(error) = app.error.as_ref() {
+        text.push_str(&format!("{error}\n\n"));
+    }
+    if let Some(error) = app.command.error.as_ref() {
+        text.push_str(&format!("{error}\n\n"));
+    }
+    if let Some(error) = &dialog.error {
+        text.push_str(&format!("{error}\n\n"));
+    }
+    if let Some(target) = &dialog.target {
+        text.push_str(&format!(
+            "SSH target: {}@{}:{}\nSSH identity reference: {}\nHangar HTTPS API: {}\n\n",
+            target.user, target.host, target.port, target.identity_ref, target.https_base
+        ));
+    }
+    if let Some(probe) = &dialog.probe {
+        match probe {
+            Probe::ConfirmationRequired { fingerprint } => text.push_str(&format!(
+                "SSH host fingerprint: {fingerprint}\nApprove this exact fingerprint to verify the installed Hangar.\n")),
+            Probe::Verified { fingerprint, expires_at, node_identity, cluster_id, api_major, installed, https_reachable, .. } => {
+                text.push_str(&format!("SSH host fingerprint: {fingerprint}\nInstalled identity: {}@{} ({})\nNode ID: {}\nCluster: {cluster_id}\nAPI major: {api_major}\nInstalled: {installed} · HTTPS reachable: {https_reachable}\nProbe expires: {expires_at}\n",
+                    node_identity.user, node_identity.host, node_identity.role, node_identity.id));
+            }
+        }
+    }
+    if let Some(node) = &dialog.node {
+        text.push_str(&format!("Remove {} (SSH port {})\nNode ID: {}\nRole: {} · reachability: {}\nLast observed: {}\n",
+            node.name(), node.ssh.port, node.id, node.role, node.reachability, node.observed_at.as_deref().unwrap_or("Never seen")));
+        if let Some(coordinator) = &node.coordinator {
+            text.push_str(&format!(
+                "Its idle Coordinator will also be retired: {} ({})\n",
+                reference(coordinator),
+                coordinator.id
+            ));
+        } else {
+            text.push_str("No Coordinator is recorded on this node.\n");
+        }
+        text.push_str("Historical instances and Conversations remain available.\n");
+        for blocker in &node.blockers {
+            text.push_str(&format!("Blocking reference: {blocker}\n"));
+        }
+        if let Some(instances) = dialog
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.instances.as_ref())
+        {
+            text.push_str(&format!(
+                "\nHosted instances · observed {}\n",
+                instances.as_of
+            ));
+            if instances.items.is_empty() {
+                text.push_str("No instances on this page.\n");
+            }
+            for instance in &instances.items {
+                text.push_str(&format!(
+                    "{} · {} · {}\n",
+                    instance.label, instance.status, instance.id
+                ));
+            }
+        }
+    }
+    if let Some(snapshot) = &dialog.snapshot {
+        text.push_str(&format!(
+            "\nMembership revision: {} · observed {}\n",
+            snapshot.membership.membership_revision, snapshot.membership.page.as_of
+        ));
+    }
+    app.detail_area = rows[0];
+    reader(
+        frame,
+        &mut app.membership.as_mut().unwrap().reader,
+        &text,
+        rows[0],
+        "Verification and affected records · j/k scroll",
+        palette,
+    );
+    let mut controls = vec![];
+    if app.command.busy {
+        frame.render_widget(
+            Paragraph::new("Command in progress…").style(palette.base()),
+            rows[2],
+        );
+        return;
+    }
+    if app.command.locked() {
+        controls.push((
+            "[Retry same command]",
+            Action::Membership(membership::Action::Retry),
+        ));
+    } else {
+        let dialog = app.membership.as_ref().unwrap();
+        controls.push(("[Cancel]", Action::Back));
+        controls.push((
+            "[r Refresh membership]",
+            Action::Membership(membership::Action::Refresh),
+        ));
+        if dialog.target.is_some() {
+            controls.push((
+                "[Edit SSH target]",
+                Action::Membership(membership::Action::Edit),
+            ));
+            match dialog.probe {
+                Some(Probe::ConfirmationRequired { .. }) => controls.push((
+                    "[Approve fingerprint]",
+                    Action::Membership(membership::Action::Approve),
+                )),
+                Some(Probe::Verified { .. })
+                    if !dialog.loading && dialog.error.is_none() && dialog.snapshot.is_some() =>
+                {
+                    controls.push(("[Add node]", Action::Membership(membership::Action::Commit)))
+                }
+                _ => {}
+            }
+        } else if !dialog.loading
+            && dialog.error.is_none()
+            && dialog.snapshot.is_some()
+            && dialog.node.as_ref().is_some_and(|node| {
+                node.role != "main" && node.retired_at.is_none() && node.blockers.is_empty()
+            })
+        {
+            controls.push((
+                "[Remove membership]",
+                Action::Membership(membership::Action::Commit),
+            ));
+        }
+        let mut instance_controls = vec![];
+        if dialog
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.instances.as_ref())
+            .is_some_and(|page| page.next_cursor.is_some())
+        {
+            instance_controls.push((
+                "[Next instances]",
+                Action::Membership(membership::Action::Next),
+            ));
+        }
+        if dialog.has_previous() {
+            instance_controls.push((
+                "[First instances]",
+                Action::Membership(membership::Action::First),
+            ));
+        }
+        if !instance_controls.is_empty() {
+            toolbar(frame, app, rows[1], instance_controls, palette);
+        }
+    }
+    if controls.len() > 3 {
+        let remaining = controls.split_off(2);
+        toolbar(frame, app, rows[1], controls, palette);
+        toolbar(frame, app, rows[2], remaining, palette);
+    } else {
+        toolbar(frame, app, rows[2], controls, palette);
+    }
 }
 
 fn row(record: &Record) -> String {

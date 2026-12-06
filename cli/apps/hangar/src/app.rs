@@ -2,7 +2,7 @@
 
 use crate::directory::{Collection, Directory};
 use crate::model::{Conversation, Record};
-use crate::{directory, transcript, view};
+use crate::{command, directory, membership, transcript, view};
 use anyhow::{Result, bail};
 use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
@@ -47,6 +47,9 @@ pub enum Action {
     Latest,
     PreviousEntry,
     NextEntry,
+    AddNode,
+    RemoveNode,
+    Membership(membership::Action),
     Edit(FormAction),
 }
 
@@ -65,6 +68,7 @@ pub enum FormKind {
     Connection,
     Filters,
     Quit,
+    NodeTarget,
 }
 
 pub struct App {
@@ -86,6 +90,8 @@ pub struct App {
     pub transcript: transcript::Transcript,
     pub reading: bool,
     pub search_hits: Option<(Conversation, usize)>,
+    pub membership: Option<membership::Membership>,
+    pub command: command::Command,
     pub form: Option<Form>,
     pub form_kind: FormKind,
     pub status: String,
@@ -108,6 +114,9 @@ pub struct App {
     retry_at: Option<Instant>,
     retry_delay: Duration,
     suspended_form: Option<(FormKind, Form)>,
+    membership_serial: u64,
+    membership_sender: mpsc::Sender<membership::Reply>,
+    command_sender: mpsc::Sender<command::Reply>,
 }
 
 impl App {
@@ -116,6 +125,8 @@ impl App {
         io_sender: mpsc::Sender<IoReply>,
         directory_sender: mpsc::Sender<directory::Reply>,
         transcript_sender: mpsc::Sender<transcript::Reply>,
+        membership_sender: mpsc::Sender<membership::Reply>,
+        command_sender: mpsc::Sender<command::Reply>,
     ) -> Result<Self> {
         let profile_path = arguments
             .config
@@ -157,6 +168,8 @@ impl App {
             transcript: Default::default(),
             reading: false,
             search_hits: None,
+            membership: None,
+            command: command::Command::default(),
             form: None,
             form_kind: FormKind::Connection,
             status: "Connecting…".into(),
@@ -179,6 +192,9 @@ impl App {
             retry_at: None,
             retry_delay: Duration::from_secs(1),
             suspended_form: None,
+            membership_serial: 0,
+            membership_sender,
+            command_sender,
         };
         if app.settings.url.is_some() {
             app.connect(false);
@@ -447,11 +463,154 @@ impl App {
                 self.reading = false;
                 self.refresh(false);
             }
+            FormKind::NodeTarget => {
+                let target = match membership::Target::from_fields(&form.values()) {
+                    Ok(target) => target,
+                    Err(error) => {
+                        self.form = Some(form);
+                        return Err(error);
+                    }
+                };
+                let Some(client) = self.client.clone() else {
+                    self.form = Some(form);
+                    bail!("Connect to Hangar first");
+                };
+                self.membership_serial += 1;
+                let mut dialog =
+                    membership::Membership::new(self.membership_serial, Some(target), None);
+                dialog.refresh(client.clone(), self.membership_sender.clone());
+                let request = dialog.probe_request(client, false)?;
+                self.command.clear_error();
+                self.command.start(request, self.command_sender.clone());
+                self.membership = Some(dialog);
+                self.keyboard_focus = None;
+                self.error = None;
+            }
             FormKind::Quit => {
                 self.quit = true;
             }
         }
         Ok(())
+    }
+
+    fn focus_control(&mut self, backwards: bool) {
+        let actions = self
+            .hits
+            .iter()
+            .map(|hit| hit.action.clone())
+            .collect::<Vec<_>>();
+        if actions.is_empty() {
+            return;
+        }
+        let current = self
+            .keyboard_focus
+            .as_ref()
+            .and_then(|focus| actions.iter().position(|action| action == focus));
+        let next = if backwards {
+            current.map_or(actions.len() - 1, |index| {
+                (index + actions.len() - 1) % actions.len()
+            })
+        } else {
+            current.map_or(0, |index| (index + 1) % actions.len())
+        };
+        self.keyboard_focus = Some(actions[next].clone());
+        self.dirty = true;
+    }
+
+    fn scroll_membership(&mut self, delta: isize) {
+        if let Some(dialog) = &mut self.membership {
+            dialog
+                .reader
+                .scroll(delta, self.detail_area.height.saturating_sub(2).into());
+            self.dirty = true;
+        }
+    }
+
+    fn membership_action(&mut self, action: membership::Action) -> Result<()> {
+        let Some(client) = self.client.clone() else {
+            bail!("Connect to Hangar first");
+        };
+        let Some(dialog) = &mut self.membership else {
+            return Ok(());
+        };
+        match action {
+            membership::Action::Retry => {
+                self.error = None;
+                self.command.retry(self.command_sender.clone());
+            }
+            membership::Action::Approve | membership::Action::Commit => {
+                let request = if action == membership::Action::Approve {
+                    dialog.probe_request(client, true)?
+                } else {
+                    dialog.commit_request(client)?
+                };
+                self.command.clear_error();
+                self.error = None;
+                self.command.start(request, self.command_sender.clone());
+            }
+            membership::Action::Refresh => {
+                dialog.refresh(client, self.membership_sender.clone());
+                self.error = None;
+            }
+            membership::Action::Next | membership::Action::First => {
+                if dialog.page(action == membership::Action::First) {
+                    dialog.refresh(client, self.membership_sender.clone());
+                }
+            }
+            membership::Action::Edit => {
+                if let Some(target) = &dialog.target {
+                    self.form_kind = FormKind::NodeTarget;
+                    self.form = Some(Form::new(
+                        "Edit SSH target",
+                        target.fields(),
+                        "Verify installation",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn command_reply(&mut self, reply: command::Reply) {
+        if self
+            .command
+            .pending
+            .as_ref()
+            .is_none_or(|pending| pending.key != reply.key)
+        {
+            return;
+        }
+        if let Some(result) = self.command.accept(reply)
+            && let Some(dialog) = &mut self.membership
+        {
+            match dialog.phase {
+                membership::Phase::Probe => match serde_json::from_value(result) {
+                    Ok(probe) => {
+                        dialog.probe = Some(probe);
+                        self.error = None;
+                    }
+                    Err(error) => {
+                        self.error = Some(format!("Invalid SSH verification response: {error}"))
+                    }
+                },
+                membership::Phase::Add | membership::Phase::Remove => {
+                    self.status =
+                        "Membership updated · historical instances and Conversations retained"
+                            .into();
+                    self.membership = None;
+                    self.detail = None;
+                    self.detail_focus = false;
+                    self.directories
+                        .get_mut(&Collection::Nodes)
+                        .unwrap()
+                        .first();
+                    self.refresh(false);
+                }
+            }
+        }
+        self.pointer.clear();
+        self.keyboard_focus = None;
+        self.dirty = true;
     }
 
     fn open_current(&mut self) {
@@ -485,6 +644,21 @@ impl App {
 
     pub fn action(&mut self, action: Action) {
         let result: Result<()> = (|| {
+            if self.membership.is_some() {
+                if !matches!(
+                    action,
+                    Action::Membership(_) | Action::Back | Action::Quit | Action::Edit(_)
+                ) {
+                    bail!("Close the membership dialog before changing views or connection");
+                }
+                if self.command.locked()
+                    && !matches!(action, Action::Membership(membership::Action::Retry))
+                {
+                    bail!(
+                        "Resolve the original membership command before leaving or editing its target"
+                    );
+                }
+            }
             match action {
                 Action::Actions => {
                     self.palette = Some(0);
@@ -537,6 +711,10 @@ impl App {
                             self.form_kind = kind;
                             self.form = Some(form);
                         }
+                    } else if self.membership.is_some() {
+                        self.membership = None;
+                        self.command.clear_error();
+                        self.error = None;
                     } else if self.search_hits.is_some() {
                         self.search_hits = None;
                     } else if self.palette.is_some() {
@@ -595,7 +773,14 @@ impl App {
                 }
                 Action::Help => self.help = !self.help,
                 Action::Quit => {
-                    if let Some(form) = self.form.take() {
+                    if self.membership.is_some() && self.form.is_none() {
+                        self.form_kind = FormKind::Quit;
+                        self.form = Some(Form::new(
+                            "Discard membership draft and quit?",
+                            [],
+                            "Discard and quit",
+                        ));
+                    } else if let Some(form) = self.form.take() {
                         if matches!(self.form_kind, FormKind::Quit) {
                             self.form = Some(form);
                             return Ok(());
@@ -703,6 +888,41 @@ impl App {
                         }
                     }
                 }
+                Action::AddNode => {
+                    if self.client.is_none() {
+                        bail!("Connect to Hangar first");
+                    }
+                    self.form_kind = FormKind::NodeTarget;
+                    self.form = Some(Form::new(
+                        "Add a Secondary node",
+                        membership::Target::default().fields(),
+                        "Verify installation",
+                    ));
+                    self.keyboard_focus = None;
+                }
+                Action::RemoveNode => {
+                    let Some(Record::Node(node)) = &self.detail else {
+                        bail!("Open the exact Secondary first");
+                    };
+                    if node.role == "main" || node.retired_at.is_some() {
+                        bail!("Main and retired nodes cannot be removed");
+                    }
+                    let Some(client) = self.client.clone() else {
+                        bail!("Connect to Hangar first");
+                    };
+                    self.membership_serial += 1;
+                    let mut dialog = membership::Membership::new(
+                        self.membership_serial,
+                        None,
+                        Some(node.clone()),
+                    );
+                    dialog.refresh(client, self.membership_sender.clone());
+                    self.command.clear_error();
+                    self.membership = Some(dialog);
+                    self.keyboard_focus = None;
+                    self.error = None;
+                }
+                Action::Membership(action) => self.membership_action(action)?,
                 Action::Edit(FormAction::Submit) => self.submit_form()?,
                 Action::Edit(FormAction::Cancel) => self.action(Action::Back),
                 Action::Edit(FormAction::Focus(index)) => {
@@ -763,6 +983,38 @@ impl App {
             }
             return;
         }
+        if self.membership.is_some() {
+            match key.code {
+                KeyCode::Tab | KeyCode::BackTab => self.focus_control(key.code == KeyCode::BackTab),
+                KeyCode::Enter => {
+                    if let Some(action) = self.keyboard_focus.clone() {
+                        self.action(action);
+                    }
+                }
+                KeyCode::Esc => self.action(Action::Back),
+                KeyCode::Up | KeyCode::Char('k') => self.scroll_membership(-1),
+                KeyCode::Down | KeyCode::Char('j') => self.scroll_membership(1),
+                KeyCode::Home => {
+                    self.membership.as_mut().unwrap().reader.start();
+                    self.dirty = true;
+                }
+                KeyCode::End => {
+                    self.membership
+                        .as_mut()
+                        .unwrap()
+                        .reader
+                        .end(self.detail_area.height.saturating_sub(2).into());
+                    self.dirty = true;
+                }
+                KeyCode::Char('r') => self.action(Action::Membership(if self.command.locked() {
+                    membership::Action::Retry
+                } else {
+                    membership::Action::Refresh
+                })),
+                _ => {}
+            }
+            return;
+        }
         if let Some((conversation, selected)) = &mut self.search_hits {
             match key.code {
                 KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
@@ -815,26 +1067,7 @@ impl App {
         }
         match key.code {
             KeyCode::Tab | KeyCode::BackTab => {
-                let actions = self
-                    .hits
-                    .iter()
-                    .map(|hit| hit.action.clone())
-                    .collect::<Vec<_>>();
-                if !actions.is_empty() {
-                    let current = self
-                        .keyboard_focus
-                        .as_ref()
-                        .and_then(|focus| actions.iter().position(|action| action == focus));
-                    let next = if key.code == KeyCode::Tab {
-                        current.map_or(0, |index| (index + 1) % actions.len())
-                    } else {
-                        current.map_or(actions.len() - 1, |index| {
-                            (index + actions.len() - 1) % actions.len()
-                        })
-                    };
-                    self.keyboard_focus = Some(actions[next].clone());
-                    self.dirty = true;
-                }
+                self.focus_control(key.code == KeyCode::BackTab);
             }
             KeyCode::Enter => self.action(self.keyboard_focus.clone().unwrap_or(Action::Open)),
             KeyCode::Down | KeyCode::Char('j') => self.move_selection(1),
@@ -871,6 +1104,12 @@ impl App {
                     };
                 }
                 self.dirty = true;
+            }
+            KeyCode::Char('a') if self.section == 0 && !self.reading => {
+                self.action(Action::AddNode)
+            }
+            KeyCode::Char('d') if self.section == 0 && !self.reading => {
+                self.action(Action::RemoveNode)
             }
             KeyCode::Char('r') => self.action(Action::Refresh),
             KeyCode::Char('m') => self.action(Action::Menu),
@@ -925,7 +1164,16 @@ pub async fn run(arguments: Arguments) -> Result<()> {
     let (io_sender, mut io_receiver) = mpsc::channel(16);
     let (directory_sender, mut directory_receiver) = mpsc::channel(16);
     let (transcript_sender, mut transcript_receiver) = mpsc::channel(16);
-    let mut app = App::new(arguments, io_sender, directory_sender, transcript_sender)?;
+    let (membership_sender, mut membership_receiver) = mpsc::channel(16);
+    let (command_sender, mut command_receiver) = mpsc::channel(16);
+    let mut app = App::new(
+        arguments,
+        io_sender,
+        directory_sender,
+        transcript_sender,
+        membership_sender,
+        command_sender,
+    )?;
     let mut terminal = TerminalSession::enter(app.settings.mouse)?;
     let mut events = EventStream::new();
     let mut next_paint = Instant::now();
@@ -968,6 +1216,10 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                             app.action(action);
                         },
                         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if app.form.is_none() && app.palette.is_none() && !app.help && app.search_hits.is_none() => {
+                            if app.membership.is_some() {
+                                app.scroll_membership(if event.kind == MouseEventKind::ScrollDown { 3 } else { -3 });
+                                continue;
+                            }
                             if app.detail_area.contains(position) { app.detail_focus = true; }
                             else if app.list_area.contains(position) { app.detail_focus = false; }
                             else { continue; }
@@ -979,6 +1231,12 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                 Some(Err(error)) => return Err(error.into()), None => break, _ => {},
             },
             Some(reply) = io_receiver.recv() => app.io_reply(reply),
+            Some(reply) = command_receiver.recv() => app.command_reply(reply),
+            Some(reply) = membership_receiver.recv() => {
+                if let Some(dialog) = &mut app.membership && dialog.accept(reply) {
+                    app.pointer.clear(); app.dirty = true;
+                }
+            },
             Some(reply) = directory_receiver.recv() => {
                 let retry = reply.result.as_ref().err().is_some_and(retryable);
                 if let Some(directory) = app.directories.get_mut(&reply.collection) && directory.accept(reply) { if retry { app.retry_later(); } app.pointer.clear(); app.dirty = true; }

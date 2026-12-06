@@ -5,6 +5,7 @@
 """Real PTY read journeys against HTTPS responses shared with Hangar web fixtures."""
 
 import argparse
+import copy
 import json
 import ssl
 import subprocess
@@ -61,6 +62,9 @@ def mouse_quit(terminal):
 
 class FixtureServer:
     def __init__(self, certificates):
+        self.instances = copy.deepcopy(FIXTURE["instances"])
+        self.nodes = copy.deepcopy(FIXTURE["nodes"])
+        self.writes = []
         self.kind = "hangar"
         self.major = 1
         self.delay = 0
@@ -89,11 +93,28 @@ class FixtureServer:
                     }
                 elif path == "nodes":
                     time.sleep(owner.delay)
-                    body = FIXTURE["nodes"]
+                    body = owner.nodes
+                elif path.startswith("nodes/"):
+                    item = next(
+                        (
+                            node
+                            for node in owner.nodes["items"]
+                            if node["id"] == path.split("/")[1]
+                        ),
+                        None,
+                    )
+                    status, body = (
+                        (200, item)
+                        if item
+                        else (
+                            404,
+                            {"code": "unknown_record", "message": "Node not found"},
+                        )
+                    )
                 elif path == "instances":
                     items = [
                         row
-                        for row in FIXTURE["instances"]["items"]
+                        for row in owner.instances["items"]
                         if all(
                             not query.get(key) or query[key][0] == expected
                             for key, expected in (
@@ -104,7 +125,7 @@ class FixtureServer:
                             )
                         )
                     ]
-                    body = FIXTURE["instances"] | {"items": items}
+                    body = owner.instances | {"items": items}
                 elif path == "conversations":
                     agent = FIXTURE["instances"]["items"][1]
                     body = {
@@ -149,6 +170,26 @@ class FixtureServer:
                 except BrokenPipeError, ConnectionResetError:
                     pass
 
+            def write_command(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                path = urlsplit(self.path).path.removeprefix(PREFIX)
+                headers = {key.lower(): value for key, value in self.headers.items()}
+                owner.writes.append((self.command, path, body, headers))
+                status, result = owner.command(self.command, path, body, headers)
+                data = json.dumps(result).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                try:
+                    self.wfile.write(data)
+                except BrokenPipeError, ConnectionResetError, ssl.SSLError:
+                    pass
+
+            do_POST = write_command
+            do_PATCH = write_command
+            do_DELETE = write_command
+
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(
@@ -156,6 +197,9 @@ class FixtureServer:
         )
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         self.base = f"https://127.0.0.1:{self.server.server_port}{PREFIX.rstrip('/')}"
+
+    def command(self, method, path, body, headers):
+        return 404, {"code": "unknown_record", "message": "Fixture command unavailable"}
 
     def entry(self, sequence):
         text = "CLI_LITERAL_RESULT\nExact stored text 界 é\n\nRepeated stored line."
