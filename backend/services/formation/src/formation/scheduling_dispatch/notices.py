@@ -27,8 +27,9 @@ async def ready(database, peers):
                 "AND (d.last_sent_at IS NULL OR "
                 "d.last_sent_at<clock_timestamp()-interval '2 seconds') "
                 "AND NOT EXISTS (SELECT 1 FROM formation.task_notice earlier "
-                "WHERE earlier.agent_id=d.agent_id AND earlier.state_id IN (1,2,3,5) "
-                "AND (earlier.created_at,earlier.id)<(d.created_at,d.id)) "
+                "WHERE earlier.agent_id=d.agent_id AND earlier.task_id=d.task_id "
+                "AND earlier.state_id IN (1,2,3,5) "
+                "AND earlier.source_sequence<d.source_sequence) "
                 "ORDER BY d.created_at,d.id LIMIT 100 FOR UPDATE OF d SKIP LOCKED",
                 (list(peers),),
             )

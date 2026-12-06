@@ -154,3 +154,24 @@ def test_notice_uncertainty_blocks_later_delivery_and_wrong_agent_cannot_ack(
     assert client.portal.call(notices.ready, db, peers) == []
     with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
         connection.execute("UPDATE formation.task_notice SET agent_id=%s", (uuid4(),))
+
+
+def test_task_sequence_wins_when_a_later_append_transaction_started_earlier(
+    formation_client, project_agents, accepted_task, database
+):
+    client, agents, task_id = formation_client, project_agents, accepted_task["task_id"]
+    assert follow(client, task_id, agents.manager, key="follow").status_code == 200
+    with psycopg.connect(database) as early:
+        early.execute("SELECT now()")  # The receipt transaction began before it acquired the Task.
+        assert annotate(client, task_id, key="accepted-first").status_code == 201
+        early.execute("SELECT id FROM formation.task WHERE id=%s FOR UPDATE", (task_id,))
+        early.execute(
+            "INSERT INTO formation.task_entry "
+            "(task_id,sequence,kind_id,actor_kind_id,to_status_id,payload) "
+            'VALUES (%s,3,11,1,1,\'{"comment":"Accepted later","attachments":[]}\')',
+            (task_id,),
+        )
+        early.execute("UPDATE formation.task SET latest_sequence=3 WHERE id=%s", (task_id,))
+    peers = registered(client, agents)
+    outgoing = client.portal.call(notices.ready, client.app.state.database, peers)
+    assert len(outgoing) == 1 and outgoing[0][2]["source_sequence"] == 2
