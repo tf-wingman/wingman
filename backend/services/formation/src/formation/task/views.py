@@ -2,8 +2,10 @@
 
 from wingman_wire.errors import ApiError
 
+from formation.task.historical import reconstruct
 
-async def detail(connection, task_id):
+
+async def detail(connection, task_id, sequence=None):
     task = await (
         await connection.execute(
             "SELECT t.*,p.name AS project_name,s.code AS status,d.code AS dispatch_state,"
@@ -72,7 +74,7 @@ async def detail(connection, task_id):
             (task_id,),
         )
     ).fetchone()
-    return {
+    result = {
         "id": str(task_id),
         "project": {"id": str(task["project_id"]), "label": task["project_name"]},
         "sequence": task["latest_sequence"],
@@ -109,10 +111,22 @@ async def detail(connection, task_id):
         "successor_id": str(successor["successor_task_id"]) if successor else None,
         "dispatch_state": task["dispatch_state"],
     }
+    if sequence is not None:
+        entries = await history(connection, task_id, sequence)
+        return await reconstruct(connection, result, entries, sequence)
+    return result
 
 
-async def history(connection, task_id):
-    await detail(connection, task_id)
+async def history(connection, task_id, sequence=None):
+    task = await (
+        await connection.execute(
+            "SELECT latest_sequence FROM formation.task WHERE id=%s", (task_id,)
+        )
+    ).fetchone()
+    if not task:
+        raise ApiError(404, "unknown_task", "Task ID is unknown")
+    if sequence is not None and sequence > task["latest_sequence"]:
+        raise ApiError(422, "unknown_task_sequence", "Select a committed Task sequence")
     rows = await (
         await connection.execute(
             "SELECT e.*,k.code AS kind,a.code AS actor_kind,r.code AS role,f.code AS from_status,"
@@ -122,8 +136,8 @@ async def history(connection, task_id):
             "LEFT JOIN formation.worker_role r ON r.id=e.role_id "
             "LEFT JOIN formation.task_status f ON f.id=e.from_status_id "
             "JOIN formation.task_status s ON s.id=e.to_status_id "
-            "WHERE e.task_id=%s ORDER BY e.sequence",
-            (task_id,),
+            "WHERE e.task_id=%s AND (%s::bigint IS NULL OR e.sequence<=%s) ORDER BY e.sequence",
+            (task_id, sequence, sequence),
         )
     ).fetchall()
     return [

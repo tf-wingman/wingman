@@ -22,7 +22,11 @@ from formation.task.thread_loss import ReportedLoss, ThreadLoss, report
 from formation.task.views import detail, history
 
 
-class HistoryQuery(WireModel):
+class DetailQuery(WireModel):
+    sequence: int | None = Field(default=None, ge=1)
+
+
+class HistoryQuery(DetailQuery):
     limit: int = Field(default=50, ge=1, le=100)
     cursor: str | None = None
 
@@ -52,10 +56,10 @@ def configure(app):
         return representation(request, Appended.model_validate(result), status=status)
 
     @router.get("/tasks/{task_id}", response_model=TaskDetail)
-    async def get_task(task_id: UUID, request: Request):
+    async def get_task(task_id: UUID, request: Request, query: Annotated[DetailQuery, Query()]):
         async with app.state.database.transaction() as connection:
             await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            result = await detail(connection, task_id)
+            result = await detail(connection, task_id, query.sequence)
         return representation(request, TaskDetail.model_validate(result))
 
     @router.post("/tasks/{task_id}/resumptions", response_model=Resumed, status_code=201)
@@ -117,10 +121,10 @@ def configure(app):
         database = app.state.database
         async with database.transaction() as connection:
             await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            rows = None if query.cursor else await history(connection, task_id)
+            rows = None if query.cursor else await history(connection, task_id, query.sequence)
             result = await Snapshots(database).page(
                 connection,
-                {"task_history": str(task_id)},
+                {"task_history": str(task_id), "sequence": query.sequence},
                 rows,
                 cursor=query.cursor,
                 limit=query.limit,
