@@ -19,6 +19,7 @@ from formation.task.outcome import Appended, Outcome, append_outcome
 from formation.task.read_models import BoardQuery, BoardView, TaskCard, TaskFilters, TasksQuery
 from formation.task.read_snapshot import capture, decode_cursor, page
 from formation.task.replacement import Replaced, Replacement, replace
+from formation.task.reports import ReportQuery, ReportView, build_report
 from formation.task.resumption import Resume, Resumed, resume
 from formation.task.stopping import stop
 from formation.task.thread_loss import ReportedLoss, ThreadLoss, report
@@ -36,7 +37,14 @@ class HistoryQuery(DetailQuery):
 
 def configure(app):
     router = APIRouter(prefix=app.state.settings.api_prefix)
-    app.state.capabilities.extend(["task_create", "task_read", "task_board"])
+    app.state.capabilities.extend(["task_create", "task_read", "task_board", "task_reports"])
+
+    @router.get("/reports", response_model=ReportView)
+    async def get_reports(request: Request, query: Annotated[ReportQuery, Query()]):
+        async with app.state.database.transaction() as connection:
+            await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            record = await capture(app.state.database, connection, query.snapshot)
+        return representation(request, ReportView.model_validate(build_report(record, query)))
 
     @router.get("/board", response_model=BoardView)
     async def get_board(request: Request, query: Annotated[BoardQuery, Query()]):

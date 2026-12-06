@@ -22,11 +22,14 @@ LANES = (
 )
 
 
-class TaskFilters(WireModel):
+class ParticipantFilters(WireModel):
     project_id: UUID | None = None
     participant_id: UUID | None = None
     role: ParticipantRole | None = None
     node_id: UUID | None = None
+
+
+class TaskFilters(ParticipantFilters):
     status: TaskStatus | None = None
     updated_from: AwareDatetime | None = None
     updated_until: AwareDatetime | None = None
