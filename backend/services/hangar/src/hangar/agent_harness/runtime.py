@@ -26,13 +26,16 @@ class AgentHarness:
         return await self.process(request.request_id, timeout=timeout)
 
     async def process(self, request_id, *, timeout=None):
+        # A disconnected API caller does not cancel accepted native work.
+        return await asyncio.shield(self._ensure_job(request_id, timeout=timeout))
+
+    def _ensure_job(self, request_id, *, timeout=None):
         task = self.jobs.get(request_id)
         if task is None:
             task = asyncio.create_task(self._process(request_id, timeout=timeout))
             self.jobs[request_id] = task
             task.add_done_callback(lambda completed: self._forget(request_id, completed))
-        # A disconnected API caller does not cancel accepted native work.
-        return await asyncio.shield(task)
+        return task
 
     def _forget(self, request_id, task):
         self.jobs.pop(request_id, None)
@@ -215,6 +218,23 @@ class AgentHarness:
             await self._error(
                 turn, "execution_uncertain", "Hangar restarted before confirming the turn outcome."
             )
+
+    async def run(self):
+        await self.recover_interrupted()
+        while True:
+            async with self.database.transaction() as connection:
+                pending = await (
+                    await connection.execute(
+                        "SELECT t.request_id FROM hangar.thread_turn t "
+                        "JOIN hangar.agent_instance a ON a.id=t.instance_id "
+                        "WHERE a.node_id=%s AND a.ended_at IS NULL AND t.state_id=1 "
+                        "AND t.attempted_at IS NULL ORDER BY t.created_at,t.id LIMIT 100",
+                        (self.settings.node_id,),
+                    )
+                ).fetchall()
+            for turn in pending:
+                self._ensure_job(turn["request_id"])
+            await asyncio.sleep(30)
 
     async def close(self):
         tasks = list(self.jobs.values())

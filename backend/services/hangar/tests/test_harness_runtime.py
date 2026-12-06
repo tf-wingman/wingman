@@ -179,3 +179,21 @@ async def test_settings_cannot_change_the_model_of_accepted_work(creation_job, a
         )
     assert error.value.body.code == "turn_pending"
     assert not runtime.client.calls
+
+
+async def test_supervised_recovery_runs_only_a_never_attempted_prompt(creation_job, administrator):
+    job, runtime = creation_job, Runtime()
+    request = request_for(administrator)
+    await accept_commander_text(job.database, job.settings, request)
+    worker = harness(job, runtime)
+    supervisor = asyncio.create_task(worker.run())
+    try:
+        await asyncio.wait_for(runtime.client.started.wait(), 3)
+        runtime.client.release.set()
+        result = await worker.process(request.request_id)
+        assert result["state"] == "completed"
+        assert len(runtime.client.calls) == 1
+    finally:
+        supervisor.cancel()
+        await asyncio.gather(supervisor, return_exceptions=True)
+        await worker.close()

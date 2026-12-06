@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from wingman_wire.http import create_service, run
 from wingman_wire.settings import Settings
 
+from hangar.agent_harness.runtime import AgentHarness
 from hangar.agent_registry import api as catalog_api
 from hangar.agent_registry import instance_api, node_api
 from hangar.agent_registry.instance_commands import InstanceCommands
@@ -40,20 +41,27 @@ async def lifespan(app):
         app.state.instance_commands = InstanceCommands(
             app.state.database, app.state.settings, runtime
         )
+        harness = AgentHarness(app.state.database, app.state.settings, runtime)
+        app.state.harness = harness
+        turns = asyncio.create_task(harness.run())
         worker = asyncio.create_task(app.state.instance_commands.run())
         observer = NodeObserver(app.state.database, app.state.settings)
         observations = asyncio.create_task(observer.run())
-        app.state.supervisors.extend([worker, observations])
+        app.state.supervisors.extend([worker, observations, turns])
         try:
             yield
         finally:
             worker.cancel()
             observations.cancel()
-            await asyncio.gather(worker, observations, return_exceptions=True)
+            turns.cancel()
+            await asyncio.gather(worker, observations, turns, return_exceptions=True)
             try:
                 await observer.stop()
             finally:
-                await runtime.close()
+                try:
+                    await harness.close()
+                finally:
+                    await runtime.close()
 
 
 def create_app(settings: Settings, config_path: Path) -> FastAPI:
