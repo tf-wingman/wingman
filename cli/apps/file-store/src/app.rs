@@ -128,6 +128,8 @@ pub struct App {
     names_generation: u64,
     names_read: Option<JoinHandle<()>>,
     connection_generation: u64,
+    retry_at: Option<Instant>,
+    retry_delay: Duration,
     catalog_read: Option<JoinHandle<()>>,
     detail_reads: Vec<JoinHandle<()>>,
     connection_read: Option<JoinHandle<()>>,
@@ -203,6 +205,8 @@ impl App {
             names_generation: 0,
             names_read: None,
             connection_generation: 0,
+            retry_at: None,
+            retry_delay: Duration::from_secs(1),
             catalog_read: None,
             detail_reads: vec![],
             connection_read: None,
@@ -213,6 +217,7 @@ impl App {
     }
 
     pub fn connect(&mut self) {
+        self.retry_at = None;
         self.connection_generation += 1;
         if let Some(read) = self.connection_read.take() {
             read.abort();
@@ -514,14 +519,20 @@ impl App {
             Message::Connected(generation, result) if generation == self.connection_generation => {
                 match result {
                     Ok(meta) => {
+                        self.retry_at = None;
+                        self.retry_delay = Duration::from_secs(1);
                         self.status = format!("Connected · {}", meta.server_time);
                         self.meta = Some(meta);
                         self.refresh(false);
                     }
                     Err(error) => {
                         self.meta = None;
-                        self.error =
-                            Some(format!("Connection failed: {error:#}. Press r to retry."));
+                        self.retry_at = Some(Instant::now() + self.retry_delay);
+                        self.error = Some(format!(
+                            "Connection failed: {error:#}. Retry in {}s; r retries now.",
+                            self.retry_delay.as_secs()
+                        ));
+                        self.retry_delay = (self.retry_delay * 2).min(Duration::from_secs(30));
                     }
                 }
             }
@@ -1099,6 +1110,9 @@ pub async fn run(arguments: Arguments) -> Result<()> {
             app.dirty = false;
             next_paint = Instant::now() + Duration::from_millis(33);
         }
+        let retry_deadline = app
+            .retry_at
+            .unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
         tokio::select! {
             event = events.next() => match event {
                 Some(Ok(Event::Key(key))) if key.code == KeyCode::Char('z') && key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -1128,6 +1142,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                 _ => {},
             },
             Some(message) = receiver.recv() => app.receive(message),
+            _ = tokio::time::sleep_until(retry_deadline.into()), if app.retry_at.is_some() => { app.connect(); app.dirty = true; },
             _ = tokio::time::sleep_until(next_paint.into()), if app.dirty => {},
             _ = terminate.recv() => break,
             _ = tokio::signal::ctrl_c() => app.action(Action::Quit),

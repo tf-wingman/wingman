@@ -176,10 +176,45 @@ def main():
                 terminal.wait("Connection failed")
                 assert "contract.txt" not in terminal.text
                 proxy.wrong_service = False
+                # The initial connection failure retries after backoff.
+                terminal.wait("contract.txt")
+                proxy.fail_reads = True
                 terminal.send("r")
+                terminal.wait("Catalog failed")
+                assert "contract.txt" in terminal.text
+                proxy.fail_reads = False
+                terminal.send("r")
+                terminal.wait("50 files")
+                terminal.quit()
+                print("PASS wrong service, outage retention and reconnect")
+            finally:
+                terminal.close()
+
+            first_profile = directory / "first-use.toml"
+            terminal = Terminal(
+                args.binary,
+                ["--config", str(first_profile), "--no-mouse"],
+                environment={"WINGMAN_FILE_STORE_URL": None},
+            )
+            try:
+                terminal.wait("Local Connection")
+                terminal.send(proxy.base + "\t" + str(args.certificates / "ca.pem") + "\t\t\t\t\r")
+                terminal.wait("Atlantis File Store")
+                terminal.send("s")
+                terminal.wait("Local connection profile saved")
+                assert proxy.base in first_profile.read_text()
+                terminal.quit()
+            finally:
+                terminal.close()
+            terminal = Terminal(
+                args.binary,
+                ["--config", str(first_profile), "--no-mouse"],
+                environment={"WINGMAN_FILE_STORE_URL": None},
+            )
+            try:
                 terminal.wait("contract.txt")
                 terminal.quit()
-                print("PASS wrong-service rejection and reconnect")
+                print("PASS first-use connection form and saved profile restart")
             finally:
                 terminal.close()
 
