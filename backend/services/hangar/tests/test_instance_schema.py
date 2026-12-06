@@ -138,3 +138,54 @@ async def test_provider_thread_cannot_move_or_belong_to_two_instances(instance_s
             connection.execute(statement, (second, binding))
     with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
         connection.execute("DELETE FROM hangar.thread_binding WHERE id=%s", (binding,))
+
+
+async def test_conversation_preserves_repeated_text_and_one_input_per_dispatch(
+    instance_schema, database
+):
+    at = "2026-12-06T00:00:00Z"
+    dispatch_id = uuid4()
+    with psycopg.connect(database) as connection:
+        instance_id = insert_instance(connection, instance_schema, 4)
+        conversation_id = connection.execute(
+            "INSERT INTO hangar.conversation (instance_id) VALUES (%s) RETURNING id",
+            (instance_id,),
+        ).fetchone()[0]
+        entries = []
+        for sequence in (1, 2):
+            entries.append(
+                connection.execute(
+                    "INSERT INTO hangar.conversation_entry "
+                    "(conversation_id,sequence,kind_id,actor_kind_id,text,at,dispatch_id) "
+                    "VALUES (%s,%s,1,3,'Repeat exactly',%s,%s) RETURNING id",
+                    (conversation_id, sequence, at, dispatch_id if sequence == 1 else None),
+                ).fetchone()[0]
+            )
+        connection.execute(
+            "UPDATE hangar.conversation SET latest_sequence=2,latest_at=%s WHERE id=%s",
+            (at, conversation_id),
+        )
+        connection.execute(
+            "UPDATE hangar.agent_instance SET status_id=6,ended_at=now(),"
+            "end_reason='thread_lost' WHERE id=%s",
+            (instance_id,),
+        )
+    with pytest.raises(psycopg.errors.UniqueViolation), psycopg.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO hangar.conversation_entry "
+            "(conversation_id,sequence,kind_id,actor_kind_id,text,dispatch_id) "
+            "VALUES (%s,3,1,3,'Duplicate dispatch',%s)",
+            (conversation_id, dispatch_id),
+        )
+    for query in [
+        "UPDATE hangar.conversation_entry SET text='rewrite' WHERE id=%s",
+        "DELETE FROM hangar.conversation_entry WHERE id=%s",
+    ]:
+        with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
+            connection.execute(query, (entries[0],))
+    with psycopg.connect(database) as connection:
+        assert connection.execute(
+            "SELECT sequence,text FROM hangar.conversation_entry "
+            "WHERE conversation_id=%s ORDER BY sequence",
+            (conversation_id,),
+        ).fetchall() == [(1, "Repeat exactly"), (2, "Repeat exactly")]

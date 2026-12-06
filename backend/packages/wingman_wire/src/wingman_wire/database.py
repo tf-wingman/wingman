@@ -15,7 +15,7 @@ from wingman_wire.errors import ApiError
 from wingman_wire.models import Actor
 from wingman_wire.settings import Settings
 
-SCHEMA_REVISIONS = {"hangar": 10, "formation": 1, "file_store": 2}
+SCHEMA_REVISIONS = {"hangar": 11, "formation": 1, "file_store": 2}
 
 
 def canonical(value) -> str:
