@@ -11,11 +11,12 @@ from websockets.exceptions import WebSocketException
 from wingman_wire import API_MAJOR
 from wingman_wire.client import ServiceClient, ServiceMismatch
 from wingman_wire.errors import ApiError
-from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Dispatch, Register, Registered
+from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Dispatch, Register, Registered, Stop
 
 from hangar.task_delivery.admission import accept_start
 from hangar.task_delivery.outbox import TaskOutbox
 from hangar.task_delivery.state import STATE, refresh
+from hangar.task_delivery.stopping import StopController
 
 
 class FormationConnection:
@@ -25,11 +26,13 @@ class FormationConnection:
         self.harness = harness
         self.registry_changed = registry_changed
         self.outbox = TaskOutbox(database, settings)
+        self.stops = StopController(database, settings, harness)
         self.wake = asyncio.Event()
         self.registered = asyncio.Event()
         self.socket = None
         self.send_lock = asyncio.Lock()
         self.sent = {}
+        self.stop_sent = {}
         self.generation = None
         self.registrations = set()
         self.last_error = None
@@ -114,6 +117,12 @@ class FormationConnection:
             self.harness.start(frame.dispatch_id)
         self.wake.set()
 
+    async def report_stop(self, frame, *, force=False):
+        encoded = frame.model_dump_json()
+        if force or self.stop_sent.get(frame.stop_id) != encoded:
+            await self.send(frame)
+            self.stop_sent[frame.stop_id] = encoded
+
     async def receive(self):
         async for raw in self.socket:
             frame = FRAME_ADAPTER.validate_json(raw)
@@ -130,6 +139,17 @@ class FormationConnection:
                 if not self.registered.is_set():
                     raise ServiceMismatch("Formation dispatched before accepting registration")
                 await self.dispatch(frame)
+            elif isinstance(frame, Stop):
+                if not self.registered.is_set():
+                    raise ServiceMismatch("Formation stopped work before accepting registration")
+                try:
+                    report = await self.stops.accept(frame)
+                except ApiError as error:
+                    await self.socket.close(code=1008, reason=error.body.code)
+                    return
+                await self.report_stop(report, force=True)
+                self.stops.start(frame.stop_id)
+                self.wake.set()
             else:
                 raise ServiceMismatch("Formation sent an unsupported frame")
 
@@ -139,6 +159,7 @@ class FormationConnection:
         while True:
             self.wake.clear()
             self.harness.changed.clear()
+            self.stops.changed.clear()
             if (
                 self.registry_changed.is_set()
                 or monotonic() - registration_at >= self.settings.heartbeat_interval
@@ -146,6 +167,13 @@ class FormationConnection:
                 self.registry_changed.clear()
                 await self.registration()
                 registration_at = monotonic()
+            stopped = await self.stops.reports()
+            current_stops = {frame.stop_id for frame in stopped}
+            self.stop_sent = {
+                key: value for key, value in self.stop_sent.items() if key in current_stops
+            }
+            for frame in stopped:
+                await self.report_stop(frame)
             reports = await refresh(self.database, self.settings.node_id)
             live = {frame.dispatch_id for frame in reports}
             self.sent = {key: value for key, value in self.sent.items() if key in live}
@@ -156,7 +184,12 @@ class FormationConnection:
                 self.wake.set()
             waits = [
                 asyncio.create_task(event.wait())
-                for event in [self.wake, self.harness.changed, self.registry_changed]
+                for event in [
+                    self.wake,
+                    self.harness.changed,
+                    self.registry_changed,
+                    self.stops.changed,
+                ]
             ]
             try:
                 await asyncio.wait(waits, timeout=1, return_when=asyncio.FIRST_COMPLETED)
@@ -171,6 +204,7 @@ class FormationConnection:
         self.generation = None
         self.registrations.clear()
         self.sent.clear()
+        self.stop_sent.clear()
         await self.registration()
         tasks = [asyncio.create_task(self.receive()), asyncio.create_task(self.monitor())]
         try:
@@ -209,3 +243,6 @@ class FormationConnection:
                 delay = 0.2
             await asyncio.sleep(delay)
             delay = min(delay * 2, 5)
+
+    async def close(self):
+        await self.stops.close()

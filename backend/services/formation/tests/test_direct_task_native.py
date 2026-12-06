@@ -33,8 +33,9 @@ def port():
         return listener.getsockname()[1]
 
 
-@pytest.mark.parametrize("disconnect", [False, True])
-def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, disconnect):
+@pytest.mark.parametrize("scenario", ["normal", "disconnect", "stop"])
+def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario):
+    disconnect, stop = scenario == "disconnect", scenario == "stop"
     certificate, key = tmp_path / "certificate.pem", tmp_path / "key.pem"
     subprocess.run(
         [
@@ -182,6 +183,17 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, disconne
             },
         )
         assert project.status_code == 201, project.text
+        description = (
+            "Create receipt.txt in your current workspace with exactly "
+            "DIRECT_TASK_READY_542 and a newline, using a file editing tool. "
+            "Do not read or change any other file. Verify its contents. "
+            "Return a successful task outcome with comment DIRECT_TASK_READY_542."
+        )
+        if stop:
+            description = (
+                "First use a shell tool to run python -c 'import time; time.sleep(10)'. "
+                "Wait for that tool to finish before doing the file work. " + description
+            )
         response = formation_client.post(
             "tasks",
             headers={"Idempotency-Key": "direct-task"},
@@ -195,10 +207,7 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, disconne
                 "related_task_ids": [],
                 "payload": {
                     "title": "Write integration proof",
-                    "description": "Create receipt.txt in your current workspace with exactly "
-                    "DIRECT_TASK_READY_542 and a newline, using a file editing tool. "
-                    "Do not read or change any other file. Verify its contents. "
-                    "Return a successful task outcome with comment DIRECT_TASK_READY_542.",
+                    "description": description,
                     "attachments": [],
                 },
             },
@@ -206,6 +215,39 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, disconne
         assert response.status_code == 201, response.text
         task = response.json()
         route = "tasks/" + task["task_id"]
+        if stop:
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                detail = formation_client.get(route).json()
+                if detail["status"] == "in_progress":
+                    break
+                time.sleep(0.05)
+            assert detail["status"] == "in_progress", detail
+            request = formation_client.post(
+                route + "/stops",
+                headers={"Idempotency-Key": "hard-stop"},
+                json={"actor": {"kind": "commander"}, "reason": "Verify native cancellation"},
+            )
+            assert request.status_code == 201, request.text
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                detail = formation_client.get(route).json()
+                if detail["stop"]["state"] == "confirmed":
+                    break
+                time.sleep(0.05)
+            assert (
+                detail["status"] == "stopped_by_user" and detail["stop"]["state"] == "confirmed"
+            ), detail
+            continued = formation_client.post(
+                route + "/resumptions",
+                headers={"Idempotency-Key": "resume"},
+                json={
+                    "actor": {"kind": "commander"},
+                    "reason": "Continue the same work",
+                    "interruption_entry_id": request.json()["entry_id"],
+                },
+            )
+            assert continued.status_code == 201, continued.text
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             detail = formation_client.get(route).json()
@@ -215,13 +257,24 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, disconne
         assert detail["status"] == "done", detail
         assert (workspace / "receipt.txt").read_bytes() == b"DIRECT_TASK_READY_542\n"
         history = formation_client.get(route + "/history").json()["items"]
-        assert [entry["kind"] for entry in history] == ["created", "started", "done"]
-        assert [entry["sequence"] for entry in history] == [1, 2, 3]
+        kinds = (
+            ["created", "started", "stopped", "resumed", "started", "done"]
+            if stop
+            else [
+                "created",
+                "started",
+                "done",
+            ]
+        )
+        assert [entry["kind"] for entry in history] == kinds
+        assert [entry["sequence"] for entry in history] == list(range(1, len(kinds) + 1))
         assert history[-1]["payload"]["comment"] == "DIRECT_TASK_READY_542"
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             with psycopg.connect(database) as connection:
-                accepted = connection.execute("SELECT state_id FROM hangar.task_outcome").fetchone()
+                accepted = connection.execute(
+                    "SELECT state_id FROM hangar.task_outcome WHERE state_id=2"
+                ).fetchone()
             if accepted == (2,):
                 break
             time.sleep(0.05)
@@ -230,16 +283,19 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, disconne
             "conversations/" + drone["conversation_id"] + "/entries"
         ).json()["items"]
         assert (
-            len(transcript) == 2
+            len(transcript) == (4 if stop else 2)
             and transcript[0]["kind"] == "input"
             and transcript[1]["kind"] == "result"
         )
-        assert json.loads(transcript[1]["text"])["kind"] == "done"
-        assert transcript[1]["task_ref"]["entry_id"] == history[-1]["id"]
+        assert json.loads(transcript[-1]["text"])["kind"] == "done"
+        assert transcript[-1]["task_ref"]["entry_id"] == history[-1]["id"]
         with psycopg.connect(database) as connection:
-            assert connection.execute("SELECT count(*) FROM hangar.thread_turn").fetchone() == (1,)
+            expected_turns = 2 if stop else 1
+            assert connection.execute("SELECT count(*) FROM hangar.thread_turn").fetchone() == (
+                expected_turns,
+            )
             assert connection.execute("SELECT count(*) FROM hangar.task_delivery").fetchone() == (
-                1,
+                expected_turns,
             )
             assert connection.execute(
                 "SELECT count(*) FROM hangar.conversation_entry_in_task_entry"
@@ -256,7 +312,7 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, disconne
         )
         native = json.loads(exported.stdout)
         message_types = [message["type"] for message in native["messages"]]
-        assert message_types.count("user") == 1, message_types
+        assert message_types.count("user") == (2 if stop else 1), message_types
     finally:
         for client in clients:
             client.close()

@@ -65,6 +65,7 @@ async def lifespan(app):
             turns.cancel()
             deliveries.cancel()
             await asyncio.gather(worker, observations, turns, deliveries, return_exceptions=True)
+            await formation.close()
             try:
                 await observer.stop()
             finally:
