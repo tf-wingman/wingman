@@ -152,3 +152,54 @@ def test_delivery_refresh_replays_committed_evidence_without_regressing_a_known_
             (frame.dispatch_id,),
         )
     assert client.portal.call(refresh, hosting_database, agents.settings.node_id) == started
+
+
+def test_native_result_queues_exact_immutable_formation_request(
+    formation_client, project_agents, accepted_task, hosting_database, database
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from hangar.agent_harness.runtime import AgentHarness
+    from hangar.coding_agent_connector.opencode import TurnResult
+
+    client, agents = formation_client, project_agents
+    frame = saved_dispatch(database)
+    client.portal.call(accept_initial, hosting_database, agents.settings, frame)
+    text = '{"kind":"done","payload":{"comment":"Exact native decision","attachments":[]}}'
+    provider = SimpleNamespace(
+        settings=AsyncMock(return_value={"model": "openai/gpt-6.1-terra", "effort": "low"}),
+        run_turn=AsyncMock(return_value=TurnResult(text, "end_turn", "message-1", None)),
+    )
+    worker = AgentHarness(
+        hosting_database,
+        agents.settings,
+        SimpleNamespace(bind=AsyncMock(return_value=(provider, SimpleNamespace()))),
+    )
+    result = client.portal.call(worker.process, frame.dispatch_id)
+    assert result["state"] == "completed"
+    with psycopg.connect(database) as connection:
+        row = connection.execute(
+            "SELECT conversation_entry_id,operation_key,body,state_id FROM hangar.task_outcome"
+        ).fetchone()
+        assert (
+            row[0] == result["output_entry_id"]
+            and row[1] == f"conversation-entry:{row[0]}"
+            and row[3] == 1
+        )
+        assert row[2]["payload"] == {"comment": "Exact native decision", "attachments": []}
+        assert row[2]["actor"] == {"kind": "agent", "id": str(agents.drone)}
+        assert row[2]["conversation_ref"] == {
+            "conversation_id": str(result["conversation_id"]),
+            "entry_id": str(row[0]),
+        }
+        assert row[2]["start_dispatch_id"] == str(frame.dispatch_id)
+        assert connection.execute(
+            "SELECT text FROM hangar.conversation_entry WHERE id=%s", (row[0],)
+        ).fetchone() == (text,)
+    for statement in [
+        "UPDATE hangar.task_outcome SET body='{}'",
+        "DELETE FROM hangar.task_outcome",
+    ]:
+        with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
+            connection.execute(statement)

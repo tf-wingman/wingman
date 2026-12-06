@@ -11,6 +11,7 @@ from hangar.agent_registry.lifecycle import record_thread_loss
 from hangar.coding_agent_connector.jsonrpc import RequestTimeout
 from hangar.coding_agent_connector.opencode import ThreadMissing
 from hangar.conversation.record import EntryDraft, append
+from hangar.task_delivery.queue import queue
 
 
 class AgentHarness:
@@ -164,6 +165,7 @@ class AgentHarness:
                     dispatch_id=turn["dispatch_id"],
                 ),
             )
+            await queue(connection, turn, output["id"], result.text)
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
                 "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,"
@@ -198,6 +200,13 @@ class AgentHarness:
                     task_id=turn["task_id"],
                     dispatch_id=turn["dispatch_id"],
                 ),
+            )
+            await queue(
+                connection,
+                turn,
+                output["id"],
+                text,
+                error_kind="provider_safety_stop" if kind == "safety_error" else "execution_error",
             )
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=%s,output_entry_id=%s,error_code=%s,"
