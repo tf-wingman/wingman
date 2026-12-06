@@ -9,64 +9,77 @@ from wingman_wire.protocol import Dispatch
 
 from hangar.agent_harness.turn import bound_instance, prepare
 from hangar.conversation.record import EntryDraft, append
+from hangar.task_delivery.files import AttachmentCache
 from hangar.task_delivery.prompt import attachment_refs, instructions
 
 
-async def accept_start(database, settings, frame: Dispatch):
+async def existing_delivery(connection, settings, frame, digest):
+    existing = await (
+        await connection.execute(
+            "SELECT * FROM hangar.task_delivery WHERE dispatch_id=%s", (frame.dispatch_id,)
+        )
+    ).fetchone()
+    if existing and (
+        existing["request_fingerprint"] != digest or existing["node_id"] != settings.node_id
+    ):
+        raise ApiError(409, "dispatch_conflict", "Dispatch ID was already used for another input")
+    return existing
+
+
+async def require_assignment(connection, settings, frame, body):
+    assignment = await (
+        await connection.execute(
+            "SELECT * FROM formation.worker_assignment "
+            "WHERE agent_id=%s AND task_id=%s AND role=%s",
+            (frame.agent_id, frame.task_id, frame.role),
+        )
+    ).fetchone()
+    if not assignment or assignment["node_id"] != settings.node_id:
+        raise ApiError(
+            409,
+            "task_binding_mismatch",
+            "The Drone is not assigned to this Task and role on this node",
+        )
+    waiting = {"assignee": (1,), "tester": (3, 7), "fixer": (5,)}
+    if (
+        assignment["active_dispatch_id"] != frame.dispatch_id
+        or assignment["status_id"] not in waiting[frame.role]
+    ):
+        raise ApiError(
+            409, "dispatch_not_eligible", "This start is not the current eligible execution"
+        )
+    if assignment["active_dispatch_body"] != body:
+        raise ApiError(
+            409,
+            "dispatch_content_mismatch",
+            "Payload differs from the authoritative Formation dispatch",
+        )
+
+
+async def accept_start(database, settings, frame: Dispatch, *, files=None):
     body = frame.model_dump(mode="json")
     digest = fingerprint(body)
-    lock = int.from_bytes(
-        hashlib.sha256(f"dispatch:{frame.dispatch_id}".encode()).digest()[:8], signed=True
-    )
     async with database.transaction() as connection:
-        await connection.execute("SELECT pg_advisory_xact_lock(%s)", (lock,))
-        existing = await (
-            await connection.execute(
-                "SELECT * FROM hangar.task_delivery WHERE dispatch_id=%s", (frame.dispatch_id,)
-            )
-        ).fetchone()
+        existing = await existing_delivery(connection, settings, frame, digest)
         if existing:
-            if existing["request_fingerprint"] != digest or existing["node_id"] != settings.node_id:
-                raise ApiError(
-                    409, "dispatch_conflict", "Dispatch ID was already used for another input"
-                )
             return existing
         if frame.operation != "start":
             raise ApiError(
                 503, "dispatch_phase_unavailable", "This delivery phase is not available yet"
             )
-        if attachment_refs(frame):
-            # A handoff must not silently discard files in its scope or history either.
-            raise ApiError(
-                503, "attachment_delivery_pending", "Attachment transfer is not available yet"
-            )
-        assignment = await (
-            await connection.execute(
-                "SELECT * FROM formation.worker_assignment "
-                "WHERE agent_id=%s AND task_id=%s AND role=%s",
-                (frame.agent_id, frame.task_id, frame.role),
-            )
-        ).fetchone()
-        if not assignment or assignment["node_id"] != settings.node_id:
-            raise ApiError(
-                409,
-                "task_binding_mismatch",
-                "The Drone is not assigned to this Task and role on this node",
-            )
-        waiting = {"assignee": (1,), "tester": (3, 7), "fixer": (5,)}
-        if (
-            assignment["active_dispatch_id"] != frame.dispatch_id
-            or assignment["status_id"] not in waiting[frame.role]
-        ):
-            raise ApiError(
-                409, "dispatch_not_eligible", "This start is not the current eligible execution"
-            )
-        if assignment["active_dispatch_body"] != body:
-            raise ApiError(
-                409,
-                "dispatch_content_mismatch",
-                "Payload differs from the authoritative Formation dispatch",
-            )
+        await require_assignment(connection, settings, frame, body)
+    attachments = attachment_refs(frame)
+    # Network and disk preparation never hold a database connection or acceptance lock.
+    manifest = await (files or AttachmentCache(settings)).materialize(attachments)
+    lock = int.from_bytes(
+        hashlib.sha256(f"dispatch:{frame.dispatch_id}".encode()).digest()[:8], signed=True
+    )
+    async with database.transaction() as connection:
+        await connection.execute("SELECT pg_advisory_xact_lock(%s)", (lock,))
+        existing = await existing_delivery(connection, settings, frame, digest)
+        if existing:
+            return existing
+        await require_assignment(connection, settings, frame, body)
         instance = await bound_instance(connection, settings, frame.agent_id)
         if (
             not instance
@@ -95,7 +108,9 @@ async def accept_start(database, settings, frame: Dispatch):
             )
         ).fetchone()
         prompt = prepare(
-            instance, instructions(frame, tested=bool(tester)), source_label="Formation Task"
+            instance,
+            instructions(frame, tested=bool(tester), files=manifest),
+            source_label="Formation Task",
         )
         entry = await append(
             connection,
@@ -104,7 +119,7 @@ async def accept_start(database, settings, frame: Dispatch):
                 kind="input",
                 actor={"kind": "system"},
                 text=prompt,
-                attachments=[],
+                attachments=attachments,
                 task_id=frame.task_id,
                 dispatch_id=frame.dispatch_id,
                 source_task_entry_id=frame.source_entry_id,

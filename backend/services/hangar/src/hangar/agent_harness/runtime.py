@@ -4,6 +4,8 @@ import asyncio
 from pathlib import Path
 
 from psycopg.types.json import Jsonb
+from wingman_wire.errors import ApiError
+from wingman_wire.models import Attachment
 
 from hangar.agent_harness.turn import accept_commander_text, read
 from hangar.agent_registry.creation import InstanceCreation
@@ -11,17 +13,19 @@ from hangar.agent_registry.lifecycle import record_thread_loss
 from hangar.coding_agent_connector.jsonrpc import RequestTimeout
 from hangar.coding_agent_connector.opencode import ThreadMissing
 from hangar.conversation.record import EntryDraft, append
+from hangar.task_delivery.files import AttachmentCache
 from hangar.task_delivery.queue import queue
 
 
 class AgentHarness:
-    def __init__(self, database, settings, runtime):
+    def __init__(self, database, settings, runtime, *, files=None):
         self.database = database
         self.settings = settings
         self.runtime = runtime
         self.commands = InstanceCreation(database, settings, runtime)
         self.jobs = {}
         self.changed = asyncio.Event()
+        self.files = files or AttachmentCache(settings)
 
     async def commander_text(self, request, *, timeout=None):
         await accept_commander_text(self.database, self.settings, request)
@@ -56,6 +60,21 @@ class AgentHarness:
         turn = await self.current(request_id)
         if turn["attempted_at"] or turn["state"] != "pending":
             return turn
+        async with self.database.transaction() as connection:
+            rows = await (
+                await connection.execute(
+                    "SELECT hash,filename FROM hangar.file_in_conversation_entry "
+                    "WHERE conversation_entry_id=%s ORDER BY position",
+                    (turn["input_entry_id"],),
+                )
+            ).fetchall()
+        try:
+            await self.files.materialize([Attachment(**row) for row in rows])
+        except ApiError as error:
+            if error.status != 503:
+                raise
+            # The accepted input remains pending; no native attempt has occurred.
+            return await self.current(request_id)
         try:
             # Share the short runtime administration lock with settings and creation.
             async with (

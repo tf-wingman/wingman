@@ -16,7 +16,7 @@ def attachment_refs(frame: Dispatch):
     return [attachment for payload in payloads for attachment in payload.attachments]
 
 
-def instructions(frame: Dispatch, *, tested: bool):
+def instructions(frame: Dispatch, *, tested: bool, files=()):
     links = {}
     if frame.role == "assignee":
         kind = "submitted" if tested else "done"
@@ -49,6 +49,8 @@ def instructions(frame: Dispatch, *, tested: bool):
         context["handoff"] = frame.handoff.model_dump(mode="json")
     if frame.history:
         context["history"] = [entry.model_dump(mode="json") for entry in frame.history]
+    if files:
+        context["local_attachments"] = list(files)
     return (
         f"Task ID: {frame.task_id}\nActing role: {frame.role}\n"
         f"Start dispatch: {frame.dispatch_id}\n\n"
