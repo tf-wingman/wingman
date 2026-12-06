@@ -2,9 +2,10 @@
 
 use crate::directory::{Collection, Directory};
 use crate::model::{Conversation, Record};
-use crate::{catalog, command, directory, membership, transcript, view};
+use crate::{catalog, command, config, directory, membership, transcript, view};
 
 mod catalog_ui;
+mod config_ui;
 use anyhow::{Result, bail};
 use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
@@ -16,9 +17,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tokio::{sync::mpsc, task::JoinHandle};
 use wingman_terminal::Arguments;
-use wingman_terminal::api::{ApiFailure, Meta, ServiceClient, Versioned};
+use wingman_terminal::api::{ApiFailure, Meta, ServiceClient};
 use wingman_terminal::form::{Form, FormAction};
-use wingman_terminal::operator::{Commander, Config};
+use wingman_terminal::operator::Commander;
 use wingman_terminal::profile::{self, ConnectionSettings, Service};
 use wingman_terminal::reader::Reader;
 use wingman_terminal::shell::{HitTarget, Pointer};
@@ -54,12 +55,12 @@ pub enum Action {
     Membership(membership::Action),
     CatalogOpen(catalog::Mode),
     Catalog(catalog::Action),
+    Configuration(config::Action),
     Edit(FormAction),
 }
 
 enum IoKind {
     Connected(Box<Result<(ServiceClient, Meta)>>),
-    Config(Box<Result<Versioned<Config>>>),
     Commander(Box<Result<Commander>>),
 }
 struct IoReply {
@@ -75,6 +76,18 @@ pub enum FormKind {
     NodeTarget,
     CatalogValue(usize),
     DiscardCatalog,
+    ConfigValue,
+    ConfigDeparture,
+}
+
+struct Senders {
+    io_sender: mpsc::Sender<IoReply>,
+    directory_sender: mpsc::Sender<directory::Reply>,
+    transcript_sender: mpsc::Sender<transcript::Reply>,
+    membership_sender: mpsc::Sender<membership::Reply>,
+    command_sender: mpsc::Sender<command::Reply>,
+    catalog_sender: mpsc::Sender<catalog::Reply>,
+    config_sender: mpsc::Sender<config::Reply>,
 }
 
 pub struct App {
@@ -103,7 +116,7 @@ pub struct App {
     pub form_kind: FormKind,
     pub status: String,
     pub error: Option<String>,
-    pub config: Option<Versioned<Config>>,
+    pub configuration: config::State,
     pub commander: Option<Commander>,
     pub loading: bool,
     pub dirty: bool,
@@ -125,18 +138,21 @@ pub struct App {
     membership_sender: mpsc::Sender<membership::Reply>,
     command_sender: mpsc::Sender<command::Reply>,
     catalog_sender: mpsc::Sender<catalog::Reply>,
+    config_sender: mpsc::Sender<config::Reply>,
+    config_departure: Option<Action>,
 }
 
 impl App {
-    fn new(
-        arguments: Arguments,
-        io_sender: mpsc::Sender<IoReply>,
-        directory_sender: mpsc::Sender<directory::Reply>,
-        transcript_sender: mpsc::Sender<transcript::Reply>,
-        membership_sender: mpsc::Sender<membership::Reply>,
-        command_sender: mpsc::Sender<command::Reply>,
-        catalog_sender: mpsc::Sender<catalog::Reply>,
-    ) -> Result<Self> {
+    fn new(arguments: Arguments, senders: Senders) -> Result<Self> {
+        let Senders {
+            io_sender,
+            directory_sender,
+            transcript_sender,
+            membership_sender,
+            command_sender,
+            catalog_sender,
+            config_sender,
+        } = senders;
         let profile_path = arguments
             .config
             .map(Ok)
@@ -184,7 +200,7 @@ impl App {
             form_kind: FormKind::Connection,
             status: "Connecting…".into(),
             error: None,
-            config: None,
+            configuration: config::State::default(),
             commander: None,
             loading: false,
             dirty: true,
@@ -206,6 +222,8 @@ impl App {
             membership_sender,
             command_sender,
             catalog_sender,
+            config_sender,
+            config_departure: None,
         };
         if app.settings.url.is_some() {
             app.connect(false);
@@ -243,10 +261,11 @@ impl App {
             self.reading = false;
             self.transcript.reset();
             self.search_hits = None;
-            self.config = None;
+            self.configuration.reset();
             self.commander = None;
             self.meta = None;
         }
+        self.configuration.cancel_read();
         self.client = None;
         self.retry_at = None;
         self.error = None;
@@ -299,6 +318,12 @@ impl App {
                         .as_ref()
                         .is_some_and(|previous| previous.deployment.id != meta.deployment.id)
                     {
+                        if self.configuration.locked() {
+                            self.error = Some("The endpoint now reports a different deployment. The original Config draft and command are retained.".into());
+                            self.dirty = true;
+                            return;
+                        }
+                        self.configuration.reset();
                         for directory in self.directories.values_mut() {
                             directory.reset();
                         }
@@ -328,13 +353,6 @@ impl App {
                     }
                 }
             },
-            IoKind::Config(result) => match *result {
-                Ok(config) => {
-                    self.config = Some(config);
-                    self.error = None;
-                }
-                Err(error) => self.error = Some(format!("{error:#}")),
-            },
             IoKind::Commander(result) => match *result {
                 Ok(commander) => {
                     self.commander = Some(commander);
@@ -359,27 +377,16 @@ impl App {
                 directory.first();
             }
             directory.load(client, self.directory_sender.clone(), cached);
-        } else if self.section == 5 || self.section == 6 {
+        } else if self.section == 5 {
+            self.refresh_config();
+        } else if self.section == 6 {
             if let Some(job) = self.operator_job.take() {
                 job.abort();
             }
-            let (sender, epoch, config, node) = (
-                self.io_sender.clone(),
-                self.epoch,
-                self.section == 5,
-                self.meta
-                    .as_ref()
-                    .and_then(|meta| meta.node.as_ref())
-                    .map(|node| node.id.clone()),
-            );
+            let (sender, epoch) = (self.io_sender.clone(), self.epoch);
             self.loading = true;
             self.operator_job = Some(tokio::spawn(async move {
-                let result = if config {
-                    let path = format!("config?node_id={}", node.unwrap_or_default());
-                    IoKind::Config(Box::new(client.read(&path).await))
-                } else {
-                    IoKind::Commander(Box::new(client.get("commander").await))
-                };
+                let result = IoKind::Commander(Box::new(client.get("commander").await));
                 let _ = sender.send(IoReply { epoch, result }).await;
             }));
         }
@@ -508,6 +515,28 @@ impl App {
                 self.error = None;
                 self.command.clear_error();
             }
+            FormKind::ConfigValue => {
+                let key = self
+                    .configuration
+                    .edit_key
+                    .clone()
+                    .ok_or_else(|| anyhow::anyhow!("No setting is selected"))?;
+                if let Err(error) = self.configuration.set_key(&key, &form.values()[0]) {
+                    self.form = Some(form);
+                    return Err(error);
+                }
+                self.configuration.screen = config::Screen::Settings;
+                self.configuration.edit_key = None;
+                self.keyboard_focus = None;
+                self.error = None;
+            }
+            FormKind::ConfigDeparture => {
+                self.configuration.discard()?;
+                self.suspended_form = None;
+                if let Some(action) = self.config_departure.take() {
+                    self.action(action);
+                }
+            }
             FormKind::Quit => {
                 self.quit = true;
             }
@@ -602,7 +631,16 @@ impl App {
         {
             return;
         }
+        let config_write = self.configuration.saving;
+        let original = if config_write {
+            self.command.pending.clone()
+        } else {
+            None
+        };
         let result = self.command.accept(reply);
+        if let Some(original) = original {
+            self.config_command_reply(result.as_ref(), original);
+        }
         if let Some(result) = result.as_ref()
             && self.catalog.is_some()
         {
@@ -702,6 +740,9 @@ impl App {
                     );
                 }
             }
+            if self.guard_config_departure(&action)? {
+                return Ok(());
+            }
             match action {
                 Action::Actions => {
                     self.palette = Some(0);
@@ -720,6 +761,10 @@ impl App {
                         job.abort();
                     }
                     self.search_hits = None;
+                    if index != 5 {
+                        self.configuration.cancel_read();
+                        self.configuration.screen = config::Screen::Settings;
+                    }
                     self.section = index.min(7);
                     self.navigation = false;
                     self.keyboard_focus = None;
@@ -749,6 +794,9 @@ impl App {
                 }
                 Action::Back => {
                     if self.form.is_some() {
+                        if matches!(self.form_kind, FormKind::ConfigDeparture) {
+                            self.config_departure = None;
+                        }
                         self.form = None;
                         if let Some((kind, form)) = self.suspended_form.take() {
                             self.form_kind = kind;
@@ -974,6 +1022,7 @@ impl App {
                 Action::Membership(action) => self.membership_action(action)?,
                 Action::CatalogOpen(mode) => self.open_catalog(mode)?,
                 Action::Catalog(action) => self.catalog_action(action)?,
+                Action::Configuration(action) => self.config_action(action)?,
                 Action::Edit(FormAction::Submit) => self.submit_form()?,
                 Action::Edit(FormAction::Cancel) => self.action(Action::Back),
                 Action::Edit(FormAction::Focus(index)) => {
@@ -1026,6 +1075,15 @@ impl App {
         }
         if self.catalog.is_some() {
             self.catalog_key(key);
+            return;
+        }
+        if self.section == 5
+            && matches!(self.configuration.screen, config::Screen::Object { .. })
+            && !self.navigation
+            && !self.help
+            && self.palette.is_none()
+        {
+            self.config_key(key);
             return;
         }
         if key.code == KeyCode::Char('q') {
@@ -1118,6 +1176,9 @@ impl App {
                 _ => {}
             }
             self.dirty = true;
+            return;
+        }
+        if self.section == 5 && self.config_key(key) {
             return;
         }
         match key.code {
@@ -1234,14 +1295,18 @@ pub async fn run(arguments: Arguments) -> Result<()> {
     let (membership_sender, mut membership_receiver) = mpsc::channel(16);
     let (command_sender, mut command_receiver) = mpsc::channel(16);
     let (catalog_sender, mut catalog_receiver) = mpsc::channel(16);
+    let (config_sender, mut config_receiver) = mpsc::channel(16);
     let mut app = App::new(
         arguments,
-        io_sender,
-        directory_sender,
-        transcript_sender,
-        membership_sender,
-        command_sender,
-        catalog_sender,
+        Senders {
+            io_sender,
+            directory_sender,
+            transcript_sender,
+            membership_sender,
+            command_sender,
+            catalog_sender,
+            config_sender,
+        },
     )?;
     let mut terminal = TerminalSession::enter(app.settings.mouse)?;
     let mut events = EventStream::new();
@@ -1276,6 +1341,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                 Some(Ok(Event::Paste(text))) => {
                     if let Some(form) = &mut app.form { form.paste(&text); app.dirty = true; }
                     else if let Some(dialog) = &mut app.catalog && let catalog::Screen::Text { buffer, focus: 0, .. } = &mut dialog.screen { buffer.insert(&text); app.dirty = true; }
+                    else if let config::Screen::Object { buffer, focus: 0, .. } = &mut app.configuration.screen { buffer.insert(&text); app.dirty = true; }
                 },
                 Some(Ok(Event::Mouse(event))) if app.settings.mouse => {
                     let position = Position::new(event.column, event.row);
@@ -1288,9 +1354,14 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                             if action == Action::Catalog(catalog::Action::TextFocus) {
                                 app.catalog_click(position);
                             }
+                            if action == Action::Configuration(config::Action::ObjectFocus) { app.config_click(position); }
                             app.action(action);
                         },
                         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if app.form.is_none() && app.palette.is_none() && !app.help && app.search_hits.is_none() => {
+                            if app.section == 5 && app.detail_area.contains(position) {
+                                app.config_move(if event.kind == MouseEventKind::ScrollDown { 3 } else { -3 });
+                                continue;
+                            }
                             if app.catalog.is_some() {
                                 app.catalog_move(if event.kind == MouseEventKind::ScrollDown { 3 } else { -3 });
                                 continue;
@@ -1311,6 +1382,9 @@ pub async fn run(arguments: Arguments) -> Result<()> {
             },
             Some(reply) = io_receiver.recv() => app.io_reply(reply),
             Some(reply) = command_receiver.recv() => app.command_reply(reply),
+            Some(reply) = config_receiver.recv() => {
+                if app.configuration.accept(reply) { app.pointer.clear(); app.dirty = true; }
+            },
             Some(reply) = catalog_receiver.recv() => {
                 if let Some(dialog) = &mut app.catalog && dialog.accept(reply) {
                     app.pointer.clear(); app.dirty = true;

@@ -3,6 +3,7 @@
 use crate::app::{Action, App};
 
 mod catalog_view;
+mod config_view;
 use crate::membership::{self, Probe};
 use crate::model::{Record, reference};
 use ratatui::{
@@ -152,6 +153,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         transcript(frame, app, areas.body, palette);
     } else if app.collection().is_some() {
         directory(frame, app, areas.body, palette);
+    } else if app.section == 5 {
+        config_view::draw(frame, app, areas.body, palette);
     } else {
         operator(frame, app, areas.body, palette);
     }
@@ -892,42 +895,6 @@ fn operator(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
     toolbar(frame, app, rows[1], controls, palette);
     app.detail_area = rows[2];
     let mut text = match app.section {
-        5 => app
-            .config
-            .as_ref()
-            .map(|config| {
-                format!(
-                    "Target: {}\nRevision: {}\nObserved: {}\n\n{}\n\nHandle drift:\n{}",
-                    config.data.target,
-                    config.data.revision,
-                    config.data.observed_at,
-                    config
-                        .data
-                        .settings
-                        .iter()
-                        .map(|setting| format!(
-                            "{}: {}{}",
-                            setting.label,
-                            setting
-                                .configured
-                                .map(|configured| if configured {
-                                    "Configured".into()
-                                } else {
-                                    "Unset".into()
-                                })
-                                .unwrap_or_else(|| setting.effective.to_string()),
-                            if setting.restart_required {
-                                " (restart required)"
-                            } else {
-                                ""
-                            }
-                        ))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                    config.data.drift
-                )
-            })
-            .unwrap_or_else(|| "Loading Config…".into()),
         6 => app
             .commander
             .as_ref()

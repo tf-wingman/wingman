@@ -91,8 +91,13 @@ class FixtureServer:
                 query = parse_qs(url.query)
                 status = 200
                 etag = '"fixture-1"'
+                override = (
+                    owner.read(path, query) if url.path.startswith(PREFIX) else None
+                )
                 if not url.path.startswith(PREFIX):
                     status, body = 404, {"message": "Unknown API prefix"}
+                elif override is not None:
+                    status, body, etag = override
                 elif path == "meta":
                     body = FIXTURE["meta"] | {
                         "service": owner.kind,
@@ -232,6 +237,9 @@ class FixtureServer:
         )
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         self.base = f"https://127.0.0.1:{self.server.server_port}{PREFIX.rstrip('/')}"
+
+    def read(self, path, query):
+        return None
 
     def catalog_page(self, path, query):
         return self.catalogs[path]
