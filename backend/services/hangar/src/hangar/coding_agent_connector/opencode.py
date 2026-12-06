@@ -1,9 +1,15 @@
 """OpenCode ACP session identity and installed runtime settings."""
 
-from dataclasses import dataclass
+import asyncio
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from hangar.coding_agent_connector.jsonrpc import JsonRpcProcess, RemoteError
+from hangar.coding_agent_connector.jsonrpc import (
+    JsonRpcProcess,
+    ProcessClosed,
+    RemoteError,
+    RequestTimeout,
+)
 
 
 class UnsupportedSetting(ValueError):
@@ -14,6 +20,21 @@ class UnsupportedSetting(ValueError):
 
 class ThreadMissing(RuntimeError):
     """The provider explicitly confirmed absence of a saved thread."""
+
+
+@dataclass
+class TurnResult:
+    text: str
+    stop_reason: str
+    message_id: str | None
+    usage: dict | None
+
+
+@dataclass
+class ActiveTurn:
+    dispatch_id: str
+    messages: dict[str, list[str]] = field(default_factory=dict)
+    uncertain: bool = False
 
 
 @dataclass
@@ -39,6 +60,81 @@ class OpenCode:
         self.rpc = rpc
         self.info = info
         self.sessions: dict[str, Session] = {}
+        self.turns: dict[str, ActiveTurn] = {}
+        self._external_notice = rpc.on_notification
+        rpc.on_notification = self._observe
+
+    def _observe(self, method, params):
+        if method == "session/update":
+            update = params.get("update", {})
+            thread_id = params.get("sessionId")
+            session = self.sessions.get(thread_id)
+            if session and update.get("sessionUpdate") == "config_option_update":
+                session.config_options = update["configOptions"]
+            turn = self.turns.get(thread_id)
+            if (
+                turn
+                and update.get("sessionUpdate") == "agent_message_chunk"
+                and not (update.get("_meta") or {}).get("opencode/child-session")
+                and update.get("content", {}).get("type") == "text"
+            ):
+                message_id = update.get("messageId") or "anonymous"
+                turn.messages.setdefault(message_id, []).append(update["content"]["text"])
+        if self._external_notice:
+            self._external_notice(method, params)
+
+    async def run_turn(
+        self, session: Session, prompt: list[dict], dispatch_id: str, *, timeout=None
+    ):
+        if session.thread_id in self.turns:
+            raise RuntimeError("The thread already has active or uncertain work")
+        turn = ActiveTurn(dispatch_id)
+        self.turns[session.thread_id] = turn
+        try:
+            result = await self.rpc.call(
+                "session/prompt",
+                {
+                    "sessionId": session.thread_id,
+                    "prompt": prompt,
+                },
+                timeout=timeout,
+            )
+        except RequestTimeout, ProcessClosed, asyncio.CancelledError:
+            turn.uncertain = True
+            raise
+        except BaseException:
+            self.turns.pop(session.thread_id, None)
+            raise
+        self.turns.pop(session.thread_id, None)
+        message_id = next(reversed(turn.messages), None)
+        text = "".join(turn.messages[message_id]) if message_id is not None else ""
+        usage = result.get("usage")
+        return TurnResult(
+            text, result["stopReason"], message_id, usage if isinstance(usage, dict) else None
+        )
+
+    def _target_turn(self, session: Session, dispatch_id: str):
+        turn = self.turns.get(session.thread_id)
+        if turn is None or turn.dispatch_id != dispatch_id:
+            raise ValueError("The control does not target the active turn")
+        return turn
+
+    async def steer(self, session: Session, prompt: list[dict], dispatch_id: str):
+        self._target_turn(session, dispatch_id)
+        if not ((self.info.get("_meta") or {}).get("steering") or {}).get("supported"):
+            raise RuntimeError("The installed OpenCode does not advertise steering")
+        return await self.rpc.call(
+            "_session/steering",
+            {
+                "sessionId": session.thread_id,
+                "prompt": prompt,
+                "_meta": {"steering": {"idleBehavior": "promptRequired"}},
+            },
+        )
+
+    async def interrupt(self, session: Session, dispatch_id: str):
+        self._target_turn(session, dispatch_id)
+        await self.rpc.notify("session/cancel", {"sessionId": session.thread_id})
 
     @classmethod
     async def start(cls, workspace: Path, *, command=None, on_notification=None, on_request=None):

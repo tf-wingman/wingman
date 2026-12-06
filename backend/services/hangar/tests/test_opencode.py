@@ -44,3 +44,65 @@ async def test_distinct_threads_keep_settings_after_process_restart(tmp_path):
         for thread_id in ids:
             await provider.rpc.call("session/delete", {"sessionId": thread_id})
         await provider.close()
+
+
+@pytest.mark.skipif(
+    os.environ.get("WINGMAN_TEST_LLM") != "1",
+    reason="Set WINGMAN_TEST_LLM=1 for real model turns",
+)
+async def test_real_turns_execute_and_keep_their_context_after_restart(tmp_path):
+    provider = await OpenCode.start(tmp_path)
+    ids = []
+    try:
+        first = await provider.create_thread(tmp_path)
+        worker = await provider.create_thread(tmp_path)
+        ids = [first.thread_id, worker.thread_id]
+        await provider.settings(first, model="openai/gpt-6.1-sol", effort="low")
+        await provider.settings(worker, model="openai/gpt-6.1-terra", effort="low")
+        result = await provider.run_turn(
+            first,
+            [{"type": "text", "text": "Reply exactly WINGMAN_ALPHA_73 without using tools."}],
+            "first",
+            timeout=120,
+        )
+        assert result.text.strip() == "WINGMAN_ALPHA_73"
+        assert result.stop_reason == "end_turn"
+        assert result.usage is not None
+        result = await provider.run_turn(
+            worker,
+            [
+                {
+                    "type": "text",
+                    "text": "Create probe-note.txt in the current directory containing exactly "
+                    "ALPHA_83 and a newline. Use a file editing tool. Do not read or change any "
+                    "other file. Then reply exactly FILE_READY.",
+                }
+            ],
+            "worker",
+            timeout=120,
+        )
+        assert result.text.strip() == "FILE_READY"
+        assert (tmp_path / "probe-note.txt").read_text() == "ALPHA_83\n"
+    finally:
+        await provider.close()
+    provider = await OpenCode.start(tmp_path)
+    try:
+        resumed = await provider.resume_thread(ids[0], tmp_path)
+        result = await provider.run_turn(
+            resumed,
+            [
+                {
+                    "type": "text",
+                    "text": "What exact codeword did you return in the previous turn? "
+                    "Reply only with that codeword, without tools.",
+                }
+            ],
+            "resumed",
+            timeout=120,
+        )
+        assert result.text.strip() == "WINGMAN_ALPHA_73"
+        assert result.stop_reason == "end_turn"
+    finally:
+        for thread_id in ids:
+            await provider.rpc.call("session/delete", {"sessionId": thread_id})
+        await provider.close()

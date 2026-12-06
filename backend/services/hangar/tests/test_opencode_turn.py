@@ -1,0 +1,97 @@
+"""Turn boundaries exclude tool/child output and fence ambiguous execution."""
+
+import asyncio
+from pathlib import Path
+
+import pytest
+from hangar.coding_agent_connector.jsonrpc import RequestTimeout
+from hangar.coding_agent_connector.opencode import OpenCode, Session
+
+
+class Runtime:
+    on_notification = None
+
+    def __init__(self):
+        self.result = asyncio.get_running_loop().create_future()
+        self.calls = []
+
+    async def call(self, method, params, **kwargs):
+        self.calls.append((method, params))
+        if method == "session/prompt":
+            return await self.result
+        return {"outcome": "injected"}
+
+    async def notify(self, method, params):
+        self.calls.append((method, params))
+
+    def chunk(self, kind, text, message="final", **extra):
+        self.on_notification(
+            "session/update",
+            {
+                "sessionId": "thread-1",
+                "update": {
+                    "sessionUpdate": kind,
+                    "messageId": message,
+                    "content": {"type": "text", "text": text},
+                    **extra,
+                },
+            },
+        )
+
+
+async def active():
+    rpc = Runtime()
+    provider = OpenCode(rpc, {"_meta": {"steering": {"supported": True}}})
+    session = Session("thread-1", Path("/tmp"), [])
+    task = asyncio.create_task(
+        provider.run_turn(session, [{"type": "text", "text": "work"}], "start-1")
+    )
+    await asyncio.sleep(0)
+    return rpc, provider, session, task
+
+
+async def test_only_the_final_parent_message_becomes_the_turn_output():
+    rpc, provider, session, task = await active()
+    rpc.chunk("agent_message_chunk", "Interim commentary", message="interim")
+    rpc.chunk("agent_thought_chunk", "Private reasoning")
+    rpc.chunk(
+        "agent_message_chunk", "Child result", _meta={"opencode/child-session": {"id": "child"}}
+    )
+    rpc.chunk("agent_message_chunk", "Final ")
+    rpc.chunk("agent_message_chunk", "result")
+    rpc.result.set_result(
+        {"stopReason": "end_turn", "usage": {"inputTokens": 0, "outputTokens": None}}
+    )
+    result = await task
+    assert result.text == "Final result"
+    assert result.message_id == "final"
+    assert result.usage == {"inputTokens": 0, "outputTokens": None}
+    assert not provider.turns
+
+
+async def test_controls_require_the_original_turn_and_steering_never_starts_idle_work():
+    rpc, provider, session, task = await active()
+    with pytest.raises(ValueError):
+        await provider.interrupt(session, "other-turn")
+    with pytest.raises(ValueError):
+        await provider.steer(session, [], "other-turn")
+    assert len(rpc.calls) == 1
+    assert await provider.steer(session, [{"type": "text", "text": "update"}], "start-1") == {
+        "outcome": "injected"
+    }
+    assert rpc.calls[-1][1]["_meta"] == {"steering": {"idleBehavior": "promptRequired"}}
+    await provider.interrupt(session, "start-1")
+    assert rpc.calls[-1] == ("session/cancel", {"sessionId": "thread-1"})
+    rpc.result.set_result({"stopReason": "cancelled"})
+    assert (await task).stop_reason == "cancelled"
+
+
+async def test_timeout_fences_another_start_instead_of_assuming_the_provider_stopped():
+    rpc, provider, session, task = await active()
+    rpc.result.set_exception(RequestTimeout("confirmation lost"))
+    with pytest.raises(RequestTimeout):
+        await task
+    assert provider.turns[session.thread_id].uncertain
+    with pytest.raises(RuntimeError, match="uncertain"):
+        await provider.run_turn(session, [], "start-2")
+    assert len(rpc.calls) == 1
