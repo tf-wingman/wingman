@@ -9,11 +9,13 @@ import {
   useServiceQuery,
 } from "@wingman/ui";
 import { AddNodeDialog } from "./node-add";
+import { RemoveNodeDialog } from "./node-remove";
 import "./membership.css";
 import { Observed, Status, useDirectory } from "./directory";
 import { nodeName, words, type NodePage, type NodeRecord } from "./models";
 
-function NodeInspector({ id }: { id: string }) {
+function NodeInspector({ id, changed }: { id: string; changed: () => void }) {
+  const [removing, setRemoving] = useState(false);
   const [search] = useSearchParams();
   const detail = useServiceQuery<NodeRecord>(`nodes/${id}`);
   const node = detail.data;
@@ -74,6 +76,26 @@ function NodeInspector({ id }: { id: string }) {
           <Link to={`/instances?node_id=${encodeURIComponent(node.id)}`}>
             View instances on this node
           </Link>
+          {!node.retired_at && (
+            <div className="form-actions">
+              <button
+                disabled={node.role === "main"}
+                onClick={() => setRemoving(true)}
+              >
+                Remove membership
+              </button>
+              {node.role === "main" && (
+                <span className="muted">Main is protected.</span>
+              )}
+            </div>
+          )}
+          {removing && (
+            <RemoveNodeDialog
+              node={node}
+              close={() => setRemoving(false)}
+              changed={changed}
+            />
+          )}
         </>
       )}
     </aside>
@@ -84,6 +106,9 @@ export function NodesPage() {
   const [adding, setAdding] = useState(false);
   const { api } = useConnection();
   const cache = useQueryClient();
+  const changed = () => {
+    void cache.invalidateQueries({ queryKey: [api.base] });
+  };
   const { id } = useParams();
   const { result, search, location, retry, controls } =
     useDirectory<NodePage>("nodes");
@@ -164,15 +189,10 @@ export function NodesPage() {
             </>
           )}
         </section>
-        {id && <NodeInspector key={id} id={id} />}
+        {id && <NodeInspector key={id} id={id} changed={changed} />}
       </div>
       {adding && (
-        <AddNodeDialog
-          close={() => setAdding(false)}
-          changed={() => {
-            void cache.invalidateQueries({ queryKey: [api.base] });
-          }}
-        />
+        <AddNodeDialog close={() => setAdding(false)} changed={changed} />
       )}
     </div>
   );

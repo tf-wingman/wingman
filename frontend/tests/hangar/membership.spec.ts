@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { endpoint, fixture, nodes } from "./fixture";
+import { endpoint, fixture, nodes, offlineId } from "./fixture";
 import type { VerifiedProbe } from "../../apps/hangar/src/membership";
 
 const fingerprint = "SHA256:operator-confirmed-host-key";
@@ -274,5 +274,134 @@ for (const [code, message] of [
     ).toHaveValue("buran");
     await expect(
       page.getByRole("button", { name: "Verify installation" }),
+    ).toBeVisible();
+  });
+
+test("Main membership is protected before any removal command", async ({
+  page,
+}) => {
+  const methods = await fixture(page);
+  await page.goto(`nodes/${nodes[0].id}`);
+  await expect(
+    page.getByRole("button", { name: "Remove membership" }),
+  ).toBeDisabled();
+  await expect(page.getByLabel("Node details")).toContainText(
+    "Main is protected",
+  );
+  expect(methods.every((method) => method === "GET")).toBeTruthy();
+});
+
+test("removal shows the exact host and live blockers without losing historical instance access", async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.route(`${endpoint}/nodes/${offlineId}`, async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    await respond(
+      route,
+      {
+        code: "node_removal_blocked",
+        message: "Outstanding work prevents node removal",
+        blockers: [{ kind: "task", id: "task-123", label: "Review ledger" }],
+        fields: [],
+        retryable: false,
+      },
+      409,
+    );
+  });
+  await page.goto(`nodes/${offlineId}`);
+  await page.getByRole("button", { name: "Remove membership" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("owner@endurance");
+  await expect(dialog.getByLabel("Hosted instances")).toContainText(
+    "Idle worker",
+  );
+  await expect(dialog.getByLabel("Hosted instances")).toContainText(
+    "Ended reviewer",
+  );
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await dialog
+    .getByRole("button", { name: "Remove membership", exact: true })
+    .click();
+  await expect(dialog.getByRole("alert")).toContainText("task: Review ledger");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("link", { name: "View instances on this node" }).click();
+  await page.getByRole("link", { name: "Ended reviewer", exact: true }).click();
+  await expect(page.getByLabel("Instance details")).toContainText(
+    "native-ended-thread",
+  );
+});
+
+for (const first of ["lost response", "pending"] as const)
+  test(`${first} removal replays one command and preserves retired node history`, async ({
+    page,
+  }) => {
+    await fixture(page);
+    let retired = false;
+    const requests: { key: string; etag: string; body: string | null }[] = [];
+    await page.route(`${endpoint}/nodes/${offlineId}`, async (route) => {
+      if (route.request().method() === "GET")
+        return respond(route, {
+          ...nodes[2],
+          retired_at: retired ? "2026-12-06T08:00:00Z" : null,
+        });
+      expect(route.request().method()).toBe("DELETE");
+      requests.push({
+        key: route.request().headers()["idempotency-key"],
+        etag: route.request().headers()["if-match"],
+        body: route.request().postData(),
+      });
+      if (requests.length === 1) {
+        if (first === "lost response") {
+          retired = true;
+          return route.abort("connectionreset");
+        }
+        return respond(
+          route,
+          {
+            state: "pending",
+            node_id: offlineId,
+            operation_id: verified.probe_id,
+          },
+          202,
+        );
+      }
+      retired = true;
+      await respond(route, {
+        node_id: offlineId,
+        retired_at: "2026-12-06T08:00:00Z",
+        retired_coordinator_id: null,
+        membership_revision: 2,
+      });
+    });
+    await page.goto(`nodes/${offlineId}`);
+    await page.getByRole("button", { name: "Remove membership" }).click();
+    await expect(page.getByLabel("Hosted instances")).toContainText(
+      "Idle worker",
+    );
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Remove membership", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Retry removal" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Cancel", exact: true }),
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.getByRole("button", { name: "Retry removal" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByLabel("Node details")).toContainText(
+      "Membership retired",
+    );
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+    await page
+      .getByRole("link", { name: "View instances on this node" })
+      .click();
+    await expect(
+      page.getByRole("link", { name: "Ended reviewer", exact: true }),
     ).toBeVisible();
   });
