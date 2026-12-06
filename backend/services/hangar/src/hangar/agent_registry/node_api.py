@@ -4,13 +4,16 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
+from fastapi.responses import JSONResponse
 from wingman_wire.http import representation
 from wingman_wire.paging import Snapshots
 
 from hangar.agent_registry.api import CatalogQuery
 from hangar.agent_registry.node_commands import AddNode
+from hangar.agent_registry.node_removal import PendingRemoval, RemovedNode
 from hangar.agent_registry.nodes import NodePage, NodeView
 from hangar.agent_registry.preflight import InstalledNode, ProbeRequest, ProbeResult
+from hangar.agent_registry.removal_reservation import RemoveNode
 
 
 def configure(app):
@@ -67,5 +70,23 @@ def configure(app):
         async with app.state.database.transaction() as connection:
             body = await app.state.nodes.read(connection, node_id)
         return representation(request, body)
+
+    @router.delete(
+        "/nodes/{node_id}", response_model=RemovedNode, responses={202: {"model": PendingRemoval}}
+    )
+    async def remove_node(
+        node_id: UUID,
+        body: RemoveNode,
+        request: Request,
+        idempotency_key: Annotated[str, Header(min_length=1, max_length=200)],
+        if_match: Annotated[str, Header()],
+    ):
+        status, result = await app.state.node_removal.remove(
+            node_id, body, idempotency_key, if_match
+        )
+        if status >= 400:
+            return JSONResponse(result, status_code=status)
+        response = (PendingRemoval if status == 202 else RemovedNode).model_validate(result)
+        return representation(request, response, status=status)
 
     app.include_router(router)

@@ -15,6 +15,7 @@ from hangar.agent_registry import instance_api, node_api
 from hangar.agent_registry.instance_commands import InstanceCommands
 from hangar.agent_registry.node_commands import NodeCommands
 from hangar.agent_registry.node_observer import NodeObserver
+from hangar.agent_registry.node_removal import NodeRemoval
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.preflight import NodePreflight
 from hangar.agent_registry.thread_loss_reporter import ThreadLossReporter
@@ -36,6 +37,8 @@ async def lifespan(app):
         app.state.nodes = NodeDirectory(app.state.database, app.state.settings)
         await app.state.nodes.initialize()
         app.state.node_commands = NodeCommands(app.state.nodes, NodePreflight(app.state.settings))
+        remover = NodeRemoval(app.state.nodes)
+        app.state.node_removal = remover
         tool_environment = os.environ.copy()
         tool_environment.pop(app.state.settings.database.dsn_env, None)
         runtime = OpenCodeRuntime(env=tool_environment)
@@ -60,7 +63,8 @@ async def lifespan(app):
         reporter = ThreadLossReporter(app.state.database, app.state.settings)
         app.state.thread_loss_reporter = reporter
         losses = asyncio.create_task(reporter.run())
-        app.state.supervisors.extend([worker, observations, turns, deliveries, losses])
+        removals = asyncio.create_task(remover.run())
+        app.state.supervisors.extend([worker, observations, turns, deliveries, losses, removals])
         try:
             yield
         finally:
@@ -69,9 +73,11 @@ async def lifespan(app):
             turns.cancel()
             deliveries.cancel()
             losses.cancel()
+            removals.cancel()
             await asyncio.gather(
-                worker, observations, turns, deliveries, losses, return_exceptions=True
+                worker, observations, turns, deliveries, losses, removals, return_exceptions=True
             )
+            await remover.close()
             await formation.close()
             try:
                 await observer.stop()
