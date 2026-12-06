@@ -76,9 +76,9 @@ async def test_controls_require_the_original_turn_and_steering_never_starts_idle
     with pytest.raises(ValueError):
         await provider.steer(session, [], "other-turn")
     assert len(rpc.calls) == 1
-    assert await provider.steer(session, [{"type": "text", "text": "update"}], "start-1") == {
-        "outcome": "injected"
-    }
+    assert (
+        await provider.steer(session, [{"type": "text", "text": "update"}], "start-1")
+    ).state == "delivered"
     assert rpc.calls[-1][1]["_meta"] == {"steering": {"idleBehavior": "promptRequired"}}
     await provider.interrupt(session, "start-1")
     assert rpc.calls[-1] == ("session/cancel", {"sessionId": "thread-1"})
@@ -125,3 +125,26 @@ async def test_completed_response_confirms_start_without_notifications():
     rpc.result.set_result({"stopReason": "end_turn"})
     await provider.run_turn(session, [], "start", on_started=started.set)
     assert started.is_set()
+
+
+@pytest.mark.parametrize(
+    "reply,state",
+    [
+        ({"outcome": "injected"}, "delivered"),
+        ({"outcome": "promptRequired", "reason": "noRunningTurn"}, "target_finished"),
+        ({"outcome": "unknown"}, "uncertain"),
+    ],
+)
+async def test_native_steering_replies_supply_only_confirmed_control_evidence(
+    monkeypatch, reply, state
+):
+    from unittest.mock import AsyncMock
+
+    rpc, provider, session, task = await active()
+    monkeypatch.setattr(rpc, "call", AsyncMock(return_value=reply))
+    try:
+        result = await provider.steer(session, [{"type": "text", "text": "update"}], "start-1")
+        assert result.state == state and result.message_id is None
+    finally:
+        rpc.result.set_result({"stopReason": "end_turn"})
+        await task

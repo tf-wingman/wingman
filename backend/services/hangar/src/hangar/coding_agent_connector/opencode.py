@@ -11,24 +11,19 @@ from hangar.coding_agent_connector.jsonrpc import (
     RemoteError,
     RequestTimeout,
 )
+from hangar.coding_agent_connector.types import (
+    SteeringResult,
+    SteeringUnsupported,
+    ThreadMissing,
+    TurnNotActive,
+    TurnResult,
+)
 
 
 class UnsupportedSetting(ValueError):
     def __init__(self, field: str, message: str):
         super().__init__(message)
         self.field = field
-
-
-class ThreadMissing(RuntimeError):
-    """The provider explicitly confirmed absence of a saved thread."""
-
-
-@dataclass
-class TurnResult:
-    text: str
-    stop_reason: str
-    message_id: str | None
-    usage: dict | None
 
 
 @dataclass
@@ -156,14 +151,14 @@ class OpenCode:
     def _target_turn(self, session: Session, dispatch_id: str):
         turn = self.turns.get(session.thread_id)
         if turn is None or turn.dispatch_id != dispatch_id:
-            raise ValueError("The control does not target the active turn")
+            raise TurnNotActive("The control does not target the active turn")
         return turn
 
     async def steer(self, session: Session, prompt: list[dict], dispatch_id: str):
         self._target_turn(session, dispatch_id)
         if not ((self.info.get("_meta") or {}).get("steering") or {}).get("supported"):
-            raise RuntimeError("The installed OpenCode does not advertise steering")
-        return await self._session_call(
+            raise SteeringUnsupported("The installed OpenCode does not advertise steering")
+        result = await self._session_call(
             "_session/steering",
             {
                 "sessionId": session.thread_id,
@@ -171,6 +166,12 @@ class OpenCode:
                 "_meta": {"steering": {"idleBehavior": "promptRequired"}},
             },
         )
+        if result.get("outcome") == "injected":
+            reference = result.get("messageId")
+            return SteeringResult("delivered", reference if isinstance(reference, str) else None)
+        if result.get("outcome") == "promptRequired" and result.get("reason") == "noRunningTurn":
+            return SteeringResult("target_finished")
+        return SteeringResult("uncertain")
 
     async def interrupt(self, session: Session, dispatch_id: str):
         self._target_turn(session, dispatch_id)

@@ -13,7 +13,7 @@ from hangar.agent_harness.turn import accept_commander_text, read
 from hangar.agent_registry.creation import InstanceCreation
 from hangar.agent_registry.lifecycle import record_thread_loss
 from hangar.coding_agent_connector.jsonrpc import RequestTimeout
-from hangar.coding_agent_connector.opencode import ThreadMissing
+from hangar.coding_agent_connector.types import ThreadMissing
 from hangar.conversation.record import EntryDraft, append
 from hangar.task_delivery.files import AttachmentCache
 from hangar.task_delivery.queue import TurnDecision, queue
