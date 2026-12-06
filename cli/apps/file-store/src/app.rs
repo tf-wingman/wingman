@@ -33,6 +33,8 @@ pub enum Action {
     Help,
     Quit,
     Filter,
+    Connection,
+    SaveConnection,
     Edit(FormAction),
 }
 
@@ -41,6 +43,12 @@ pub enum Message {
     Catalog(u64, String, Result<Page<StoredFile>>),
     Names(u64, Result<Page<Alias>>),
     Preview(u64, Result<Preview>),
+}
+
+#[derive(Clone, Copy)]
+pub enum FormKind {
+    Filters,
+    Connection,
 }
 
 pub struct App {
@@ -68,6 +76,7 @@ pub struct App {
     pub quit: bool,
     pub dirty: bool,
     pub form: Option<Form>,
+    pub form_kind: FormKind,
     cursor: Option<String>,
     history: Vec<Option<String>>,
     pages: PageCache<Page<StoredFile>>,
@@ -125,6 +134,7 @@ impl App {
             quit: false,
             dirty: true,
             form: None,
+            form_kind: FormKind::Filters,
             cursor: None,
             history: vec![],
             pages: PageCache::new(4),
@@ -149,6 +159,7 @@ impl App {
         let Some(endpoint) = self.settings.url.as_deref() else {
             self.status = "No endpoint. Open Connection to choose an HTTPS service.".into();
             self.section = 3;
+            self.connection_form();
             return;
         };
         match ServiceClient::new(
@@ -166,6 +177,91 @@ impl App {
                     let result = client.connect().await;
                     let _ = sender.send(Message::Connected(generation, result)).await;
                 }));
+            }
+        }
+    }
+
+    fn connection_form(&mut self) {
+        self.form_kind = FormKind::Connection;
+        self.form = Some(Form::new(
+            "Local Connection",
+            [
+                (
+                    "HTTPS API base".into(),
+                    self.settings.url.clone().unwrap_or_default(),
+                ),
+                (
+                    "Additional CA file (empty uses host trust)".into(),
+                    self.settings
+                        .ca_file
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_default(),
+                ),
+                (
+                    "Theme: material / monokai / solarized, -light / -dark".into(),
+                    self.settings.theme.clone(),
+                ),
+                (
+                    "Mouse: true / false".into(),
+                    self.settings.mouse.to_string(),
+                ),
+                (
+                    "Motion: true / false".into(),
+                    self.settings.motion.to_string(),
+                ),
+            ],
+            "Connect temporarily",
+        ));
+    }
+
+    fn submit_connection(&mut self, form: Form) {
+        let values = form.values();
+        let validate = || -> Result<ConnectionSettings> {
+            Palette::new(&values[2], ColorDepth::detect())?;
+            let settings = ConnectionSettings {
+                url: Some(values[0].trim().into()),
+                ca_file: (!values[1].is_empty()).then(|| PathBuf::from(&values[1])),
+                theme: values[2].clone(),
+                mouse: values[3]
+                    .parse()
+                    .map_err(|_| anyhow::anyhow!("Mouse must be true or false"))?,
+                motion: values[4]
+                    .parse()
+                    .map_err(|_| anyhow::anyhow!("Motion must be true or false"))?,
+            };
+            ServiceClient::new(
+                settings.url.as_deref().unwrap_or_default(),
+                Service::FileStore,
+                settings.ca_file.as_deref(),
+            )?;
+            Ok(settings)
+        };
+        match validate() {
+            Err(error) => {
+                self.error = Some(format!("{error:#}"));
+                self.form = Some(form);
+            }
+            Ok(settings) => {
+                if let Some(read) = self.catalog_read.take() {
+                    read.abort();
+                }
+                self.catalog_generation += 1;
+                for read in self.detail_reads.drain(..) {
+                    read.abort();
+                }
+                self.detail_generation += 1;
+                self.pages.clear();
+                self.files = None;
+                self.aliases = None;
+                self.preview = None;
+                self.cursor = None;
+                self.history.clear();
+                self.inspector = false;
+                self.meta = None;
+                self.client = None;
+                self.settings = settings;
+                self.connect();
             }
         }
     }
@@ -306,7 +402,25 @@ impl App {
 
     pub fn action(&mut self, action: Action) {
         match action {
+            Action::Connection => self.connection_form(),
+            Action::SaveConnection => {
+                if self.meta.is_none() {
+                    self.error =
+                        Some("Connect and verify the service before saving its URL.".into());
+                } else if let Err(error) = profile::save(
+                    &self.profile_path,
+                    &self.profile_name,
+                    Service::FileStore,
+                    &self.settings,
+                ) {
+                    self.error = Some(format!("{error:#}"));
+                } else {
+                    self.status = "Local connection profile saved.".into();
+                    self.error = None;
+                }
+            }
             Action::Filter => {
+                self.form_kind = FormKind::Filters;
                 self.form = Some(Form::new(
                     "Filters",
                     FILTER_FIELDS.iter().map(|(key, label)| {
@@ -327,6 +441,11 @@ impl App {
                 FormAction::Cancel => self.form = None,
                 FormAction::Submit => {
                     if let Some(form) = self.form.take() {
+                        if matches!(self.form_kind, FormKind::Connection) {
+                            self.submit_connection(form);
+                            self.dirty = true;
+                            return;
+                        }
                         self.filters = Filters(
                             FILTER_FIELDS
                                 .iter()
@@ -448,6 +567,8 @@ impl App {
             KeyCode::Char('m') => self.action(Action::Menu),
             KeyCode::Char('r') => self.action(Action::Refresh),
             KeyCode::Char('/') => self.action(Action::Filter),
+            KeyCode::Char('e') if self.section == 3 => self.action(Action::Connection),
+            KeyCode::Char('s') if self.section == 3 => self.action(Action::SaveConnection),
             KeyCode::Down | KeyCode::Char('j') => self.move_selection(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_selection(-1),
             KeyCode::PageDown => self.action(Action::Next),
@@ -495,12 +616,17 @@ pub async fn run(arguments: Arguments) -> Result<()> {
     let mut terminal = TerminalSession::enter(app.settings.mouse)?;
     let mut events = EventStream::new();
     let mut next_paint = Instant::now();
+    let mut mouse = app.settings.mouse;
     #[cfg(unix)]
     let mut suspend = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::from_raw(20))?;
     #[cfg(unix)]
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     while !app.quit {
         if app.dirty && Instant::now() >= next_paint {
+            if app.settings.mouse != mouse {
+                mouse = app.settings.mouse;
+                terminal.set_mouse(mouse)?;
+            }
             let palette = Palette::new(&app.settings.theme, ColorDepth::detect())?;
             terminal
                 .screen
@@ -604,6 +730,7 @@ mod tests {
         use ratatui::{Terminal, backend::TestBackend};
         let mut app = app();
         app.section = 0;
+        app.form = None;
         app.files = Some(page("a"));
         app.inspector = true;
         for (width, height) in [(60, 16), (80, 24), (160, 48)] {

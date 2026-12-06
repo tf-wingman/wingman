@@ -54,8 +54,27 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     });
     match app.section {
         0 => files(frame, app, areas.body, palette),
-        3 => frame.render_widget(Paragraph::new(format!("Connection\n\nProfile: {}\nEndpoint: {}\nCA: {}\nTheme: {}\n\nPress r to retry. Press m for navigation.", inert(&app.profile_name), inert(app.settings.url.as_deref().unwrap_or("Not set")), inert(&app.settings.ca_file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Host trust".into())), app.settings.theme)).style(palette.base()).wrap(Wrap { trim: false }), areas.body),
+        3 => frame.render_widget(Paragraph::new(format!("Connection\n\nProfile: {}\nEndpoint: {}\nCA: {}\nTheme: {}\n\nPress e to edit, s to save, r to retry. Press m for navigation.", inert(&app.profile_name), inert(app.settings.url.as_deref().unwrap_or("Not set")), inert(&app.settings.ca_file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Host trust".into())), app.settings.theme)).style(palette.base()).wrap(Wrap { trim: false }), areas.body),
         _ => frame.render_widget(Paragraph::new("This operator surface is being connected.").style(palette.base()), areas.body),
+    }
+    if app.section == 3 {
+        let y = areas.body.y + areas.body.height.saturating_sub(2);
+        button(
+            frame,
+            app,
+            Rect::new(areas.body.x, y, 24.min(areas.body.width), 1),
+            "[e Edit connection]",
+            Action::Connection,
+            palette,
+        );
+        button(
+            frame,
+            app,
+            Rect::new(areas.body.x, y + 1, 24.min(areas.body.width), 1),
+            "[s Save local profile]",
+            Action::SaveConnection,
+            palette,
+        );
     }
     // A drawer covers the catalog. Only the drawer's stable targets remain active.
     if app.navigation {
