@@ -354,6 +354,7 @@ CREATE TABLE hangar.agent_template_revision (
     default_effort text NOT NULL,
     skill_setup jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(skill_setup) = 'array'),
     created_at timestamptz NOT NULL DEFAULT now(),
+    recommended_harness_id uuid,
     UNIQUE (template_id, revision),
     UNIQUE (template_id, revision, name)
 );
@@ -546,3 +547,14 @@ CREATE TRIGGER template_in_harness_revision_immutable
 
 
 INSERT INTO hangar.schema_revision (revision) VALUES (5);
+
+
+
+-- Preserve the template's recommended profile with its immutable revision
+
+ALTER TABLE hangar.agent_template_revision
+    ADD CONSTRAINT agent_template_revision_recommended_harness_id_fkey
+    FOREIGN KEY (recommended_harness_id) REFERENCES hangar.harness_profile (id) ON DELETE RESTRICT;
+
+
+INSERT INTO hangar.schema_revision (revision) VALUES (6);
