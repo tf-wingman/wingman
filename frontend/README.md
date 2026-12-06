@@ -92,3 +92,11 @@ the owned database, services and coding threads are cleaned up.
 Each client's screenshots and traces stay in its own directory under
 `test-results/`, so running another service suite preserves the preceding
 service's evidence.
+
+For a physical remote-browser check, the Formation live runner also accepts
+`--remote-host USER@HOST --remote-node /path/to/node --remote-browser /path/to/browser`
+after `npm run test:formation:live --`. It installs the pinned test driver into a
+new remote temporary directory and runs the same Formation-only journey there.
+HTTPS uses the run's CA through loopback-only SSH reverse forwards, which close
+after the check. Copied remote evidence is retained with the local artifacts.
+The remote machine needs SSH access, npm and an installed Chromium-based browser.

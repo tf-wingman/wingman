@@ -1,15 +1,16 @@
 # Formation web acceptance
 
-Stage 10 web remains in progress, 2026-12-07. This record follows
-`DIRECTIVES/PLANS/FORMATION_WEB.md`; it does not close that plan or the full goal.
+Stage 10 web checkpoint passed, 2026-12-07. This record follows
+`DIRECTIVES/PLANS/FORMATION_WEB.md`; it does not close the full goal.
+Formation CLI and the final integrated checks remain outstanding.
 Hangar web and CLI passed their preceding checkpoints.
 
 | Plan item | Current evidence | Remaining acceptance |
 | --- | --- | --- |
-| Projects and board | Project search, detail, workspace/resources, Project Manager and Task counts. Six lanes contain all 13 lifecycle statuses. Independent lane totals and pages use one snapshot. Combined participant/role/node filters match one assignment. Historical unknown host, one agent holding three worker roles, All projects, deep-link reload/Back, mobile lane selection, retained failed-refresh data and selected-card lane movement pass browser checks. Expired snapshots refresh all lane cursors together while retaining the selected Task. Live Project and Done board reads, keyboard-only navigation and bounded paging across 10,000 fixture Tasks pass. | Physical remote-client check, followed by final integrated deployment validation. |
-| Task detail | Original/effective payload, immutable assignments, exact status and saved phase. Ordered history pages are pinned to the displayed entry sequence. Two review/fix rounds, exact submission and finding references, preserved corrections, revision selection/reload, separate stop request/confirmation/cutoff and no later confirmation or successor in an earlier revision all pass. A UUID link finds an entry outside the loaded history page. Live file download and Conversation entry/reload pass, and the local history survives shutting down both external webapps. Keyboard-only revision selection passes at both widths. | Physical remote-client check and final integrated validation. |
+| Projects and board | Project search, detail, workspace/resources, Project Manager and Task counts. Six lanes contain all 13 lifecycle statuses. Independent lane totals and pages use one snapshot. Combined participant/role/node filters match one assignment. Historical unknown host, one agent holding three worker roles, All projects, deep-link reload/Back, mobile lane selection, retained failed-refresh data and selected-card lane movement pass browser checks. Expired snapshots refresh all lane cursors together while retaining the selected Task. Live Project and Done board reads, keyboard-only navigation and bounded paging across 10,000 fixture Tasks pass. | Final integrated deployment validation. |
+| Task detail | Original/effective payload, immutable assignments, exact status and saved phase. Ordered history pages are pinned to the displayed entry sequence. Two review/fix rounds, exact submission and finding references, preserved corrections, revision selection/reload, separate stop request/confirmation/cutoff and no later confirmation or successor in an earlier revision all pass. A UUID link finds an entry outside the loaded history page. Live file download and Conversation entry/reload pass, and the local history survives shutting down both external webapps. Keyboard-only revision selection passes at both widths. | Final integrated validation. |
 | Reports | Daily Done bars, pause-inclusive median elapsed time, independent current-status counts, matching tables and snapshot-preserving board links pass. The two-Task Done cohort has one- and three-hour elapsed durations, producing a two-hour median. Failed is excluded. A midnight UTC completion stays in the next day's bucket in a browser set to Los Angeles. Empty ranges show no median; assignment filters, reload, failed-refresh retention and expired-snapshot recovery pass. All six themes pass accessibility at wide and narrow widths. Live Report and Commander agree at one snapshot; a daily link opens the real Done Task. Keyboard-only drill-down passes. | Web/CLI same-snapshot comparison after Formation CLI implementation; final integrated validation. |
-| Config, Commander and delivery | Formation-targeted dispatch settings retain conflicting drafts and replay the exact command after a lost response. Accepted updates remain locked until the target, revision and saved values are confirmed; readback retries issue no additional PATCH. Commander totals and its daily drill-downs match the same unfiltered Report snapshot. Config review and Commander pass six-theme accessibility checks. Real HTTPS Config conflict, effective readback and restoration pass with Formation web alone. | Physical remote-client check and final integrated validation. |
+| Config, Commander and delivery | Formation-targeted dispatch settings retain conflicting drafts and replay the exact command after a lost response. Accepted updates remain locked until the target, revision and saved values are confirmed; readback retries issue no additional PATCH. Commander totals and its daily drill-downs match the same unfiltered Report snapshot. Config review and Commander pass six-theme accessibility checks. Real HTTPS Config conflict, effective readback and restoration pass with Formation web alone. | Final integrated validation. |
 
 Forty-four Formation checks passed: forty-two browser journeys with system
 Chromium and two isolated Config readback checks. The browser coverage comprises
@@ -132,3 +133,28 @@ counts do not claim a new execution of all suites.
 After that configuration change, all fourteen Formation checks passed again.
 Workspace TypeScript, full ESLint and independent builds of all three webapps
 also passed.
+
+Physical remote-browser qualification also passed on Buran
+(`adjutant@10.10.1.22`, macOS), using its installed Google Chrome and user-managed
+Node 26.13.0. Only Formation web was available during that journey. Its browser
+read the Project, board and all thirteen Task entries, reloaded revision five,
+followed a daily Report bucket and compared Commander with the same snapshot.
+The browser displayed the full API endpoint and accepted Formation API major one.
+A real competing Config update preserved the draft; applying and restoring it
+confirmed revisions six and seven. The original setting was restored.
+
+The browser and Node requests retained HTTPS through loopback-only SSH reverse
+forwards. Curl verified the generated cluster CA before the browser started;
+Chromium's test-certificate pin was scoped to this run. This is a browser on a
+second physical computer, with the services and two Hangar namespaces still on
+one computer. It does not claim two physically deployed Hangar runtimes or a
+direct LAN exposure without the tunnel. Browser contexts and forwards closed,
+and the local service database/process/thread cleanup completed.
+
+The complete local-plus-remote evidence is
+`/srv/build/wingman-implementation/formation-web-live-3ie3i5xc/qualification.json`.
+Its `remote/` directory contains the copied browser JSON, trace and screenshot;
+the original public-certificate/test artifacts remain in Buran's owned temporary
+directory `/tmp/wingman-formation-web.qvD15v`. The same-snapshot web/CLI comparison
+will run after Formation CLI implementation, followed by final six-client and
+clean-deployment validation.
