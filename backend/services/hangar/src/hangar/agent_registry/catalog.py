@@ -70,6 +70,39 @@ TABLES = {
 
 
 class Catalog:
+    async def installed(self, connection, connector_id):
+        rows = await (
+            await connection.execute(
+                "SELECT DISTINCT ON (o.node_id) o.*,n.ssh_user,n.identity_host "
+                "FROM hangar.connector_observation o JOIN hangar.node n ON n.id=o.node_id "
+                "WHERE o.connector_id=%s AND n.deleted_at IS NULL "
+                "ORDER BY o.node_id,o.observed_at DESC,o.id DESC",
+                (connector_id,),
+            )
+        ).fetchall()
+        models = {}
+        observations = []
+        for row in rows:
+            for setting in row["supported_settings"]:
+                models.setdefault(setting["model"], set()).update(setting["efforts"])
+            observations.append(
+                {
+                    "node": {
+                        "id": row["node_id"],
+                        "label": f"{row['ssh_user']}@{row['identity_host']}",
+                    },
+                    "observed_at": row["observed_at"],
+                    "capabilities": row["capabilities"],
+                }
+            )
+        return (
+            [
+                {"model": model, "efforts": sorted(efforts)}
+                for model, efforts in sorted(models.items())
+            ],
+            {"observations": observations} if observations else {},
+        )
+
     async def read(self, connection, collection: Collection, record_id=None, *, active=False):
         table, revision_table, owner_key = TABLES[collection]
         where = []
@@ -203,13 +236,16 @@ class Catalog:
                             (snapshot["connector_id"],),
                         )
                     ).fetchone()
+                    supported_settings, capabilities = await self.installed(
+                        connection, snapshot["connector_id"]
+                    )
                     body |= {
                         "connector": tool["code"],
                         "instructions": snapshot["instructions"],
                         "default_model": snapshot["default_model"],
                         "default_effort": snapshot["default_effort"],
-                        "supported_settings": [],
-                        "capabilities": {},
+                        "supported_settings": supported_settings,
+                        "capabilities": capabilities,
                     }
             output.append(MODELS[collection].model_validate(body).model_dump(mode="json"))
         if record_id and not output:

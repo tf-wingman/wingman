@@ -202,7 +202,7 @@ class InstanceCreation:
                     "observed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=%s",
                     (effective["model"], effective["effort"], instance_id),
                 )
-                model = session.value("model")
+                model = effective["model"]
                 await connection.execute(
                     "INSERT INTO hangar.connector_observation "
                     "(node_id,connector_id,supported_settings,capabilities) VALUES (%s,1,%s,%s)",

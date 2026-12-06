@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from hangar.agent_registry.catalog import Catalog
 from hangar.agent_registry.creation import InstanceCreation
 from hangar.coding_agent_connector.jsonrpc import ProcessClosed
 from hangar.coding_agent_connector.opencode import Session, UnsupportedSetting
@@ -99,6 +100,14 @@ async def test_concurrent_creators_produce_one_thread_and_one_confirmed_receipt(
         assert capabilities["supported_settings"] == [
             {"model": "openai/gpt-6.1-terra", "efforts": ["low"]}
         ]
+        profile = await Catalog().read(connection, "harnesses", creation_job.request.harness_id)
+        assert profile["supported_settings"] == capabilities["supported_settings"]
+        observation = profile["capabilities"]["observations"][0]
+        assert observation["node"]["id"] == str(creation_job.settings.node_id)
+        assert (
+            observation["observed_at"]
+            and observation["capabilities"]["agent"]["name"] == "Test provider"
+        )
 
 
 async def test_unknown_native_effect_is_held_and_recovery_does_not_create_again(creation_job):
