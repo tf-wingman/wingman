@@ -3,6 +3,47 @@
 use super::*;
 
 pub(super) fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
+    if app.task_history.history_mode && matches!(app.detail, Some(Detail::Task(_))) {
+        super::task::draw(frame, app, area, palette);
+        return;
+    }
+    if matches!(app.detail, Some(Detail::Task(_))) {
+        let rows = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+        ])
+        .split(area);
+        toolbar(
+            frame,
+            app,
+            rows[0],
+            vec![
+                ("[Back]".into(), Action::Back),
+                ("[h History]".into(), Action::TaskHistory),
+                ("[v Revision]".into(), Action::TaskRevision),
+                ("[c Current]".into(), Action::TaskCurrent),
+            ],
+            palette,
+        );
+        toolbar(
+            frame,
+            app,
+            rows[1],
+            vec![
+                ("[l Links]".into(), Action::TaskLinks),
+                ("[Focus list]".into(), Action::FocusList),
+                ("[Focus detail]".into(), Action::FocusDetail),
+            ],
+            palette,
+        );
+        if let Some(Detail::Task(task)) = &app.detail {
+            let text = task_text(task);
+            app.detail_area = rows[2];
+            render_reader(frame, app, rows[2], &text, "Task payload", palette);
+        }
+        return;
+    }
     let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).split(area);
     let mut controls = vec![
         ("[Back]".into(), Action::Back),

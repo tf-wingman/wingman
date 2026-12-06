@@ -1,7 +1,7 @@
 //! Input and rendering remain local while reads run in cancellable jobs.
 
 use crate::model::{LaneCode, Project, Task};
-use crate::{board, projects, view};
+use crate::{board, projects, task_history, view};
 use anyhow::{Result, bail};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
@@ -56,6 +56,20 @@ pub enum Action {
     Actions,
     FocusList,
     FocusDetail,
+    TaskHistory,
+    TaskPayload,
+    TaskRevision,
+    TaskCurrent,
+    HistoryNext,
+    HistoryPrevious,
+    EntryNext,
+    EntryPrevious,
+    Entry(String),
+    TaskLinks,
+    TaskLink(usize),
+    EntryReference(String),
+    EvaluationReference(String),
+    LinkedTask(String),
     Edit(FormAction),
 }
 pub enum Detail {
@@ -71,6 +85,7 @@ pub enum FormKind {
     Connection,
     BoardFilter,
     ProjectFilter,
+    TaskRevision,
 }
 pub const BOARD_FILTERS: [(&str, &str); 9] = [
     ("project_id", "Project ID (empty: all projects)"),
@@ -92,6 +107,10 @@ pub struct App {
     pub section: Section,
     pub board: board::State,
     pub projects: projects::State,
+    pub task_history: task_history::State,
+    pub task_revision: Option<u64>,
+    pub task_links: Option<(Vec<(String, Action)>, usize)>,
+    pub history_area: Rect,
     pub detail: Option<Detail>,
     pub detail_id: Option<String>,
     pub reader: Reader,
@@ -115,6 +134,8 @@ pub struct App {
     pub quit: bool,
     epoch: u64,
     detail_generation: u64,
+    requested_revision: Option<u64>,
+    task_back: Vec<task_ui::Bookmark>,
     connection_job: Option<JoinHandle<()>>,
     detail_job: Option<JoinHandle<()>>,
     retry_at: Option<Instant>,
@@ -122,6 +143,7 @@ pub struct App {
     io_sender: mpsc::Sender<Io>,
     board_sender: mpsc::Sender<board::Reply>,
     project_sender: mpsc::Sender<projects::Reply>,
+    task_sender: mpsc::Sender<task_history::Reply>,
 }
 impl App {
     pub fn new(
@@ -129,6 +151,7 @@ impl App {
         io_sender: mpsc::Sender<Io>,
         board_sender: mpsc::Sender<board::Reply>,
         project_sender: mpsc::Sender<projects::Reply>,
+        task_sender: mpsc::Sender<task_history::Reply>,
     ) -> Result<Self> {
         let profile_path = arguments
             .config
@@ -157,6 +180,10 @@ impl App {
             section: Section::Board,
             board: Default::default(),
             projects: Default::default(),
+            task_history: Default::default(),
+            task_revision: None,
+            task_links: None,
+            history_area: Rect::default(),
             detail: None,
             detail_id: None,
             reader: Reader::default(),
@@ -180,6 +207,8 @@ impl App {
             quit: false,
             epoch: 0,
             detail_generation: 0,
+            requested_revision: None,
+            task_back: vec![],
             connection_job: None,
             detail_job: None,
             retry_at: None,
@@ -187,6 +216,7 @@ impl App {
             io_sender,
             board_sender,
             project_sender,
+            task_sender,
         };
         app.connect(false);
         Ok(app)
@@ -199,10 +229,12 @@ impl App {
         self.board.cancel();
         self.projects.cancel();
         self.cancel_detail();
+        self.task_history.cancel();
         self.client = None;
         self.retry_at = None;
         self.error = None;
         if !retry {
+            self.reset_task();
             self.meta = None;
             self.board.set_filters(BTreeMap::new());
             self.projects.filter(String::new());
@@ -240,11 +272,17 @@ impl App {
         }
     }
     fn read_detail(&mut self, id: String, task: bool) {
+        self.read_detail_at(id, task, None);
+    }
+    fn read_detail_at(&mut self, id: String, task: bool, revision: Option<u64>) {
         let Some(client) = self.client.clone() else {
             return;
         };
         self.cancel_detail();
         if self.detail_id.as_ref() != Some(&id) {
+            self.task_history.reset();
+            self.task_revision = None;
+            self.task_links = None;
             self.detail = None;
             self.reader = Reader::default();
         }
@@ -266,12 +304,16 @@ impl App {
             self.projects.selected = index;
         }
         self.detail_id = Some(id.clone());
+        self.requested_revision = revision;
         self.detail_focus = true;
         let epoch = self.epoch;
         let generation = self.detail_generation;
         let sender = self.io_sender.clone();
         self.detail_job = Some(tokio::spawn(async move {
-            let path = format!("{}/{id}", if task { "tasks" } else { "projects" });
+            let mut path = format!("{}/{id}", if task { "tasks" } else { "projects" });
+            if let Some(sequence) = revision {
+                path.push_str(&format!("?sequence={sequence}"));
+            }
             let result = if task {
                 client
                     .get::<Task>(&path)
@@ -326,7 +368,13 @@ impl App {
                             Detail::Project(project) => &project.id,
                         };
                         if *actual == id {
-                            self.detail = Some(detail);
+                            if let Detail::Task(task) = detail {
+                                if let Err(error) = self.install_task(task) {
+                                    self.error = Some(format!("{error:#}"));
+                                }
+                            } else {
+                                self.detail = Some(detail);
+                            }
                         } else {
                             self.error = Some("The service returned a different detail ID".into());
                         }
@@ -348,7 +396,11 @@ impl App {
     fn refresh(&mut self) {
         if let Some(client) = self.client.clone() {
             if let Some(id) = self.detail_id.clone() {
-                self.read_detail(id, self.section == Section::Board);
+                if matches!(self.detail, Some(Detail::Task(_))) && self.task_history.history_mode {
+                    self.task_history.refresh(client, self.task_sender.clone());
+                } else {
+                    self.read_detail_at(id, self.section == Section::Board, self.task_revision);
+                }
             } else {
                 match self.section {
                     Section::Board => self.board.fresh(client, self.board_sender.clone()),
@@ -431,6 +483,7 @@ impl App {
                     self.projects.filter(values[0].trim().into());
                     self.action(Action::Navigate(Section::Projects));
                 }
+                FormKind::TaskRevision => self.submit_task_revision(&values)?,
             }
             Ok(())
         })();
@@ -448,6 +501,7 @@ impl App {
                     self.nav_selected = self.section.index();
                 }
                 Action::Navigate(section) => {
+                    self.reset_task();
                     self.section = section;
                     self.navigation = false;
                     self.palette = None;
@@ -462,7 +516,11 @@ impl App {
                     self.board.select_lane(lane);
                     self.detail_focus = false;
                 }
-                Action::Task(id) => self.read_detail(id, true),
+                Action::Task(id) => {
+                    self.task_back.clear();
+                    self.task_history.history_mode = false;
+                    self.read_detail(id, true);
+                }
                 Action::Project(id) => self.read_detail(id, false),
                 Action::ProjectBoard(id) => {
                     let mut filters = self.board.filters.clone();
@@ -496,7 +554,15 @@ impl App {
                         self.palette = None;
                     } else if self.navigation {
                         self.navigation = false;
+                    } else if self.task_links.is_some() {
+                        self.task_links = None;
+                    } else if !self.task_history.references.is_empty() {
+                        self.task_history.references.pop();
+                        self.task_history.cancel_reference();
+                    } else if !self.task_back.is_empty() {
+                        self.restore_task();
                     } else {
+                        self.reset_task();
                         self.cancel_detail();
                         self.detail = None;
                         self.detail_id = None;
@@ -568,6 +634,20 @@ impl App {
                 Action::Actions => self.palette = Some(0),
                 Action::FocusList => self.detail_focus = false,
                 Action::FocusDetail => self.detail_focus = true,
+                action @ (Action::TaskHistory
+                | Action::TaskPayload
+                | Action::TaskRevision
+                | Action::TaskCurrent
+                | Action::HistoryNext
+                | Action::HistoryPrevious
+                | Action::EntryNext
+                | Action::EntryPrevious
+                | Action::Entry(_)
+                | Action::TaskLinks
+                | Action::TaskLink(_)
+                | Action::EntryReference(_)
+                | Action::EvaluationReference(_)
+                | Action::LinkedTask(_)) => self.task_action(action)?,
                 Action::Edit(FormAction::Submit) => self.submit_form()?,
                 Action::Edit(FormAction::Cancel) => self.action(Action::Back),
                 Action::Edit(FormAction::Focus(index)) => {
@@ -587,8 +667,12 @@ impl App {
     pub fn move_selection(&mut self, delta: isize) {
         self.keyboard_focus = None;
         if self.detail_focus && (self.detail_id.is_some() || self.section == Section::Connection) {
-            self.reader
-                .scroll(delta, self.detail_area.height.saturating_sub(2).into());
+            if self.task_history.history_mode && matches!(self.detail, Some(Detail::Task(_))) {
+                self.task_scroll(delta);
+            } else {
+                self.reader
+                    .scroll(delta, self.detail_area.height.saturating_sub(2).into());
+            }
         } else if self.section == Section::Board {
             if let Some(page) = self.board.pages.get(&self.board.lane) {
                 let index = page
@@ -649,6 +733,10 @@ impl App {
             }
             return;
         }
+        if self.task_links.is_some() {
+            self.task_links_key(key);
+            return;
+        }
         if let Some(index) = self.palette {
             match key.code {
                 KeyCode::Up | KeyCode::Char('k') => self.palette = Some(index.saturating_sub(1)),
@@ -700,6 +788,17 @@ impl App {
                     self.action(Action::Lane(LaneCode::ALL[next]));
                 }
             }
+            KeyCode::PageDown | KeyCode::PageUp
+                if self.detail_focus
+                    && self.task_history.history_mode
+                    && self.task_history.references.is_empty() =>
+            {
+                self.action(if key.code == KeyCode::PageDown {
+                    Action::HistoryNext
+                } else {
+                    Action::HistoryPrevious
+                });
+            }
             KeyCode::PageDown | KeyCode::PageUp if self.detail_focus => {
                 let height = self.detail_area.height.saturating_sub(2) as isize;
                 self.move_selection(if key.code == KeyCode::PageDown {
@@ -712,6 +811,13 @@ impl App {
             KeyCode::PageUp => self.action(Action::Previous),
             KeyCode::Home | KeyCode::End => {
                 if self.detail_focus {
+                    if self.task_history.history_mode
+                        && matches!(self.detail, Some(Detail::Task(_)))
+                    {
+                        self.task_reader_edge(key.code == KeyCode::End);
+                        self.dirty = true;
+                        return;
+                    }
                     if key.code == KeyCode::Home {
                         self.reader.start();
                     } else {
@@ -741,6 +847,25 @@ impl App {
                 self.dirty = true;
             }
             KeyCode::Char('r') => self.action(Action::Refresh),
+            KeyCode::Char('h') if matches!(self.detail, Some(Detail::Task(_))) => {
+                self.action(Action::TaskHistory)
+            }
+            KeyCode::Char('b') if matches!(self.detail, Some(Detail::Task(_))) => {
+                self.action(Action::TaskPayload)
+            }
+            KeyCode::Char('v') if matches!(self.detail, Some(Detail::Task(_))) => {
+                self.action(Action::TaskRevision)
+            }
+            KeyCode::Char('c') if matches!(self.detail, Some(Detail::Task(_))) => {
+                self.action(Action::TaskCurrent)
+            }
+            KeyCode::Char('l') if matches!(self.detail, Some(Detail::Task(_))) => {
+                self.action(Action::TaskLinks)
+            }
+            KeyCode::Char(']') if self.task_history.history_mode => self.action(Action::EntryNext),
+            KeyCode::Char('[') if self.task_history.history_mode => {
+                self.action(Action::EntryPrevious)
+            }
             KeyCode::Char('/') => self.action(Action::Filter),
             KeyCode::Char('?') => self.action(Action::Help),
             KeyCode::Char('q') => self.action(Action::Quit),
@@ -775,3 +900,4 @@ fn retryable(error: &anyhow::Error) -> bool {
 
 mod runtime;
 pub use runtime::run;
+mod task_ui;

@@ -70,6 +70,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     app.hits.clear();
     app.list_areas.clear();
     app.projects_area = Rect::default();
+    app.history_area = Rect::default();
     app.detail_area = Rect::default();
     let deployment = app
         .meta
@@ -155,9 +156,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         }
     }
     if app.help {
-        let area = centered(frame.area(), 90, 17);
+        let area = centered(frame.area(), 90, 20);
         frame.render_widget(Clear, area);
-        frame.render_widget(Paragraph::new("Formation is read-only except explicit remote Config actions.\n\nLeft/Right: change board lane. Up/Down or j/k: select or scroll.\nEnter: open. Esc: close detail or dialog.\nPage Up/Down: previous/next server page. Home/End: first/last row.\nTab/Shift-Tab: visible controls. /: filters or Project search.\nCtrl-P: actions. m: navigation. r: refresh/reconnect. q: quit.\n\nConnection: e edits endpoint/profile/theme/mouse/motion; s saves.\nCtrl-Z restores the shell before suspension.\n\nEsc closes Help.").style(palette.base()).block(Block::bordered().title("Keys")),area);
+        frame.render_widget(Paragraph::new("Formation is read-only except explicit remote Config actions.\n\nLeft/Right: change board lane. Up/Down or j/k: select or scroll.\nEnter: open. Esc: close detail or dialog.\nPage Up/Down: previous/next server page. Home/End: first/last row.\nTab/Shift-Tab: visible controls. /: filters or Project search.\nCtrl-P: actions. m: navigation. r: refresh/reconnect. q: quit.\n\nTask: h history, b payload, v revision, c current, l links.\nHistory: [ / ] select entry; Up/Down scroll its body.\nPage Up/Down changes history page; Esc returns from a reference.\n\nConnection: e edits endpoint/profile/theme/mouse/motion; s saves.\nCtrl-Z restores the shell before suspension.\n\nEsc closes Help.").style(palette.base()).block(Block::bordered().title("Keys")),area);
         app.hits.clear();
         app.hits.push(HitTarget {
             area,
@@ -185,6 +186,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
                 action,
             });
         }
+    } else if app.task_links.is_some() {
+        task::links(frame, app, palette);
     } else if let Some(form) = &app.form {
         let area = centered(frame.area(), 88, (form.fields.len() as u16 * 2 + 5).min(28));
         let hits = form.draw(frame, area, palette);
@@ -217,4 +220,5 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
 mod board;
 mod detail;
 mod projects;
+mod task;
 use detail::{connection, inspector};

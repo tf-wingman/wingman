@@ -24,6 +24,7 @@ const state = await operatorFixture({
 let delay = 0;
 let service = "formation";
 let major = 1;
+let failHistory = false;
 const prefix = "/formation-api/api/v1";
 const server = createServer(
   { cert: readFileSync(values.certificate), key: readFileSync(values.key) },
@@ -35,6 +36,25 @@ const server = createServer(
         return;
       }
       const relative = request.url.slice(prefix.length);
+      if (failHistory && relative.includes("/history?")) {
+        appendFileSync(
+          values.requests,
+          JSON.stringify({
+            method: request.method,
+            path: request.url,
+            status: 503,
+          }) + "\n",
+        );
+        response
+          .writeHead(503, { "Content-Type": "application/json" })
+          .end(
+            JSON.stringify({
+              code: "unavailable",
+              message: "History temporarily unavailable",
+            }),
+          );
+        return;
+      }
       const canonical = endpoint + relative;
       const route = routes.findLast(({ pattern }) =>
         pattern.endsWith("**")
@@ -112,6 +132,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (command.service !== undefined) service = command.service;
     if (command.major !== undefined) major = command.major;
     if (command.fail_board !== undefined) state.failBoard = command.fail_board;
+    if (command.fail_history !== undefined) failHistory = command.fail_history;
+    if (command.append_entry) {
+      const { task_id, ...entry } = command.append_entry;
+      const row = state.records.find((row) => row.card.id === task_id);
+      const history = state.histories.get(task_id);
+      if (!row || !history || entry.sequence !== row.detail.sequence + 1)
+        throw new Error("Append must identify the next Task history entry");
+      history.push(entry);
+      row.detail.sequence = entry.sequence;
+    }
     if (command.move_task) {
       const row = state.records.find(
         (row) => row.card.id === command.move_task,
