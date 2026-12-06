@@ -118,6 +118,7 @@ function Filters({
 
 function FileInspector({ hash }: { hash: string }) {
   const [search, setSearch] = useSearchParams();
+  const location = useLocation();
   const filename = search.get("filename");
   const { api } = useConnection();
   const detail = useServiceQuery<StoredFile>(
@@ -163,7 +164,7 @@ function FileInspector({ hash }: { hash: string }) {
   return (
     <aside className="inspector" aria-label="File details">
       <div className="inspector-heading">
-        <Link to={`/files?${back}`}>
+        <Link to={`/files?${back}`} state={location.state}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to files
         </Link>
         <span className="muted">Original</span>
@@ -220,7 +221,11 @@ function FileInspector({ hash }: { hash: string }) {
                     onClick={() => {
                       const next = new URLSearchParams(search);
                       next.set("filename", alias.filename);
-                      setSearch(next, { replace: true });
+                      setSearch(next, {
+                        replace: true,
+                        preventScrollReset: true,
+                        state: location.state,
+                      });
                     }}
                   >
                     {alias.filename}

@@ -499,3 +499,22 @@ test("raster and active-content previews preserve their format boundaries", asyn
     page.getByRole("button", { name: "Download original", exact: true }),
   ).toBeEnabled();
 });
+
+test("returning from detail preserves paging controls", async ({ page }) => {
+  await page.goto("files");
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(
+    page.getByRole("button", { name: "Previous page" }),
+  ).toBeVisible();
+  const route = page.url();
+  await page.locator("tbody a").first().click();
+  await page.getByRole("link", { name: "Back to files" }).click();
+  expect(page.url()).toBe(route);
+  await expect(
+    page.getByRole("button", { name: "Previous page" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Previous page" }).click();
+  await expect(
+    page.getByRole("link", { name: "ledger.csv", exact: true }),
+  ).toBeVisible();
+});
