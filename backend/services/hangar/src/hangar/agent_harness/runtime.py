@@ -1,0 +1,223 @@
+"""Native turns run outside database transactions; saved attempts are never blindly resent."""
+
+import asyncio
+from pathlib import Path
+
+from psycopg.types.json import Jsonb
+
+from hangar.agent_harness.turn import accept_commander_text, read
+from hangar.agent_registry.creation import InstanceCreation
+from hangar.agent_registry.lifecycle import record_thread_loss
+from hangar.coding_agent_connector.jsonrpc import RequestTimeout
+from hangar.coding_agent_connector.opencode import ThreadMissing
+from hangar.conversation.record import EntryDraft, append
+
+
+class AgentHarness:
+    def __init__(self, database, settings, runtime):
+        self.database = database
+        self.settings = settings
+        self.runtime = runtime
+        self.commands = InstanceCreation(database, settings, runtime)
+        self.jobs = {}
+
+    async def commander_text(self, request, *, timeout=None):
+        await accept_commander_text(self.database, self.settings, request)
+        return await self.process(request.request_id, timeout=timeout)
+
+    async def process(self, request_id, *, timeout=None):
+        task = self.jobs.get(request_id)
+        if task is None:
+            task = asyncio.create_task(self._process(request_id, timeout=timeout))
+            self.jobs[request_id] = task
+            task.add_done_callback(lambda completed: self._forget(request_id, completed))
+        # A disconnected API caller does not cancel accepted native work.
+        return await asyncio.shield(task)
+
+    def _forget(self, request_id, task):
+        self.jobs.pop(request_id, None)
+        if not task.cancelled():
+            task.exception()  # Retrieve errors even if every waiting caller disconnected.
+
+    async def current(self, request_id):
+        async with self.database.transaction() as connection:
+            return await read(connection, request_id, self.settings.node_id)
+
+    async def _process(self, request_id, *, timeout):
+        turn = await self.current(request_id)
+        if turn["attempted_at"] or turn["state"] != "pending":
+            return turn
+        try:
+            # Share the short runtime administration lock with settings and creation.
+            async with (
+                self.commands.capacity,
+                self.commands.claim(turn["instance_id"]) as connection,
+            ):
+                if connection is None:
+                    return await self.current(request_id)
+                async with connection.transaction():
+                    turn = await read(connection, request_id, self.settings.node_id)
+                    if turn["attempted_at"] or turn["state"] != "pending":
+                        return turn
+                provider, session = await self.runtime.bind(
+                    turn["provider_thread_ref"], Path(turn["workspace"])
+                )
+                effective = await provider.settings(
+                    session, model=turn["model"], effort=turn["effort"]
+                )
+                if effective != {"model": turn["model"], "effort": turn["effort"]}:
+                    raise ValueError("The provider did not confirm the saved turn settings")
+                async with connection.transaction():
+                    await connection.execute(
+                        "UPDATE hangar.thread_turn SET attempted_at=clock_timestamp(),"
+                        "updated_at=clock_timestamp() WHERE id=%s",
+                        (turn["id"],),
+                    )
+                    await self._instance_state(connection, turn, 5)
+            # No pool connection or row lock is held while the model does its work.
+            started = asyncio.Event()
+            native = asyncio.create_task(
+                provider.run_turn(
+                    session,
+                    [{"type": "text", "text": turn["prompt"]}],
+                    str(request_id),
+                    timeout=timeout,
+                    on_started=started.set,
+                )
+            )
+            evidence = asyncio.create_task(started.wait())
+            try:
+                await asyncio.wait({native, evidence}, return_when=asyncio.FIRST_COMPLETED)
+                if started.is_set():
+                    await self._started(turn)
+                result = await native
+                if not started.is_set():
+                    await self._started(turn)
+                await self._complete(turn, result)
+            finally:
+                evidence.cancel()
+                if not native.done():
+                    native.cancel()
+                await asyncio.gather(evidence, native, return_exceptions=True)
+        except ThreadMissing:
+            await self._error(
+                turn,
+                "thread_lost",
+                "The coding tool confirmed permanent thread loss.",
+                terminal=True,
+            )
+        except RequestTimeout:
+            await self._error(
+                turn,
+                "timeout",
+                "The coding tool timed out before confirming a complete result.",
+                kind="timeout",
+            )
+        except asyncio.CancelledError:
+            await self._error(
+                turn, "execution_uncertain", "Hangar stopped before confirming the turn outcome."
+            )
+            raise
+        except Exception:
+            await self._error(
+                turn,
+                "execution_uncertain",
+                "The coding tool could not confirm a complete turn outcome.",
+            )
+        return await self.current(request_id)
+
+    async def _instance_state(self, connection, turn, status):
+        await connection.execute(
+            "UPDATE hangar.agent_instance SET status_id=%s,revision=revision+1,"
+            "observed_at=clock_timestamp(),updated_at=clock_timestamp() "
+            "WHERE id=%s AND ended_at IS NULL",
+            (status, turn["instance_id"]),
+        )
+
+    async def _started(self, turn):
+        async with self.database.transaction() as connection:
+            await connection.execute(
+                "UPDATE hangar.thread_turn SET state_id=2,"
+                "started_at=COALESCE(started_at,clock_timestamp()),"
+                "updated_at=clock_timestamp() WHERE id=%s AND state_id IN (1,2)",
+                (turn["id"],),
+            )
+            await self._instance_state(connection, turn, 3)
+
+    async def _complete(self, turn, result):
+        async with self.database.transaction() as connection:
+            output = await append(
+                connection,
+                turn["conversation_id"],
+                EntryDraft(
+                    kind="result",
+                    actor={"kind": "agent", "id": turn["instance_id"]},
+                    text=result.text,
+                    attachments=[],
+                    provider_turn_ref=result.message_id,
+                ),
+            )
+            await connection.execute(
+                "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
+                "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,"
+                "updated_at=clock_timestamp() WHERE id=%s",
+                (
+                    output["id"],
+                    result.message_id,
+                    result.stop_reason,
+                    Jsonb(result.usage) if result.usage is not None else None,
+                    turn["id"],
+                ),
+            )
+            await self._instance_state(connection, turn, 2)
+
+    async def _error(self, turn, code, text, *, kind="error", terminal=False):
+        async with self.database.transaction() as connection:
+            await connection.execute(
+                "SELECT id FROM hangar.thread_turn WHERE id=%s FOR UPDATE", (turn["id"],)
+            )
+            latest = await read(connection, turn["request_id"], self.settings.node_id)
+            if latest["state"] in ("completed", "rejected") or latest["error_code"]:
+                return
+            output = await append(
+                connection,
+                turn["conversation_id"],
+                EntryDraft(
+                    kind=kind,
+                    actor={"kind": "system"},
+                    text=text,
+                    attachments=[],
+                ),
+            )
+            await connection.execute(
+                "UPDATE hangar.thread_turn SET state_id=%s,output_entry_id=%s,error_code=%s,"
+                "completed_at=CASE WHEN %s THEN clock_timestamp() ELSE NULL END,"
+                "updated_at=clock_timestamp() WHERE id=%s",
+                (5 if terminal else 4, output["id"], code, terminal, turn["id"]),
+            )
+            if terminal:
+                await record_thread_loss(connection, turn["instance_id"], self.settings.node_id)
+            else:
+                await self._instance_state(connection, turn, 5)
+
+    async def recover_interrupted(self):
+        async with self.database.transaction() as connection:
+            turns = await (
+                await connection.execute(
+                    "SELECT t.request_id FROM hangar.thread_turn t "
+                    "JOIN hangar.agent_instance a ON a.id=t.instance_id "
+                    "WHERE a.node_id=%s AND t.state_id IN (1,2) AND t.attempted_at IS NOT NULL",
+                    (self.settings.node_id,),
+                )
+            ).fetchall()
+        for row in turns:
+            turn = await self.current(row["request_id"])
+            await self._error(
+                turn, "execution_uncertain", "Hangar restarted before confirming the turn outcome."
+            )
+
+    async def close(self):
+        tasks = list(self.jobs.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

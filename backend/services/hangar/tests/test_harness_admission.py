@@ -5,43 +5,7 @@ from uuid import uuid4
 
 import pytest
 from hangar.agent_harness.turn import CommanderText, accept_commander_text
-from hangar.agent_registry.spawning import SpawnRequest, reserve
 from wingman_wire.errors import ApiError
-
-
-@pytest.fixture
-async def administrator(creation_job):
-    job = creation_job
-    async with job.database.transaction() as connection:
-        definition = await (
-            await connection.execute(
-                "SELECT t.id AS template_id,r.recommended_harness_id AS harness_id,g.group_id "
-                "FROM hangar.agent_template t JOIN hangar.agent_template_revision r "
-                "ON r.template_id=t.id AND r.revision=t.revision "
-                "JOIN hangar.agent_group_revision g ON g.base_group_id=2 "
-                "WHERE t.code='hangar_administrator'"
-            )
-        ).fetchone()
-        request = SpawnRequest(
-            actor={"kind": "commander"},
-            node_id=job.settings.node_id,
-            label="Administrator",
-            workspace=job.request.workspace,
-            **definition,
-            model="openai/gpt-6.1-sol",
-            effort="low",
-        )
-        reserved = await reserve(connection, request, job.settings)
-        await connection.execute(
-            "INSERT INTO hangar.thread_binding "
-            "(instance_id,node_id,connector_id,provider_thread_ref) "
-            "VALUES (%s,%s,1,'native-admin')",
-            (reserved["instance_id"], job.settings.node_id),
-        )
-        await connection.execute(
-            "UPDATE hangar.agent_instance SET status_id=2 WHERE id=%s", (reserved["instance_id"],)
-        )
-    return reserved["instance_id"]
 
 
 async def test_concurrent_retry_keeps_one_prepared_prompt(creation_job, administrator):

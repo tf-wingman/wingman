@@ -72,6 +72,9 @@ async def apply(commands, instance_id, change, key, if_match):
             replay = await receipt.begin(connection)
             if replay:
                 return replay
+            await connection.execute(
+                "SELECT id FROM hangar.agent_instance WHERE id=%s FOR UPDATE", (instance_id,)
+            )
             current = await commands.directory.read(connection, instance_id)
             if if_match != f'"{fingerprint(current)}"':
                 raise ApiError(
@@ -84,6 +87,15 @@ async def apply(commands, instance_id, change, key, if_match):
                 raise ApiError(
                     409, "instance_not_ready", "This instance has no available live thread"
                 )
+            active = await (
+                await connection.execute(
+                    "SELECT id FROM hangar.thread_turn WHERE instance_id=%s "
+                    "AND state_id IN (1,2,4)",
+                    (instance_id,),
+                )
+            ).fetchone()
+            if active:
+                raise ApiError(409, "turn_pending", "Settings cannot change during a pending turn")
             try:
                 provider, session = await commands.creation.runtime.bind(
                     current["thread_ref"], Path(current["workspace"])
