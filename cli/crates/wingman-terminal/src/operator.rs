@@ -11,7 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct Setting {
     pub key: String,
     pub label: String,
+    #[serde(default)]
     pub effective: Value,
+    #[serde(default)]
     pub pending: Value,
     pub mutable: bool,
     pub restart_required: bool,
@@ -120,4 +122,20 @@ pub fn integer_change(config: &Config, key: &str, text: &str) -> Result<Value> {
         bail!("The value is outside the service's permitted range");
     }
     Ok(json!({ key: value }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redacted_settings_do_not_require_a_secret_value() {
+        let setting: Setting = serde_json::from_value(json!({
+            "key": "credential", "label": "Credential", "mutable": false,
+            "restart_required": true, "configured": true
+        }))
+        .unwrap();
+        assert!(setting.effective.is_null());
+        assert!(setting.pending.is_null());
+    }
 }
