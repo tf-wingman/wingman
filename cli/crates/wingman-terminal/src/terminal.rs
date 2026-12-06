@@ -15,6 +15,9 @@ use std::io::{Stdout, stdout};
 
 pub type Screen = Terminal<CrosstermBackend<Stdout>>;
 
+#[cfg(unix)]
+pub const SUSPEND_SIGNAL: i32 = nix::sys::signal::Signal::SIGTSTP as i32;
+
 pub struct TerminalSession {
     pub screen: Screen,
     mouse: bool,

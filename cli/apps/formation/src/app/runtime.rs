@@ -36,7 +36,9 @@ pub async fn run(arguments: Arguments) -> Result<()> {
     let mut mouse = app.settings.mouse;
     let mut observation = tokio::time::interval(Duration::from_secs(10));
     #[cfg(unix)]
-    let mut suspend = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::from_raw(20))?;
+    let mut suspend = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::from_raw(
+        wingman_terminal::terminal::SUSPEND_SIGNAL,
+    ))?;
     #[cfg(unix)]
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     while !app.quit {
