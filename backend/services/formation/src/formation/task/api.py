@@ -16,6 +16,7 @@ from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
 from formation.task.outcome import Appended, Outcome, append_outcome
 from formation.task.resumption import Resume, Resumed, resume
 from formation.task.stopping import stop
+from formation.task.thread_loss import ReportedLoss, ThreadLoss, report
 from formation.task.views import detail, history
 
 
@@ -88,6 +89,16 @@ def configure(app):
         status, result = await cancel(app.state.database, task_id, body, key)
         app.state.dispatcher.wake.set()
         return representation(request, Resumed.model_validate(result), status=status)
+
+    @router.post("/runtime/thread-losses", response_model=ReportedLoss, status_code=201)
+    async def thread_loss(
+        body: ThreadLoss,
+        request: Request,
+        key: Annotated[str, Header(alias="Idempotency-Key")],
+    ):
+        status, result = await report(app.state.database, body, key)
+        app.state.dispatcher.wake.set()
+        return representation(request, ReportedLoss.model_validate(result), status=status)
 
     @router.get("/tasks/{task_id}/history", response_model=Page[TaskHistoryEntry])
     async def get_history(task_id: UUID, request: Request, query: Annotated[HistoryQuery, Query()]):
