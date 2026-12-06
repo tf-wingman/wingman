@@ -104,3 +104,37 @@ async def test_binding_is_fixed_but_model_can_change_and_ended_identity_cannot_r
         assert connection.execute(
             "SELECT model,end_reason FROM hangar.agent_instance WHERE id=%s", (first,)
         ).fetchone() == ("other-model", "thread_lost")
+
+
+async def test_provider_thread_cannot_move_or_belong_to_two_instances(instance_schema, database):
+    with psycopg.connect(database) as connection:
+        first = insert_instance(connection, instance_schema, 4)
+        second = insert_instance(connection, instance_schema, 4)
+        binding = connection.execute(
+            "INSERT INTO hangar.thread_binding "
+            "(instance_id,node_id,connector_id,provider_thread_ref) "
+            "VALUES (%s,%s,1,'native-session-first') RETURNING id",
+            (first, instance_schema[1]),
+        ).fetchone()[0]
+    with pytest.raises(psycopg.errors.UniqueViolation), psycopg.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO hangar.thread_binding "
+            "(instance_id,node_id,connector_id,provider_thread_ref) "
+            "VALUES (%s,%s,1,'native-session-first')",
+            (second, instance_schema[1]),
+        )
+    with pytest.raises(psycopg.errors.UniqueViolation), psycopg.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO hangar.thread_binding "
+            "(instance_id,node_id,connector_id,provider_thread_ref) "
+            "VALUES (%s,%s,1,'different-native-session')",
+            (first, instance_schema[1]),
+        )
+    for statement in [
+        "UPDATE hangar.thread_binding SET instance_id=%s WHERE id=%s",
+        "UPDATE hangar.thread_binding SET provider_thread_ref=%s WHERE id=%s",
+    ]:
+        with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
+            connection.execute(statement, (second, binding))
+    with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
+        connection.execute("DELETE FROM hangar.thread_binding WHERE id=%s", (binding,))
