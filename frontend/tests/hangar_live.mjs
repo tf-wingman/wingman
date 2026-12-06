@@ -37,6 +37,19 @@ async function saveDefinition() {
 }
 try {
   if (state.phase === "membership") {
+    const adds = [];
+    await page.route(`${state.main.url}/nodes`, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      adds.push({
+        key: route.request().headers()["idempotency-key"],
+        etag: route.request().headers()["if-match"],
+        body: route.request().postDataJSON(),
+      });
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      if (adds.length === 1) return route.abort("connectionreset");
+      await route.fulfill({ response });
+    });
     await page.goto("nodes");
     await expect(page.locator("tbody tr")).toHaveCount(1);
     await page.getByRole("button", { name: "Add node", exact: true }).click();
@@ -81,7 +94,12 @@ try {
       .getByRole("dialog")
       .getByRole("button", { name: "Add node", exact: true })
       .click();
+    await page
+      .getByRole("button", { name: "Retry adding node", exact: true })
+      .click();
     await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 15000 });
+    expect(adds).toHaveLength(2);
+    expect(adds[1]).toEqual(adds[0]);
     await expect(page.locator("tbody tr")).toHaveCount(2);
     const membership = await fetch(`${state.main.url}/nodes`).then((response) =>
       response.json(),
@@ -89,12 +107,14 @@ try {
     expect(membership.items.map((node) => node.id).sort()).toEqual(
       [state.main.id, state.secondary.id].sort(),
     );
+    expect(membership.membership_revision).toBe(2);
     await page.screenshot({ path: `${state.root}/live-nodes.png` });
     writeFileSync(
       `${state.root}/membership-browser.json`,
       JSON.stringify({
         secondary_id: state.secondary.id,
         membership_revision: membership.membership_revision,
+        lost_response_replayed: true,
       }),
     );
   } else if (state.phase === "catalog") {

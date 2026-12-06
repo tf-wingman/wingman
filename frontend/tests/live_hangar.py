@@ -1,5 +1,6 @@
 """Browser acceptance against genuine SSH/host/workspace namespaces on one machine."""
 
+import argparse
 import asyncio
 import json
 import os
@@ -242,6 +243,9 @@ def lose_worker_thread(fleet, worker):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--membership-only", action="store_true")
+    options = parser.parse_args()
     server = os.environ["WINGMAN_TEST_DATABASE_URL"]
     directory = Path("/srv/build/wingman-implementation")
     directory.mkdir(parents=True, exist_ok=True)
@@ -279,6 +283,19 @@ def main():
         threading.Thread(target=web.serve_forever, daemon=True).start()
         membership = browser(fleet, "membership")
         assert membership["secondary_id"] == fleet.secondary["id"]
+        if options.membership_only:
+            (root / "qualification.json").write_text(
+                json.dumps(
+                    {
+                        "scope": "two host/workspace namespaces on one physical machine",
+                        "web_base": WEB_BASE,
+                        "membership": membership,
+                    },
+                    indent=2,
+                )
+            )
+            print(f"Hangar web membership artifacts: {root}", flush=True)
+            return
         creator = fleet.spawn(fleet.main, "Web Coordinator", "hangar_administrator", "coordinator")
         coordinator = fleet.spawn(
             fleet.secondary, "Web Secondary Coordinator", "hangar_administrator", "coordinator"
