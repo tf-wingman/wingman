@@ -142,3 +142,17 @@ script adds real PTYs, isolated attached tmux, all 24 theme/depth combinations,
 ```sh
 uv run cli/tests/hangar_terminal_release.py --binary /path/to/wingman-hangar --report-directory /tmp/wingman-hangar-release
 ```
+
+For actual service integration, use a disposable PostgreSQL server and the
+backend workspace:
+
+```sh
+uv run --project backend --all-packages --with pexpect --with pyte cli/tests/hangar_live_acceptance.py --binary /path/to/wingman-hangar
+```
+
+Set `WINGMAN_TEST_DATABASE_URL` to a test administrator DSN first. This creates
+and removes its own database, service processes, TLS material, SSH daemons,
+OpenCode threads and Main/Secondary host/workspace namespaces. It performs real
+SSH admission, catalog changes, one model-backed Task, Conversation search,
+node Config, telemetry and retirement. Both nodes run on one physical machine;
+it does not qualify physical two-computer deployment.
