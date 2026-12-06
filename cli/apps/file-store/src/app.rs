@@ -49,6 +49,7 @@ pub enum Action {
     MoreNames,
     FirstNames,
     Alias(String),
+    Palette,
     Edit(FormAction),
 }
 
@@ -87,6 +88,7 @@ pub struct App {
     pub section: usize,
     pub navigation: bool,
     pub help: bool,
+    pub action_palette: Option<usize>,
     pub status: String,
     pub error: Option<String>,
     pub filters: Filters,
@@ -158,6 +160,7 @@ impl App {
             section: 0,
             navigation: false,
             help: false,
+            action_palette: None,
             status: "Connecting…".into(),
             error: None,
             filters: Filters::default(),
@@ -568,7 +571,11 @@ impl App {
     }
 
     pub fn action(&mut self, action: Action) {
+        if action != Action::Palette {
+            self.action_palette = None;
+        }
         match action {
+            Action::Palette => self.action_palette = Some(0),
             Action::Alias(name) => self.active_alias = Some(name),
             Action::MoreNames => {
                 if let Some(cursor) = self
@@ -892,6 +899,27 @@ impl App {
         if let Some(form) = &mut self.form {
             if let Some(action) = form.key(key) {
                 self.action(Action::Edit(action));
+            }
+            self.dirty = true;
+            return;
+        }
+        if control && key.code == KeyCode::Char('p') {
+            self.action(Action::Palette);
+            return;
+        }
+        if let Some(index) = self.action_palette {
+            match key.code {
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.action_palette = Some((index + 1) % crate::view::COMMANDS.len())
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.action_palette = Some(
+                        (index + crate::view::COMMANDS.len() - 1) % crate::view::COMMANDS.len(),
+                    )
+                }
+                KeyCode::Enter => self.action(crate::view::COMMANDS[index].1.clone()),
+                KeyCode::Esc => self.action_palette = None,
+                _ => {}
             }
             self.dirty = true;
             return;

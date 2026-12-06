@@ -9,6 +9,20 @@ use wingman_terminal::text::{cell, inert};
 use wingman_terminal::theme::Palette;
 
 pub const NAVIGATION: [&str; 4] = ["Files", "Config", "Commander", "Connection"];
+pub const COMMANDS: [(&str, Action); 12] = [
+    ("Files", Action::Navigate(0)),
+    ("Config", Action::Navigate(1)),
+    ("Commander", Action::Navigate(2)),
+    ("Connection", Action::Navigate(3)),
+    ("Filters", Action::Filter),
+    ("Refresh / reconnect", Action::Refresh),
+    ("Download selected original", Action::Download),
+    ("Cancel active download", Action::CancelTransfer),
+    ("Edit remote preview cap", Action::ConfigEdit),
+    ("Retry pending Config command", Action::ConfigApply),
+    ("Help", Action::Help),
+    ("Quit", Action::Quit),
+];
 
 pub fn button(
     frame: &mut Frame,
@@ -112,6 +126,37 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         let area = centered(frame.area(), 76, 18);
         frame.render_widget(Clear, area);
         frame.render_widget(Paragraph::new("j/k or arrows  Move selection / scroll details\nEnter          Open file\nTab            Switch list / inspector\nPage Up/Down   Previous / next page\nHome/End       First / last row\nr              Refresh / reconnect\nm              Navigation\nEsc            Close details / help\nq or Ctrl-C    Quit\nCtrl-Z         Suspend and restore terminal\n\nMouse: click a row; wheel scrolls.\n? or Esc closes help.").block(Block::bordered().title("Help")).style(palette.base()).wrap(Wrap { trim: false }), area);
+    }
+    if let Some(index) = app.action_palette {
+        app.hits.clear();
+        let area = centered(frame.area(), 52, 15);
+        frame.render_widget(Clear, area);
+        let items = COMMANDS.iter().map(|(label, _)| ListItem::new(*label));
+        let list = List::new(items)
+            .block(Block::bordered().title("Actions · Enter / Esc"))
+            .style(palette.base())
+            .highlight_style(palette.selected())
+            .highlight_symbol("› ");
+        frame.render_stateful_widget(
+            list,
+            area,
+            &mut ListState::default().with_selected(Some(index)),
+        );
+        for (index, (_, action)) in COMMANDS
+            .iter()
+            .enumerate()
+            .take(area.height.saturating_sub(2) as usize)
+        {
+            app.hits.push(HitTarget {
+                area: Rect::new(
+                    area.x + 1,
+                    area.y + 1 + index as u16,
+                    area.width.saturating_sub(2),
+                    1,
+                ),
+                action: action.clone(),
+            });
+        }
     }
     if let Some(form) = &app.form {
         let area = centered(frame.area(), 78, (form.fields.len() as u16 * 2 + 5).min(23));
