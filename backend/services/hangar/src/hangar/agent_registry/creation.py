@@ -8,6 +8,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 from wingman_wire.models import ErrorBody
 
+from hangar.agent_registry.capabilities import observe
 from hangar.agent_registry.instances import InstanceDirectory
 from hangar.agent_registry.lifecycle import record_thread_loss
 from hangar.coding_agent_connector.opencode import ThreadMissing, UnsupportedSetting
@@ -212,24 +213,6 @@ class InstanceCreation:
                     "observed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=%s",
                     (effective["model"], effective["effort"], instance_id),
                 )
-                model = effective["model"]
-                await connection.execute(
-                    "INSERT INTO hangar.connector_observation "
-                    "(node_id,connector_id,supported_settings,capabilities) VALUES (%s,1,%s,%s)",
-                    (
-                        self.settings.node_id,
-                        Jsonb([{"model": model, "efforts": sorted(session.choices("effort"))}]),
-                        Jsonb(
-                            {
-                                "agent": provider.info.get("agentInfo"),
-                                "agent_capabilities": provider.info.get("agentCapabilities", {}),
-                                "steering": (
-                                    (provider.info.get("_meta") or {}).get("steering") or {}
-                                ).get("supported", False),
-                                "models_offered": sorted(session.choices("model")),
-                            }
-                        ),
-                    ),
-                )
+                await observe(connection, self.settings.node_id, provider, session, effective)
                 body = await self.directory.read(connection, instance_id)
                 return await self.result(connection, job, 201, body)
