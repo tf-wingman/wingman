@@ -30,6 +30,7 @@ impl App {
                     | Action::AddNode
                     | Action::RemoveNode
                     | Action::CatalogOpen(_)
+                    | Action::MetricDrill(_)
                     | Action::Configuration(ConfigAction::Targets | ConfigAction::SelectTarget(_))
             );
         if !leaving || !self.configuration.locked() {

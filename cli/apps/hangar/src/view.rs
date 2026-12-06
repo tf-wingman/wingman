@@ -3,6 +3,7 @@
 use crate::app::{Action, App};
 
 mod catalog_view;
+mod commander_view;
 mod config_view;
 use crate::membership::{self, Probe};
 use crate::model::{Record, reference};
@@ -155,6 +156,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         directory(frame, app, areas.body, palette);
     } else if app.section == 5 {
         config_view::draw(frame, app, areas.body, palette);
+    } else if app.section == 6 {
+        commander_view::draw(frame, app, areas.body, palette);
     } else {
         operator(frame, app, areas.body, palette);
     }
@@ -894,67 +897,19 @@ fn operator(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
     };
     toolbar(frame, app, rows[1], controls, palette);
     app.detail_area = rows[2];
-    let mut text = match app.section {
-        6 => app
-            .commander
+    let mut text = format!(
+        "Profile: {}\nEndpoint: {}\nCluster CA: {}\nTheme: {}\nMouse: {}\nMotion: {}\n\nExplicit URL overrides remain temporary until Save profile.",
+        app.profile_name,
+        app.settings.url.as_deref().unwrap_or("Not set"),
+        app.settings
+            .ca_file
             .as_ref()
-            .map(|commander| {
-                format!(
-                    "Observed: {}\n\n{}\n\nDaily (UTC):\n{}",
-                    commander.as_of,
-                    commander
-                        .metrics
-                        .iter()
-                        .map(|metric| format!(
-                            "{}: {} {} · {}",
-                            metric.code,
-                            metric
-                                .value
-                                .map(|value| value.to_string())
-                                .unwrap_or_else(|| "Unknown".into()),
-                            metric.unit,
-                            metric.state
-                        ))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                    commander
-                        .daily
-                        .iter()
-                        .map(|day| format!(
-                            "{}: {}",
-                            day.date,
-                            day.metrics
-                                .iter()
-                                .map(|metric| format!(
-                                    "{}={}",
-                                    metric.code,
-                                    metric
-                                        .value
-                                        .map(|value| value.to_string())
-                                        .unwrap_or_else(|| "Unknown".into())
-                                ))
-                                .collect::<Vec<_>>()
-                                .join(" · ")
-                        ))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                )
-            })
-            .unwrap_or_else(|| "Loading Commander…".into()),
-        _ => format!(
-            "Profile: {}\nEndpoint: {}\nCluster CA: {}\nTheme: {}\nMouse: {}\nMotion: {}\n\nExplicit URL overrides remain temporary until Save profile.",
-            app.profile_name,
-            app.settings.url.as_deref().unwrap_or("Not set"),
-            app.settings
-                .ca_file
-                .as_ref()
-                .map(|path| path.display().to_string())
-                .unwrap_or_else(|| "Host trust".into()),
-            app.settings.theme,
-            app.settings.mouse,
-            app.settings.motion
-        ),
-    };
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "Host trust".into()),
+        app.settings.theme,
+        app.settings.mouse,
+        app.settings.motion,
+    );
     if let Some(error) = &app.error {
         text.push_str(&format!("\n\nLast operation failed:\n{error}"));
     }

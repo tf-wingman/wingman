@@ -56,12 +56,13 @@ pub enum Action {
     CatalogOpen(catalog::Mode),
     Catalog(catalog::Action),
     Configuration(config::Action),
+    MetricDrill(String),
     Edit(FormAction),
 }
 
 enum IoKind {
     Connected(Box<Result<(ServiceClient, Meta)>>),
-    Commander(Box<Result<Commander>>),
+    Commander(u64, Box<Result<Commander>>),
 }
 struct IoReply {
     epoch: u64,
@@ -128,6 +129,7 @@ pub struct App {
     epoch: u64,
     io_job: Option<JoinHandle<()>>,
     operator_job: Option<JoinHandle<()>>,
+    operator_generation: u64,
     io_sender: mpsc::Sender<IoReply>,
     directory_sender: mpsc::Sender<directory::Reply>,
     transcript_sender: mpsc::Sender<transcript::Reply>,
@@ -212,6 +214,7 @@ impl App {
             epoch: 0,
             io_job: None,
             operator_job: None,
+            operator_generation: 0,
             io_sender,
             directory_sender,
             transcript_sender,
@@ -243,6 +246,7 @@ impl App {
 
     fn connect(&mut self, retain: bool) {
         self.epoch += 1;
+        self.operator_generation += 1;
         if let Some(job) = self.io_job.take() {
             job.abort();
         }
@@ -309,6 +313,10 @@ impl App {
         if reply.epoch != self.epoch {
             return;
         }
+        if matches!(&reply.result, IoKind::Commander(generation, _) if *generation != self.operator_generation)
+        {
+            return;
+        }
         self.loading = false;
         match reply.result {
             IoKind::Connected(result) => match *result {
@@ -353,14 +361,22 @@ impl App {
                     }
                 }
             },
-            IoKind::Commander(result) => match *result {
+            IoKind::Commander(_, result) => match *result {
                 Ok(commander) => {
                     self.commander = Some(commander);
                     self.error = None;
+                    self.retry_at = None;
+                    self.retry_delay = Duration::from_secs(1);
                 }
-                Err(error) => self.error = Some(format!("{error:#}")),
+                Err(error) => {
+                    if retryable(&error) {
+                        self.retry_later();
+                    }
+                    self.error = Some(format!("{error:#}"));
+                }
             },
         }
+        self.pointer.clear();
         self.dirty = true;
     }
 
@@ -383,10 +399,12 @@ impl App {
             if let Some(job) = self.operator_job.take() {
                 job.abort();
             }
-            let (sender, epoch) = (self.io_sender.clone(), self.epoch);
+            self.operator_generation += 1;
+            let (sender, epoch, generation) =
+                (self.io_sender.clone(), self.epoch, self.operator_generation);
             self.loading = true;
             self.operator_job = Some(tokio::spawn(async move {
-                let result = IoKind::Commander(Box::new(client.get("commander").await));
+                let result = IoKind::Commander(generation, Box::new(client.get("commander").await));
                 let _ = sender.send(IoReply { epoch, result }).await;
             }));
         }
@@ -760,6 +778,7 @@ impl App {
                     if let Some(job) = self.operator_job.take() {
                         job.abort();
                     }
+                    self.operator_generation += 1;
                     self.search_hits = None;
                     if index != 5 {
                         self.configuration.cancel_read();
@@ -1023,6 +1042,21 @@ impl App {
                 Action::CatalogOpen(mode) => self.open_catalog(mode)?,
                 Action::Catalog(action) => self.catalog_action(action)?,
                 Action::Configuration(action) => self.config_action(action)?,
+                Action::MetricDrill(code) => {
+                    let view = self.commander.as_ref().ok_or_else(|| {
+                        anyhow::anyhow!("Load Commander before opening a measurement")
+                    })?;
+                    let (collection, filters) = crate::commander::drilldown(view, &code)?;
+                    self.directories
+                        .get_mut(&collection)
+                        .unwrap()
+                        .filter(filters);
+                    let index = Collection::ALL
+                        .iter()
+                        .position(|item| *item == collection)
+                        .unwrap();
+                    self.action(Action::Navigate(index));
+                }
                 Action::Edit(FormAction::Submit) => self.submit_form()?,
                 Action::Edit(FormAction::Cancel) => self.action(Action::Back),
                 Action::Edit(FormAction::Focus(index)) => {
