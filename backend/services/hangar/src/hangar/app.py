@@ -21,6 +21,7 @@ from hangar.agent_registry.preflight import NodePreflight
 from hangar.agent_registry.thread_loss_reporter import ThreadLossReporter
 from hangar.coding_agent_connector.runtime import OpenCodeRuntime
 from hangar.conversation import api as conversation_api
+from hangar.shared_memory import api as memory_api
 from hangar.task_delivery.connection import FormationConnection
 
 
@@ -29,6 +30,7 @@ def configure(app):
     node_api.configure(app)
     instance_api.configure(app)
     conversation_api.configure(app)
+    memory_api.configure(app)
 
 
 @asynccontextmanager
