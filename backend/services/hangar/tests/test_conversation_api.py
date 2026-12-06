@@ -133,6 +133,23 @@ def test_transcript_pages_around_before_after_and_late_task_link(transcript):
         anchored = client.get(route, params={"limit": 3, "around": 6, "snapshot": snapshot})
         assert sequences(anchored) == [5, 6, 7]
         entry = anchored.json()["items"][1]
+        by_identity = client.get(
+            route,
+            params={"limit": 3, "around_entry_id": entry["id"], "snapshot": snapshot},
+        )
+        assert by_identity.json() == anchored.json()
+        assert client.get(route, params={"around_entry_id": str(uuid4())}).status_code == 404
+        assert (
+            client.get(route, params={"around_entry_id": entry["id"], "around": 6}).status_code
+            == 422
+        )
+        assert (
+            client.get(
+                route,
+                params={"around_entry_id": entry["id"], "cursor": first.json()["next_cursor"]},
+            ).status_code
+            == 422
+        )
         assert entry["actor"] == {"kind": "agent", "id": str(data.job.instance_id)}
         assert entry["actor_label"] == "Coordinator" and entry["text"] == "message 6"
         assert entry["attachments"] == [{"hash": "a" * 64, "filename": "original-name.txt"}]

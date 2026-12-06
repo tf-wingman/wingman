@@ -44,6 +44,7 @@ class EntryWindow(WireModel):
 class WindowQuery(WireModel):
     limit: int = Field(default=50, ge=1, le=100)
     around: int | None = Field(default=None, ge=1)
+    around_entry_id: UUID | None = None
     before: int | None = Field(default=None, ge=1)
     after: int | None = Field(default=None, ge=0)
     snapshot: UUID | None = None
@@ -51,7 +52,10 @@ class WindowQuery(WireModel):
 
     @model_validator(mode="after")
     def one_anchor(self):
-        anchors = sum(value is not None for value in (self.around, self.before, self.after))
+        anchors = sum(
+            value is not None
+            for value in (self.around, self.around_entry_id, self.before, self.after)
+        )
         if anchors > 1 or (self.cursor and anchors):
             raise ValueError("Use one transcript anchor or a cursor")
         return self

@@ -75,11 +75,22 @@ async def window(database, connection, cluster_id, conversation_id, query):
     elif after is not None:
         start = bisect_right(sequences, after)
         end = min(size, start + limit)
-    elif query.around is not None:
-        anchor = bisect_left(sequences, query.around)
-        if anchor == size or sequences[anchor] != query.around:
+    elif query.around is not None or query.around_entry_id is not None:
+        anchor = (
+            next(
+                (
+                    index
+                    for index, row in enumerate(records)
+                    if str(row["id"]) == str(query.around_entry_id)
+                ),
+                size,
+            )
+            if query.around_entry_id is not None
+            else bisect_left(sequences, query.around)
+        )
+        if anchor == size or (query.around is not None and sequences[anchor] != query.around):
             raise ApiError(
-                404, "unknown_anchor", "Transcript sequence does not exist in this snapshot"
+                404, "unknown_anchor", "Transcript entry does not exist in this snapshot"
             )
         start = min(max(0, anchor - limit // 2), max(0, size - limit))
         end = min(size, start + limit)

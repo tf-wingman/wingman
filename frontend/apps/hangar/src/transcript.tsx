@@ -96,7 +96,9 @@ function Transcript({ id }: { id: string }) {
   const cursor = search.get("window");
   const anchor = search.get("entry");
   if (cursor) query.set("cursor", cursor);
-  else if (anchor && !search.get("latest")) query.set("around", anchor);
+  else if (anchor && !search.get("latest")) {
+    query.set(/^[1-9]\d*$/.test(anchor) ? "around" : "around_entry_id", anchor);
+  }
   const path = `conversations/${id}/entries?${query}`;
   const transcript = useQuery({
     queryKey: [api.base, path, generation],
@@ -115,8 +117,11 @@ function Transcript({ id }: { id: string }) {
     if (!transcript.data || !anchor || cursor || search.get("latest")) return;
     const identity = `${id}/${anchor}/${generation}`;
     if (didAnchor.current !== identity) {
+      const entry = transcript.data.items.find(
+        (value) => String(value.sequence) === anchor || value.id === anchor,
+      );
       document
-        .getElementById(`entry-${anchor}`)
+        .getElementById(`entry-${entry?.sequence}`)
         ?.scrollIntoView({ block: "center" });
       didAnchor.current = identity;
     }
@@ -205,7 +210,9 @@ function Transcript({ id }: { id: string }) {
             <TranscriptEntry
               key={entry.id}
               entry={entry}
-              anchored={String(entry.sequence) === anchor}
+              anchored={
+                String(entry.sequence) === anchor || entry.id === anchor
+              }
             />
           ))}
           <div className="pagination">

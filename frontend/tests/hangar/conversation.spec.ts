@@ -17,6 +17,7 @@ import type {
 const conversationId = instances[1].conversation_id!;
 const taskId = "019b2a9e-c600-7000-8000-000000000601";
 const taskEntryId = "019b2a9e-c600-7000-8000-000000000602";
+const conversationEntryId = "019b2a9e-c600-7000-8000-000000000603";
 const text =
   "Repeated stored message.\n  spacing preserved <script>alert(1)</script>";
 const at = "2026-12-06T08:00:00Z";
@@ -91,11 +92,16 @@ async function conversationsFixture(page: Page) {
       const [direction, anchor, frozen] = cursor?.split("-") || [];
       const maximum = frozen ? Number(frozen) : state.latest;
       let start = Math.max(1, maximum - limit + 1);
-      if (url.searchParams.has("around"))
+      if (
+        url.searchParams.has("around") ||
+        url.searchParams.has("around_entry_id")
+      )
         start = Math.min(
           Math.max(
             1,
-            Number(url.searchParams.get("around")) - Math.floor(limit / 2),
+            (url.searchParams.has("around_entry_id")
+              ? 60
+              : Number(url.searchParams.get("around"))) - Math.floor(limit / 2),
           ),
           Math.max(1, maximum - limit + 1),
         );
@@ -110,7 +116,7 @@ async function conversationsFixture(page: Page) {
         (_, index) => {
           const sequence = start + index;
           return {
-            id: `entry-${sequence}`,
+            id: sequence === 60 ? conversationEntryId : `entry-${sequence}`,
             sequence,
             kind: sequence === 60 ? "question" : "result",
             at,
@@ -246,6 +252,24 @@ for (const theme of themes) {
     ).toHaveAttribute("aria-current", "true");
   });
 }
+
+test("a cross-service entry UUID opens the exact transcript entry after reload", async ({
+  page,
+}) => {
+  const state = await conversationsFixture(page);
+  await page.goto(
+    `conversations/${conversationId}?entry=${conversationEntryId}`,
+  );
+  await expect(page.locator("#entry-60")).toHaveClass(/is-anchor/);
+  await expect(page.locator("#entry-60")).toBeInViewport();
+  expect(
+    state.requests.some(
+      (url) => url.searchParams.get("around_entry_id") === conversationEntryId,
+    ),
+  ).toBe(true);
+  await page.reload();
+  await expect(page.locator("#entry-60")).toHaveClass(/is-anchor/);
+});
 
 test("an initially empty Conversation reports its first arriving entry without replacing the empty snapshot", async ({
   page,
