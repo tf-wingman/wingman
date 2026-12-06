@@ -48,7 +48,7 @@ class DispatchHub:
             if previous:
                 try:
                     await previous.socket.close(code=1000, reason="Connection replaced")
-                except (OSError, RuntimeError):
+                except OSError, RuntimeError:
                     pass
             while True:
                 frame = FRAME_ADAPTER.validate_json(await socket.receive_text())
