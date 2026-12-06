@@ -4,7 +4,7 @@ from psycopg.types.json import Jsonb
 from wingman_wire.errors import ApiError
 from wingman_wire.protocol import Delivery
 
-from formation.scheduling_dispatch import updates
+from formation.scheduling_dispatch import notices, updates
 from formation.task.lifecycle import WORKING_STATUS
 
 
@@ -27,6 +27,8 @@ async def delivery(database, node_id, report: Delivery, generation=None):
                 raise ApiError(
                     409, "connection_replaced", "Delivery connection is no longer current"
                 )
+        if await notices.delivery(connection, node_id, report):
+            return
         row = await (
             await connection.execute(
                 "SELECT d.*,t.status_id AS task_status,t.active_dispatch_id,t.latest_sequence,"

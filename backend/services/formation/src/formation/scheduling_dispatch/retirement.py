@@ -55,6 +55,12 @@ async def blockers(connection, node_id):
     ]
     for table, query in [
         (
+            "notice",
+            "SELECT d.id,t.original_payload->>'title' AS label FROM formation.task_notice d "
+            "JOIN formation.task t ON t.id=d.task_id "
+            "WHERE d.node_id=%s AND d.state_id IN (1,2,3,5) ORDER BY d.id",
+        ),
+        (
             "dispatch",
             "SELECT d.id,t.original_payload->>'title' AS label FROM formation.dispatch d "
             "JOIN formation.task t ON t.id=d.task_id "

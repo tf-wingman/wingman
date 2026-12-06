@@ -12,7 +12,7 @@ from wingman_wire.errors import ApiError
 from wingman_wire.http import representation
 from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Register, Stopped
 
-from formation.scheduling_dispatch import backlog, registry, retirement, stops, updates
+from formation.scheduling_dispatch import backlog, notices, registry, retirement, stops, updates
 from formation.task.execution import delivery
 from formation.task.replacement import release_ready
 from formation.task.stopping import expire
@@ -101,6 +101,8 @@ class DispatchHub:
             await asyncio.gather(*(self._send(*item) for item in control))
             steering = await updates.ready(self.database, peers)
             await asyncio.gather(*(self._send(*item) for item in steering))
+            followed = await notices.ready(self.database, peers)
+            await asyncio.gather(*(self._send(*item) for item in followed))
             outgoing = await backlog.ready(
                 self.database,
                 peers,

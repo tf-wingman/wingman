@@ -7,6 +7,7 @@ from wingman_wire.errors import ApiError
 from wingman_wire.models import Actor, WireModel
 
 from formation.project.record import MEMBERSHIP_LOCK
+from formation.scheduling_dispatch.retirement import require_unfenced
 from formation.task.control import require_actor
 
 
@@ -61,6 +62,7 @@ async def set_following(database, task_id, agent_id, request, key, *, following)
                 raise ApiError(
                     409, "node_fenced", "The follower's node is unavailable for new work"
                 )
+            await require_unfenced(connection, agent["node_id"])
             if agent["base_group_id"] == 4:
                 bound = await (
                     await connection.execute(
