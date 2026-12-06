@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use wingman_terminal::shell::{HitTarget, Shell};
-use wingman_terminal::text::{cell, inert};
+use wingman_terminal::text::{cell, inert, padded};
 use wingman_terminal::theme::Palette;
 
 pub const NAVIGATION: [&str; 4] = ["Files", "Config", "Commander", "Connection"];
@@ -248,15 +248,14 @@ fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
                         });
                         let name_width = panes[0].width.saturating_sub(27) as usize;
                         ListItem::new(format!(
-                            "{:<width$} {:>10} {}",
-                            cell(&file.display_name, name_width),
+                            "{} {:>10} {}",
+                            padded(&file.display_name, name_width),
                             file.bytes,
                             if file.availability == "available" {
                                 "[ready]"
                             } else {
                                 "[missing]"
-                            },
-                            width = name_width
+                            }
                         ))
                     })
                     .collect()
@@ -374,7 +373,7 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         "{}\n{}\n\nSHA-256\n{}\n\n{} bytes · {}\nStored UTC: {}\n\nNames ({})\n{}\n\nPreview\n{}",
         inert(app.active_alias.as_deref().unwrap_or(&file.display_name)),
         inert(&file.availability),
-        file.hash,
+        inert(&file.hash),
         file.bytes,
         inert(&file.media_type),
         inert(&file.first_stored_at),
@@ -443,7 +442,8 @@ fn configuration(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette)
     if let Some(version) = &app.config.version {
         text.push_str(&format!(
             "Revision {} · observed {}\n\n",
-            version.data.revision, version.data.observed_at
+            version.data.revision,
+            inert(&version.data.observed_at)
         ));
         for setting in &version.data.settings {
             text.push_str(&format!(

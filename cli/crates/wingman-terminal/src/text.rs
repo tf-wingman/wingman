@@ -32,6 +32,12 @@ pub struct TextInput {
     cursor: usize,
 }
 
+pub fn padded(text: &str, width: usize) -> String {
+    let mut output = cell(text, width);
+    output.push_str(&" ".repeat(width.saturating_sub(UnicodeWidthStr::width(output.as_str()))));
+    output
+}
+
 impl TextInput {
     pub fn text(&self) -> &str {
         &self.text
@@ -158,6 +164,7 @@ mod tests {
     fn clipping_preserves_wide_and_combining_graphemes() {
         assert_eq!(cell("界e\u{301}x", 3), "界e\u{301}");
         assert_eq!(cell("界", 1), "");
+        assert_eq!(padded("界e\u{301}", 5), "界e\u{301}  ");
     }
 
     #[test]
