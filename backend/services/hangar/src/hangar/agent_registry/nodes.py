@@ -1,5 +1,6 @@
 """Stored membership is shared; a Secondary cannot admit itself by starting."""
 
+import socket
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -77,7 +78,7 @@ class NodeDirectory:
                         settings.ssh_host,
                         settings.ssh_port,
                         self.local_endpoint,
-                        settings.ssh_host,
+                        socket.gethostname(),
                     ),
                 )
             local = await (
@@ -88,10 +89,8 @@ class NodeDirectory:
             if local and (
                 local["cluster_id"] != settings.cluster_id
                 or local["ssh_user"] != settings.ssh_user
-                or local["ssh_host"].lower() != settings.ssh_host.lower()
-                or local["ssh_port"] != settings.ssh_port
+                or local["identity_host"].lower() != socket.gethostname().lower()
                 or local["role_id"] != (1 if settings.node_role == "main" else 2)
-                or local["https_base"].rstrip("/") != self.local_endpoint.rstrip("/")
                 or local["deleted_at"] is not None
             ):
                 raise RuntimeError("Configured node identity conflicts with stored membership")

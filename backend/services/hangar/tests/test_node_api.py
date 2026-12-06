@@ -21,6 +21,7 @@ def node_settings(tmp_path, monkeypatch, database, cluster_id, node_id, role, ho
 
 
 def test_directory_from_either_member_and_conditionals(database, tmp_path, monkeypatch):
+    monkeypatch.setattr("hangar.agent_registry.nodes.socket.gethostname", lambda: "main")
     cluster_id, main_id, secondary_id = uuid4(), uuid4(), uuid4()
     main = node_settings(tmp_path, monkeypatch, database, cluster_id, main_id, "main", "main")
     secondary = node_settings(
@@ -56,6 +57,7 @@ def test_directory_from_either_member_and_conditionals(database, tmp_path, monke
         assert client.get(base + f"/{uuid4()}").status_code == 404
         assert client.get(base + "?unexpected=value").status_code == 422
         expected = client.get(base).json()["items"]
+    monkeypatch.setattr("hangar.agent_registry.nodes.socket.gethostname", lambda: "secondary")
     with TestClient(create_app(*secondary)) as client:
         assert client.get(base).json()["items"] == expected
         assert client.get(f"{base}/{main_id}").json()["role"] == "main"
