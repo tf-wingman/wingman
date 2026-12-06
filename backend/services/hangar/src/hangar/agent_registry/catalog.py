@@ -165,7 +165,23 @@ class Catalog:
                     "compatible_template_ids": [member["template_id"] for member in members],
                     "source_id": entity["source_id"],
                     "source_revision": entity["source_revision"],
-                    "live_usage": 0,
+                    "live_usage": (
+                        await (
+                            await connection.execute(
+                                sql.SQL(
+                                    "SELECT count(*) AS count FROM hangar.agent_instance a "
+                                    "JOIN {} r ON r.id=a.{} WHERE r.{}=%s AND a.ended_at IS NULL"
+                                ).format(
+                                    sql.Identifier("hangar", revision_table),
+                                    sql.Identifier(
+                                        "group_revision_id" if is_group else "harness_revision_id"
+                                    ),
+                                    sql.Identifier(owner_key),
+                                ),
+                                (entity["id"],),
+                            )
+                        ).fetchone()
+                    )["count"],
                 }
                 if is_group:
                     base = await (

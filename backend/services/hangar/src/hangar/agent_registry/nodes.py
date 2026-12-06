@@ -109,6 +109,8 @@ class NodeDirectory:
         rows = await (
             await connection.execute(
                 "SELECT n.*,r.code AS role,c.membership_revision,o.observed_at,"
+                "(SELECT count(*) FROM hangar.agent_instance i "
+                "WHERE i.node_id=n.id AND i.ended_at IS NULL) AS instance_count,"
                 "s.code AS reachability FROM hangar.node n "
                 "JOIN hangar.cluster c ON c.id=n.cluster_id "
                 "JOIN hangar.node_role r ON r.id=n.role_id "
@@ -139,7 +141,7 @@ class NodeDirectory:
                     https_base=row["https_base"],
                     reachability=state,
                     observed_at=row["observed_at"],
-                    instance_count=0,
+                        instance_count=row["instance_count"],
                     membership_revision=row["membership_revision"],
                     revision=row["revision"],
                     retired_at=row["deleted_at"],

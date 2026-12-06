@@ -4,7 +4,10 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from hangar.agent_registry.catalog import Catalog
+from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.seed import seed_catalog
+from wingman_wire.settings import Settings
 
 
 @pytest.fixture
@@ -189,3 +192,41 @@ async def test_conversation_preserves_repeated_text_and_one_input_per_dispatch(
             "WHERE conversation_id=%s ORDER BY sequence",
             (conversation_id,),
         ).fetchall() == [(1, "Repeat exactly"), (2, "Repeat exactly")]
+
+
+async def test_directory_usage_counts_only_non_ended_instances(
+    instance_schema, database, hangar_db
+):
+    with psycopg.connect(database) as connection:
+        first = insert_instance(connection, instance_schema, 4)
+        insert_instance(connection, instance_schema, 4)
+    settings = Settings(
+        service="hangar",
+        deployment_id=uuid4(),
+        deployment_label="Main",
+        node_id=instance_schema[1],
+        cluster_id=instance_schema[0],
+        node_role="main",
+        ssh_user="owner",
+        ssh_host="main",
+        database={"dsn_env": "WINGMAN_HANGAR_TEST_DSN"},
+    )
+    directory = NodeDirectory(hangar_db, settings)
+    async with hangar_db.transaction() as connection:
+        groups = await Catalog().read(connection, "groups")
+        profiles = await Catalog().read(connection, "harnesses")
+        assert next(group for group in groups if group["base_group"] == "drone")["live_usage"] == 2
+        assert sum(profile["live_usage"] for profile in profiles) == 2
+        assert (await directory.read(connection))[0]["instance_count"] == 2
+    with psycopg.connect(database) as connection:
+        connection.execute(
+            "UPDATE hangar.agent_instance SET status_id=6,ended_at=now(),"
+            "end_reason='thread_lost' WHERE id=%s",
+            (first,),
+        )
+    async with hangar_db.transaction() as connection:
+        groups = await Catalog().read(connection, "groups")
+        profiles = await Catalog().read(connection, "harnesses")
+        assert next(group for group in groups if group["base_group"] == "drone")["live_usage"] == 1
+        assert sum(profile["live_usage"] for profile in profiles) == 1
+        assert (await directory.read(connection))[0]["instance_count"] == 1
