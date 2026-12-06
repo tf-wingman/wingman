@@ -18,7 +18,15 @@ from formation.task.models import ConversationRef, TaskStatus
 
 class Outcome(WireModel):
     actor: Actor
-    kind: Literal["done", "failed", "submitted", "findings_submitted", "fix_submitted", "paused"]
+    kind: Literal[
+        "done",
+        "failed",
+        "submitted",
+        "findings_submitted",
+        "fix_submitted",
+        "paused",
+        "provider_safety_stop",
+    ]
     role: Role
     start_dispatch_id: UUID
     conversation_ref: ConversationRef
@@ -29,8 +37,11 @@ class Outcome(WireModel):
     def worker_decision(self):
         if self.actor.kind != "agent":
             raise ValueError("The acting worker submits its outcome")
-        if self.kind in ("failed", "paused") and not self.payload.comment.strip():
-            raise ValueError("Failed and Paused require a reason")
+        if (
+            self.kind in ("failed", "paused", "provider_safety_stop")
+            and not self.payload.comment.strip()
+        ):
+            raise ValueError("Failed, Paused and provider safety stops require a reason")
         return self
 
 
@@ -60,7 +71,10 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
             return replay
         task = await (
             await connection.execute(
-                "SELECT * FROM formation.task WHERE id=%s FOR UPDATE", (task_id,)
+                "SELECT t.*,s.prior_dispatch_id AS stop_dispatch_id "
+                "FROM formation.task t LEFT JOIN formation.task_stop s ON s.id=t.current_stop_id "
+                "WHERE t.id=%s FOR UPDATE OF t",
+                (task_id,),
             )
         ).fetchone()
         if not task:
@@ -86,7 +100,7 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
                 (request.start_dispatch_id,),
             )
         ).fetchone()
-        if pending:
+        if pending and request.kind != "provider_safety_stop":
             raise ApiError(
                 409, "updates_pending", "Accepted input must be delivered before this outcome"
             )
@@ -98,6 +112,7 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
             "done": 6,
             "failed": 7,
             "paused": 8,
+            "provider_safety_stop": 9,
         }[request.kind]
         sequence = task["latest_sequence"] + 1
         entry = await (
@@ -160,11 +175,17 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
             )
         if transition.next_role:
             await enqueue(connection, task_id, entry["id"], transition.next_role)
+        if status_id == 11:
+            await connection.execute(
+                "UPDATE formation.dispatch SET state_id=7,updated_at=clock_timestamp() "
+                "WHERE task_id=%s AND state_id NOT IN (4,7)",
+                (task_id,),
+            )
         body = {
             "task_id": str(task_id),
             "entry_id": str(entry["id"]),
             "sequence": sequence,
-            "status": request.kind,
+            "status": "blocked" if status_id == 11 else request.kind,
         }
         await receipt.finish(connection, 201, body)
         return 201, body

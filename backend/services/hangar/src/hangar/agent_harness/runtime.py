@@ -184,6 +184,9 @@ class AgentHarness:
         self.changed.set()
 
     async def _complete(self, turn, result):
+        if result.safety_stop:
+            await self._safety_stop(turn, result)
+            return
         attachments = []
         decision = None
         if turn["task_id"]:
@@ -235,6 +238,38 @@ class AgentHarness:
             await self._instance_state(
                 connection, turn, 4 if decision and decision.kind == "paused" else 2
             )
+        self.changed.set()
+
+    async def _safety_stop(self, turn, result):
+        text = result.text or "The coding tool reported a provider safety stop."
+        async with self.database.transaction() as connection:
+            output = await append(
+                connection,
+                turn["conversation_id"],
+                EntryDraft(
+                    kind="safety_error",
+                    actor={"kind": "system"},
+                    text=text,
+                    attachments=[],
+                    provider_turn_ref=result.message_id,
+                    task_id=turn["task_id"],
+                    dispatch_id=turn["dispatch_id"],
+                ),
+            )
+            await queue(connection, turn, output["id"], text, error_kind="provider_safety_stop")
+            await connection.execute(
+                "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
+                "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,"
+                "error_code='provider_safety_stop',updated_at=clock_timestamp() WHERE id=%s",
+                (
+                    output["id"],
+                    result.message_id,
+                    result.stop_reason,
+                    Jsonb(result.usage) if result.usage is not None else None,
+                    turn["id"],
+                ),
+            )
+            await self._instance_state(connection, turn, 2)
         self.changed.set()
 
     async def _error(self, turn, code, text, *, kind="error", terminal=False):

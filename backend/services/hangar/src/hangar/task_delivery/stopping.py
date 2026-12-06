@@ -118,7 +118,8 @@ class StopController:
         )
         await connection.execute(
             "UPDATE hangar.task_outcome SET state_id=3,error_code='execution_stopped',"
-            "updated_at=clock_timestamp() WHERE dispatch_id=%s AND state_id=1",
+            "updated_at=clock_timestamp() WHERE dispatch_id=%s AND state_id=1 "
+            "AND body->>'kind'<>'provider_safety_stop'",
             (row["target_start_dispatch_id"],),
         )
         await connection.execute(

@@ -41,7 +41,8 @@ class TaskOutbox:
                 await connection.execute(
                     "SELECT o.*,d.instance_id,d.node_id FROM hangar.task_outcome o "
                     "JOIN hangar.task_delivery d ON d.dispatch_id=o.dispatch_id "
-                    "WHERE d.node_id=%s AND d.state_id=2 AND o.state_id=1 "
+                    "WHERE d.node_id=%s AND o.state_id=1 "
+                    "AND (d.state_id=2 OR o.body->>'kind'='provider_safety_stop') "
                     "AND (o.last_attempt_at IS NULL OR "
                     "o.last_attempt_at<clock_timestamp()-interval '2 seconds') "
                     "ORDER BY o.created_at,o.id LIMIT 100",
@@ -121,6 +122,8 @@ class TaskOutbox:
                     and accepted.status != row["body"]["kind"]
                 ):
                     raise ValueError("Formation returned another outcome")
+                if row["body"]["kind"] == "provider_safety_stop" and accepted.status != "blocked":
+                    raise ValueError("Formation did not confirm the provider safety block")
             except httpx.HTTPError, ValueError:
                 await self.condition(row["id"], "formation_reply_unconfirmed")
                 return None
