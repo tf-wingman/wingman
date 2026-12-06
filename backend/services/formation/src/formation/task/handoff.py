@@ -107,3 +107,46 @@ async def enqueue(connection, task_id, source_entry_id, role):
         "UPDATE formation.task SET active_dispatch_id=%s WHERE id=%s", (dispatch_id, task_id)
     )
     return dispatch_id
+
+
+async def continue_turn(
+    connection, previous, source_entry_id, source_sequence, *, operation="resume", payload=None
+):
+    rows = await (
+        await connection.execute(
+            ENTRY_SQL + "WHERE e.task_id=%s AND e.sequence>%s ORDER BY e.sequence",
+            (previous.task_id, previous.source_sequence),
+        )
+    ).fetchall()
+    dispatch_id = (await (await connection.execute("SELECT uuidv7() AS id")).fetchone())["id"]
+    frame = previous.model_copy(
+        update={
+            "dispatch_id": dispatch_id,
+            "operation": operation,
+            "source_entry_id": source_entry_id,
+            "source_sequence": source_sequence,
+            "history": [*previous.history, *[wire(row) for row in rows]],
+            "payload": payload if payload is not None else previous.payload,
+        }
+    )
+    node = await (
+        await connection.execute(
+            "SELECT node_id FROM formation.worker_binding WHERE task_id=%s AND agent_id=%s",
+            (previous.task_id, previous.agent_id),
+        )
+    ).fetchone()
+    await connection.execute(
+        "INSERT INTO formation.dispatch "
+        "(id,task_id,agent_id,node_id,role_id,source_entry_id,body) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+        (
+            dispatch_id,
+            previous.task_id,
+            previous.agent_id,
+            node["node_id"],
+            ROLE_ID[previous.role],
+            source_entry_id,
+            Jsonb(frame.model_dump(mode="json")),
+        ),
+    )
+    return dispatch_id

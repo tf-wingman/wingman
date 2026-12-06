@@ -10,7 +10,7 @@ from wingman_wire.models import WireModel
 from wingman_wire.protocol import Dispatch
 
 from formation.task.control import TaskCommand, require_actor
-from formation.task.handoff import ENTRY_SQL, wire
+from formation.task.handoff import continue_turn
 from formation.task.models import TaskStatus
 
 
@@ -117,43 +117,12 @@ async def resume(database, task_id, request: Resume, key):
         ).fetchone()
         dispatch_id = None
         if previous:
-            rows = await (
-                await connection.execute(
-                    ENTRY_SQL + "WHERE e.task_id=%s AND e.sequence>%s ORDER BY e.sequence",
-                    (task_id, previous.source_sequence),
-                )
-            ).fetchall()
-            dispatch_id = (await (await connection.execute("SELECT uuidv7() AS id")).fetchone())[
-                "id"
-            ]
-            frame = previous.model_copy(
-                update={
-                    "dispatch_id": dispatch_id,
-                    "operation": "start" if task_wide and next_status in (1, 3, 5, 7) else "resume",
-                    "source_entry_id": event["id"],
-                    "source_sequence": sequence,
-                    "history": [*previous.history, *[wire(row) for row in rows]],
-                }
-            )
-            node = await (
-                await connection.execute(
-                    "SELECT node_id FROM formation.worker_binding WHERE task_id=%s AND agent_id=%s",
-                    (task_id, previous.agent_id),
-                )
-            ).fetchone()
-            await connection.execute(
-                "INSERT INTO formation.dispatch "
-                "(id,task_id,agent_id,node_id,role_id,source_entry_id,body) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                (
-                    dispatch_id,
-                    task_id,
-                    previous.agent_id,
-                    node["node_id"],
-                    role_id,
-                    event["id"],
-                    Jsonb(frame.model_dump(mode="json")),
-                ),
+            dispatch_id = await continue_turn(
+                connection,
+                previous,
+                event["id"],
+                sequence,
+                operation="start" if task_wide and next_status in (1, 3, 5, 7) else "resume",
             )
         await connection.execute(
             "UPDATE formation.task SET latest_sequence=%s,active_dispatch_id=%s,status_id=%s,"
