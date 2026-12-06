@@ -1,11 +1,15 @@
 """Registry outcomes follow confirmed provider evidence, independently of Task history."""
 
 from wingman_wire.errors import ApiError
+from wingman_wire.locking import worker_binding_lock
 
 from hangar.conversation.record import EntryDraft, append
 
 
 async def record_thread_loss(connection, instance_id, node_id):
+    await connection.execute(
+        "SELECT pg_advisory_xact_lock(%s)", (worker_binding_lock(instance_id),)
+    )
     row = await (
         await connection.execute(
             "SELECT a.id,a.ended_at,b.id AS binding_id,v.id AS conversation_id "

@@ -1,6 +1,5 @@
 """Task creation claims every distinct worker and commits its first dispatch atomically."""
 
-import hashlib
 from uuid import UUID
 
 import httpx
@@ -9,6 +8,7 @@ from pydantic import Field, model_validator
 from wingman_wire.client import ServiceClient, ServiceMismatch
 from wingman_wire.database import Receipt
 from wingman_wire.errors import ApiError
+from wingman_wire.locking import worker_binding_lock
 from wingman_wire.models import Actor, TaskPayload, WireModel
 from wingman_wire.protocol import Dispatch
 
@@ -79,10 +79,9 @@ async def create(database, settings, request: TaskCreate, key):
             return replay
         await connection.execute("SELECT pg_advisory_xact_lock_shared(%s)", (MEMBERSHIP_LOCK,))
         for agent_id in worker_ids:
-            lock = int.from_bytes(
-                hashlib.sha256(f"worker-binding:{agent_id}".encode()).digest()[:8], signed=True
+            await connection.execute(
+                "SELECT pg_advisory_xact_lock(%s)", (worker_binding_lock(agent_id),)
             )
-            await connection.execute("SELECT pg_advisory_xact_lock(%s)", (lock,))
         project = await (
             await connection.execute(
                 "SELECT p.*,a.cluster_id FROM formation.project p JOIN hangar.formation_instance a "
