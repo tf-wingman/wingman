@@ -43,6 +43,22 @@ async def delivery(database, node_id, report: Delivery, generation=None):
             )
         if row["state_id"] == 3:
             # A later acceptance or uncertain report cannot replace start evidence.
+            if state == "started":
+                await connection.execute(
+                    "UPDATE formation.dispatch SET "
+                    "provider_turn_ref=COALESCE(provider_turn_ref,%s),"
+                    "conversation_entry_id=COALESCE(conversation_entry_id,%s),"
+                    "updated_at=clock_timestamp() WHERE id=%s AND "
+                    "((provider_turn_ref IS NULL AND %s::text IS NOT NULL) OR "
+                    "(conversation_entry_id IS NULL AND %s::uuid IS NOT NULL))",
+                    (
+                        report.provider_turn_ref,
+                        report.conversation_entry_id,
+                        report.dispatch_id,
+                        report.provider_turn_ref,
+                        report.conversation_entry_id,
+                    ),
+                )
             return
         state_id = {"accepted": 2, "started": 3, "uncertain": 5, "rejected": 6}[state]
         if row["state_id"] in (5, 6) and state == "accepted":

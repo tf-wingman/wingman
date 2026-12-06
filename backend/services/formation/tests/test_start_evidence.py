@@ -55,3 +55,24 @@ def test_wrong_agent_or_node_cannot_start_the_task(formation_client, project_age
             apply(client, node, report(task, agent, "started"))
         assert error.value.body.code == "dispatch_target_mismatch"
     assert client.get("/api/v1/tasks/" + task["task_id"]).json()["status"] == "created"
+
+
+def test_later_provider_reference_enriches_start_without_another_transition(
+    formation_client, project_agents, accepted_task, database
+):
+    import psycopg
+
+    client, agents, task = formation_client, project_agents, accepted_task
+    first = report(task, agents.drone, "started")
+    apply(client, agents.settings.node_id, first)
+    apply(
+        client,
+        agents.settings.node_id,
+        first.model_copy(update={"provider_turn_ref": "native-message"}),
+    )
+    with psycopg.connect(database) as connection:
+        assert connection.execute(
+            "SELECT provider_turn_ref FROM formation.dispatch"
+        ).fetchone() == ("native-message",)
+    detail = client.get("/api/v1/tasks/" + task["task_id"]).json()
+    assert detail["sequence"] == 2 and detail["status"] == "in_progress"
