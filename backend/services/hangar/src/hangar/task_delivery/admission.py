@@ -3,16 +3,16 @@
 import hashlib
 
 from psycopg.types.json import Jsonb
-from wingman_wire.database import canonical, fingerprint
+from wingman_wire.database import fingerprint
 from wingman_wire.errors import ApiError
-from wingman_wire.models import TaskPayload
 from wingman_wire.protocol import Dispatch
 
 from hangar.agent_harness.turn import bound_instance, prepare
 from hangar.conversation.record import EntryDraft, append
+from hangar.task_delivery.prompt import attachment_refs, instructions
 
 
-async def accept_initial(database, settings, frame: Dispatch):
+async def accept_start(database, settings, frame: Dispatch):
     body = frame.model_dump(mode="json")
     digest = fingerprint(body)
     lock = int.from_bytes(
@@ -31,16 +31,12 @@ async def accept_initial(database, settings, frame: Dispatch):
                     409, "dispatch_conflict", "Dispatch ID was already used for another input"
                 )
             return existing
-        if (
-            frame.operation != "start"
-            or frame.role != "assignee"
-            or not isinstance(frame.payload, TaskPayload)
-        ):
+        if frame.operation != "start":
             raise ApiError(
                 503, "dispatch_phase_unavailable", "This delivery phase is not available yet"
             )
-        if frame.payload.attachments:
-            # The initial text path must never silently discard an explicitly attached file.
+        if attachment_refs(frame):
+            # A handoff must not silently discard files in its scope or history either.
             raise ApiError(
                 503, "attachment_delivery_pending", "Attachment transfer is not available yet"
             )
@@ -57,7 +53,11 @@ async def accept_initial(database, settings, frame: Dispatch):
                 "task_binding_mismatch",
                 "The Drone is not assigned to this Task and role on this node",
             )
-        if assignment["active_dispatch_id"] != frame.dispatch_id or assignment["status_id"] != 1:
+        waiting = {"assignee": (1,), "tester": (3, 7), "fixer": (5,)}
+        if (
+            assignment["active_dispatch_id"] != frame.dispatch_id
+            or assignment["status_id"] not in waiting[frame.role]
+        ):
             raise ApiError(
                 409, "dispatch_not_eligible", "This start is not the current eligible execution"
             )
@@ -94,20 +94,9 @@ async def accept_initial(database, settings, frame: Dispatch):
                 (frame.task_id,),
             )
         ).fetchone()
-        completed_kind = "submitted" if tester else "done"
-        instructions = (
-            f"Task ID: {frame.task_id}\nActing role: assignee\n"
-            f"Start dispatch: {frame.dispatch_id}\n\n"
-            "Task payload:\n" + canonical(frame.payload.model_dump(mode="json")) + "\n\n"
-            "When you finish, reply with only one JSON object describing your explicit decision: "
-            '{"kind":"'
-            + completed_kind
-            + '","payload":{"comment":"your result","attachments":[]}}. '
-            'If the Task is unachievable, use kind "failed" and give the reason in comment. '
-            "Do the requested work before returning the outcome. Do not call Formation to submit "
-            "this final outcome yourself; Hangar records your exact result and calls its API."
+        prompt = prepare(
+            instance, instructions(frame, tested=bool(tester)), source_label="Formation Task"
         )
-        prompt = prepare(instance, instructions, source_label="Formation Task")
         entry = await append(
             connection,
             instance["conversation_id"],

@@ -13,7 +13,7 @@ from wingman_wire.client import ServiceClient, ServiceMismatch
 from wingman_wire.errors import ApiError
 from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Dispatch, Register, Registered
 
-from hangar.task_delivery.admission import accept_initial
+from hangar.task_delivery.admission import accept_start
 from hangar.task_delivery.outbox import TaskOutbox
 from hangar.task_delivery.state import STATE, refresh
 
@@ -88,7 +88,7 @@ class FormationConnection:
 
     async def dispatch(self, frame):
         try:
-            stored = await accept_initial(self.database, self.settings, frame)
+            stored = await accept_start(self.database, self.settings, frame)
         except ApiError as error:
             self.last_error = error.body.code
             if error.status != 503:

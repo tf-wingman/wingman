@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from hangar.task_delivery.admission import accept_initial
+from hangar.task_delivery.admission import accept_start
 from wingman_wire.errors import ApiError
 from wingman_wire.protocol import Dispatch
 
@@ -25,7 +25,7 @@ def test_concurrent_accept_commits_exactly_one_input_turn_and_delivery(
 
     async def concurrent():
         return await asyncio.gather(
-            *(accept_initial(hosting_database, agents.settings, frame) for _ in range(8))
+            *(accept_start(hosting_database, agents.settings, frame) for _ in range(8))
         )
 
     results = client.portal.call(concurrent)
@@ -53,7 +53,7 @@ def test_concurrent_accept_commits_exactly_one_input_turn_and_delivery(
         update={"payload": frame.payload.model_copy(update={"description": "Different input"})}
     )
     with pytest.raises(ApiError) as error:
-        client.portal.call(accept_initial, hosting_database, agents.settings, changed)
+        client.portal.call(accept_start, hosting_database, agents.settings, changed)
     assert error.value.body.code == "dispatch_conflict"
 
 
@@ -69,7 +69,7 @@ def test_foreign_task_agent_or_changed_source_never_changes_conversation(
     ]:
         with pytest.raises(ApiError):
             client.portal.call(
-                accept_initial, hosting_database, agents.settings, frame.model_copy(update=update)
+                accept_start, hosting_database, agents.settings, frame.model_copy(update=update)
             )
     with psycopg.connect(database) as connection:
         assert connection.execute("SELECT count(*) FROM hangar.conversation_entry").fetchone() == (
@@ -92,7 +92,7 @@ def test_task_turn_outcomes_keep_their_task_and_dispatch_lineage(
 
     client, agents = formation_client, project_agents
     frame = saved_dispatch(database)
-    client.portal.call(accept_initial, hosting_database, agents.settings, frame)
+    client.portal.call(accept_start, hosting_database, agents.settings, frame)
     provider = SimpleNamespace(
         settings=AsyncMock(return_value={"model": "openai/gpt-6.1-terra", "effort": "low"}),
         run_turn=AsyncMock(
@@ -120,7 +120,7 @@ def test_delivery_refresh_replays_committed_evidence_without_regressing_a_known_
 
     client, agents = formation_client, project_agents
     frame = saved_dispatch(database)
-    accepted = client.portal.call(accept_initial, hosting_database, agents.settings, frame)
+    accepted = client.portal.call(accept_start, hosting_database, agents.settings, frame)
     initial = client.portal.call(refresh, hosting_database, agents.settings.node_id)
     assert len(initial) == 1 and initial[0].state == "accepted"
     with psycopg.connect(database) as connection:
@@ -154,7 +154,7 @@ def test_native_result_queues_exact_immutable_formation_request(
 
     client, agents = formation_client, project_agents
     frame = saved_dispatch(database)
-    client.portal.call(accept_initial, hosting_database, agents.settings, frame)
+    client.portal.call(accept_start, hosting_database, agents.settings, frame)
     text = '{"kind":"done","payload":{"comment":"Exact native decision","attachments":[]}}'
     provider = SimpleNamespace(
         settings=AsyncMock(return_value={"model": "openai/gpt-6.1-terra", "effort": "low"}),

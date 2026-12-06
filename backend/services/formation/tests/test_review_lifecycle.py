@@ -321,3 +321,102 @@ def test_registered_workers_receive_each_queued_review_and_fix_phase(
         key = "findings_entry_id" if kind == "findings_submitted" else "evaluated_submission_id"
         links = {key: response.json()["entry_id"]}
     assert client.portal.call(ready, db, peers, 1) == []
+
+
+@pytest.mark.parametrize("assignment", [(0, 1, 0), (0, 1, 2), (0, 0, 0), (0, 1, 1), (0, 0, 1)])
+def test_hangar_executes_two_fix_rounds_and_replays_each_committed_result_once(
+    formation_client, project_agents, hosting_database, workers, database, assignment
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from hangar.agent_harness.runtime import AgentHarness
+    from hangar.coding_agent_connector.opencode import TurnResult
+    from hangar.task_delivery.admission import accept_start
+    from hangar.task_delivery.outbox import TaskOutbox
+    from hangar.task_delivery.state import refresh
+    from test_hangar_outbox import LostResponse, allow_retry
+
+    client, agents = formation_client, project_agents
+    task_id, payload = create_tested(client, agents, *[workers[index] for index in assignment])
+    provider = SimpleNamespace(
+        settings=AsyncMock(return_value={"model": "openai/gpt-6.1-terra", "effort": "low"}),
+        run_turn=AsyncMock(),
+    )
+    worker = AgentHarness(
+        hosting_database,
+        agents.settings,
+        SimpleNamespace(bind=AsyncMock(return_value=(provider, SimpleNamespace()))),
+    )
+    outputs = []
+    for index, kind in enumerate(
+        [
+            "submitted",
+            "findings_submitted",
+            "fix_submitted",
+            "findings_submitted",
+            "fix_submitted",
+            "done",
+        ]
+    ):
+        frame = active(database, task_id)
+        stored = client.portal.call(accept_start, hosting_database, agents.settings, frame)
+        assert client.portal.call(accept_start, hosting_database, agents.settings, frame) == stored
+        with psycopg.connect(database) as connection:
+            prompt = connection.execute(
+                "SELECT text FROM hangar.conversation_entry WHERE id=%s",
+                (stored["input_entry_id"],),
+            ).fetchone()[0]
+        assert f"Acting role: {frame.role}" in prompt
+        assert payload["description"] in prompt
+        links = {}
+        if frame.role == "tester":
+            subject = frame.handoff.fix or frame.handoff.submission
+            links = {"evaluated_submission_id": str(subject.id)}
+            assert str(subject.id) in prompt
+        elif frame.role == "fixer":
+            links = {"findings_entry_id": str(frame.handoff.findings.id)}
+            assert str(frame.handoff.findings.id) in prompt
+        text = json.dumps(
+            {
+                "kind": kind,
+                "payload": {"comment": f"Native {kind} {index}", "attachments": []},
+                "links": links,
+            }
+        )
+        provider.run_turn.return_value = TurnResult(text, "end_turn", f"native-{index}", None)
+        result = client.portal.call(worker.process, frame.dispatch_id)
+        assert result["state"] == "completed"
+        outputs.append(result["output_entry_id"])
+        assert provider.run_turn.call_args.args[2] == str(frame.dispatch_id)
+        assert provider.run_turn.call_args.args[1] == [{"type": "text", "text": prompt}]
+        reports = client.portal.call(refresh, hosting_database, agents.settings.node_id)
+        assert len(reports) == 1 and reports[0].state == "started"
+        client.portal.call(delivery, client.app.state.database, agents.settings.node_id, reports[0])
+        transport = LostResponse(client.app)
+        outbox = TaskOutbox(
+            hosting_database,
+            agents.settings.model_copy(update={"formation_url": "https://formation.test/api/v1"}),
+            transport=transport,
+        )
+        assert client.portal.call(outbox.drain) == set()
+        allow_retry(database)
+        assert client.portal.call(outbox.drain) == set()
+        assert len(transport.requests) == 2 and transport.requests[0] == transport.requests[1]
+        # Replaying a completed start reads the saved evidence; it cannot run another turn.
+        replay = client.portal.call(accept_start, hosting_database, agents.settings, frame)
+        assert replay["state_id"] == 2
+        assert client.portal.call(worker.process, frame.dispatch_id) == result
+    assert provider.run_turn.await_count == 6
+    assert client.get(f"/api/v1/tasks/{task_id}").json()["status"] == "done"
+    history = client.get(f"/api/v1/tasks/{task_id}/history").json()["items"]
+    assert len(history) == 13
+    with psycopg.connect(database) as connection:
+        assert connection.execute("SELECT count(*) FROM hangar.thread_turn").fetchone() == (6,)
+        assert connection.execute("SELECT count(*) FROM hangar.task_delivery").fetchone() == (6,)
+        linked = connection.execute(
+            "SELECT conversation_entry_id FROM hangar.conversation_entry_in_task_entry "
+            "WHERE conversation_entry_id=ANY(%s)",
+            (outputs,),
+        ).fetchall()
+        assert {row[0] for row in linked} == set(outputs)

@@ -9,7 +9,7 @@ import pytest
 from formation.task.execution import delivery
 from hangar.agent_harness.runtime import AgentHarness
 from hangar.coding_agent_connector.opencode import TurnResult
-from hangar.task_delivery.admission import accept_initial
+from hangar.task_delivery.admission import accept_start
 from hangar.task_delivery.outbox import TaskOutbox
 from hangar.task_delivery.state import refresh
 from wingman_wire.protocol import Dispatch
@@ -22,7 +22,7 @@ def native_outcome(formation_client, project_agents, accepted_task, hosting_data
         frame = Dispatch.model_validate(
             connection.execute("SELECT body FROM formation.dispatch").fetchone()[0]
         )
-    client.portal.call(accept_initial, hosting_database, agents.settings, frame)
+    client.portal.call(accept_start, hosting_database, agents.settings, frame)
     text = '{"kind":"done","payload":{"comment":"Exact result","attachments":[]}}'
     provider = SimpleNamespace(
         settings=AsyncMock(return_value={"model": "openai/gpt-6.1-terra", "effort": "low"}),
