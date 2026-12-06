@@ -12,6 +12,7 @@ pub mod reader;
 pub mod shell;
 pub mod terminal;
 pub mod text;
+pub mod textarea;
 pub mod theme;
 
 #[derive(Debug, Parser)]
