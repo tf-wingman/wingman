@@ -1,0 +1,273 @@
+# /// script
+# requires-python = ">=3.14"
+# dependencies = ["pexpect", "pyte"]
+# ///
+"""Real PTY read journeys against HTTPS responses shared with Hangar web fixtures."""
+
+import argparse
+import json
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import pexpect
+from terminal_driver import Terminal
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = json.loads(
+    (ROOT / "cli/apps/hangar/tests/fixtures/directory.json").read_text()
+)
+PREFIX = "/hangar-api/api/v1/"
+
+
+def wait_wrapped(terminal, text):
+    expected = "".join(text.split())
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        terminal.pump()
+        visible = "".join(terminal.text.replace("│", "").split())
+        if expected in visible:
+            return
+    raise AssertionError(f"Expected wrapped {text!r}\n{terminal.text}")
+
+
+def coordinates(terminal, text):
+    terminal.wait(text)
+    for y, row in enumerate(terminal.screen.display):
+        if text in row:
+            return row.index(text) + 1, y + 1
+    raise AssertionError(f"No visible control {text!r}")
+
+
+def click(terminal, text):
+    x, y = coordinates(terminal, text)
+    terminal.send(f"\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m")
+
+
+def mouse_quit(terminal):
+    click(terminal, "[Quit]")
+    terminal.process.expect(pexpect.EOF, timeout=5)
+    terminal.output += terminal.process.before
+    terminal.process.close()
+    assert terminal.process.exitstatus == 0, terminal.output
+    for mode in ["\x1b[?1049l", "\x1b[?2004l", "\x1b[?25h", "\x1b[?1006l"]:
+        assert mode in terminal.output, f"Mode not restored: {mode!r}"
+
+
+class FixtureServer:
+    def __init__(self, certificates):
+        self.kind = "hangar"
+        self.major = 1
+        self.delay = 0
+        self.requests = []
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                owner.requests.append((self.command, self.path))
+                url = urlsplit(self.path)
+                path = url.path.removeprefix(PREFIX)
+                query = parse_qs(url.query)
+                status = 200
+                if not url.path.startswith(PREFIX):
+                    status, body = 404, {"message": "Unknown API prefix"}
+                elif path == "meta":
+                    body = FIXTURE["meta"] | {
+                        "service": owner.kind,
+                        "api_major": owner.major,
+                    }
+                elif path == "nodes":
+                    time.sleep(owner.delay)
+                    body = FIXTURE["nodes"]
+                elif path == "instances":
+                    items = [
+                        row
+                        for row in FIXTURE["instances"]["items"]
+                        if all(
+                            not query.get(key) or query[key][0] == expected
+                            for key, expected in (
+                                ("node_id", row["node"]["id"]),
+                                ("status", row["status"]),
+                                ("group_id", row["group"]["id"]),
+                                ("template_id", row["template"]["id"]),
+                            )
+                        )
+                    ]
+                    body = FIXTURE["instances"] | {"items": items}
+                elif path.startswith("conversations/") and path.endswith("/entries"):
+                    sequence = 120
+                    body = {
+                        "items": [
+                            {
+                                "id": "entry-120",
+                                "sequence": sequence,
+                                "kind": "result",
+                                "at": "2026-12-06T03:00:00Z",
+                                "actor": {
+                                    "kind": "agent",
+                                    "id": FIXTURE["instances"]["items"][1]["id"],
+                                },
+                                "actor_label": "Ended reviewer",
+                                "text": (
+                                    "CLI_LITERAL_RESULT\nExact stored text 界 é\n\n"
+                                    "Repeated stored line."
+                                ),
+                                "attachments": [],
+                                "task_ref": None,
+                            }
+                        ],
+                        "previous_cursor": None,
+                        "next_cursor": None,
+                        "as_of": "2026-12-06T03:00:00Z",
+                        "snapshot": "snapshot",
+                    }
+                else:
+                    status, body = (
+                        404,
+                        {
+                            "code": "unknown_record",
+                            "message": "Fixture record unavailable",
+                        },
+                    )
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("ETag", '"fixture-1"')
+                self.end_headers()
+                try:
+                    self.wfile.write(data)
+                except BrokenPipeError, ConnectionResetError:
+                    pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(
+            certificates / "certificate.pem", certificates / "key.pem"
+        )
+        self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+        self.base = f"https://127.0.0.1:{self.server.server_port}{PREFIX.rstrip('/')}"
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument(
+        "--certificates",
+        type=Path,
+        default=Path("/srv/build/wingman-implementation/web"),
+    )
+    parser.add_argument("--report", type=Path, required=True)
+    arguments = parser.parse_args()
+    subprocess.run(["node", "tests/prepare.mjs"], cwd=ROOT / "frontend", check=True)
+    with (
+        FixtureServer(arguments.certificates) as server,
+        tempfile.TemporaryDirectory() as temporary,
+    ):
+        command = [
+            "--url",
+            server.base,
+            "--ca-file",
+            str(arguments.certificates / "ca.pem"),
+            "--config",
+            str(Path(temporary) / "profiles.toml"),
+            "--no-mouse",
+        ]
+        terminal = Terminal(arguments.binary.resolve(), command)
+        try:
+            terminal.wait("owner@endurance")
+            terminal.send("\x1b[B\x1b[B\r")
+            terminal.wait("Reachability: offline")
+            terminal.send("i")
+            terminal.wait("Idle worker")
+            terminal.wait("Ended reviewer")
+            terminal.send("\x1b[B\r")
+            terminal.wait("Ended reviewer")
+            terminal.send("\x1b[F")
+            terminal.wait("native-ended-thread")
+            terminal.resize(160, 48)
+            terminal.wait("native-ended-thread")
+            terminal.send("c")
+            terminal.wait("CLI_LITERAL_RESULT")
+            terminal.wait("Exact stored text")
+            terminal.resize(80, 24)
+            terminal.wait("CLI_LITERAL_RESULT")
+            terminal.send("\x1b")
+            terminal.wait("Ended reviewer")
+            terminal.quit()
+        finally:
+            terminal.close()
+        assert all(method == "GET" for method, _ in server.requests)
+        assert any("node_id=" in path for _, path in server.requests)
+        assert any("/entries?" in path for _, path in server.requests)
+        terminal = Terminal(arguments.binary.resolve(), command[:-1])
+        try:
+            click(terminal, "owner@endurance")
+            terminal.wait("Reachability: offline")
+            click(terminal, "[i Instances]")
+            click(terminal, "Ended reviewer")
+            click(terminal, "[c Conversation]")
+            terminal.wait("CLI_LITERAL_RESULT")
+            click(terminal, "[Back]")
+            terminal.wait("Ended reviewer")
+            mouse_quit(terminal)
+        finally:
+            terminal.close()
+        for kind, major in [("formation", 1), ("hangar", 2)]:
+            server.kind, server.major = kind, major
+            server.requests.clear()
+            terminal = Terminal(arguments.binary.resolve(), command)
+            try:
+                wait_wrapped(terminal, f"reported {kind} API {major}")
+                assert all(path.endswith("/meta") for _, path in server.requests)
+                terminal.quit()
+            finally:
+                terminal.close()
+        server.kind, server.major = "hangar", 1
+        server.delay = 0.5
+        terminal = Terminal(arguments.binary.resolve(), command)
+        try:
+            terminal.wait("Nodes")
+            terminal.send("?")
+            terminal.wait("Hangar controls", timeout=0.4)
+            terminal.send("\x1b")
+            terminal.wait("owner@endurance")
+            terminal.quit()
+        finally:
+            terminal.close()
+        arguments.report.parent.mkdir(parents=True, exist_ok=True)
+        arguments.report.write_text(
+            json.dumps(
+                {
+                    "scope": "HTTPS fixture and real PTY, not native agent execution",
+                    "keyboard_read_path": True,
+                    "mouse_read_path": True,
+                    "unsupported_major_guard": True,
+                    "delayed_read_local_navigation": True,
+                    "wrong_service_guard": True,
+                    "terminal_modes_restored": True,
+                },
+                indent=2,
+            )
+        )
+    print(f"Hangar read acceptance: {arguments.report}")
+
+
+if __name__ == "__main__":
+    main()
