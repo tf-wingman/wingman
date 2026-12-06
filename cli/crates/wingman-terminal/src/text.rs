@@ -61,6 +61,19 @@ impl TextInput {
     }
 
     pub fn handle(&mut self, event: KeyEvent) -> bool {
+        if event.modifiers == KeyModifiers::CONTROL {
+            match event.code {
+                KeyCode::Char('a') => self.cursor = 0,
+                KeyCode::Char('e') => self.cursor = self.text.len(),
+                KeyCode::Char('u') => {
+                    self.text.clear();
+                    self.cursor = 0;
+                }
+                KeyCode::Char('k') => self.text.truncate(self.cursor),
+                _ => return false,
+            }
+            return true;
+        }
         match event.code {
             KeyCode::Char(character)
                 if !event
@@ -160,5 +173,11 @@ mod tests {
         input.handle(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
         input.handle(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
         assert_eq!(input.text, "A界");
+        input.handle(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+        input.handle(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+        assert_eq!(input.text, "");
+        input.insert("another path");
+        input.handle(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        assert_eq!(input.text, "");
     }
 }
