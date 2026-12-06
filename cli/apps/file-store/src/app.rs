@@ -1125,7 +1125,14 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                     let position = Position::new(event.column, event.row);
                     match event.kind {
                         MouseEventKind::Down(MouseButton::Left) => app.pointer.press(position, &app.hits),
-                        MouseEventKind::Up(MouseButton::Left) => if let Some(action) = app.pointer.release(position, &app.hits) { app.action(action); },
+                        MouseEventKind::Up(MouseButton::Left) => if let Some(action) = app.pointer.release(position, &app.hits) {
+                            if let Action::Edit(FormAction::Focus(index)) = &action
+                                && let Some(target) = app.hits.iter().find(|target| target.action == action)
+                                && let Some(form) = &mut app.form {
+                                form.click(*index, usize::from(position.x - target.area.x), target.area.width.into());
+                            }
+                            app.action(action);
+                        },
                         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if app.form.is_none() && app.action_palette.is_none() && !app.help => {
                             if app.section == 0 {
                                 if app.detail_area.contains(position) { app.detail_focus = true; }

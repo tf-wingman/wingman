@@ -73,6 +73,15 @@ impl Form {
         }
     }
 
+    pub fn click(&mut self, index: usize, column: usize, width: usize) {
+        if let Some((_, input)) = self.fields.get_mut(index) {
+            let start = visible_start(input, width.saturating_sub(1));
+            let offset = unicode_width::UnicodeWidthStr::width(&input.text()[..start]);
+            input.cursor_at_column(offset + column);
+            self.focus = index;
+        }
+    }
+
     pub fn draw(
         &self,
         frame: &mut Frame,
@@ -107,23 +116,7 @@ impl Form {
             );
             let area = Rect::new(inner.x, y + 1, inner.width, 1);
             let width = inner.width.saturating_sub(1) as usize;
-            // Clip from a grapheme boundary so a long path's caret stays visible.
-            let mut start = 0;
-            while unicode_width::UnicodeWidthStr::width(&input.text()[start..]).min(
-                input
-                    .cursor_columns()
-                    .saturating_sub(unicode_width::UnicodeWidthStr::width(
-                        &input.text()[..start],
-                    )),
-            ) >= width
-                && start < input.text().len()
-            {
-                use unicode_segmentation::UnicodeSegmentation;
-                start += input.text()[start..]
-                    .graphemes(true)
-                    .next()
-                    .map_or(0, str::len);
-            }
+            let start = visible_start(input, width);
             frame.render_widget(
                 Paragraph::new(cell(&input.text()[start..], inner.width.into())).style(
                     if self.focus == index {
@@ -181,10 +174,36 @@ impl Form {
     }
 }
 
+fn visible_start(input: &TextInput, width: usize) -> usize {
+    use unicode_segmentation::UnicodeSegmentation;
+    use unicode_width::UnicodeWidthStr;
+    let mut start = 0;
+    while input
+        .cursor_columns()
+        .saturating_sub(UnicodeWidthStr::width(&input.text()[..start]))
+        >= width
+        && start < input.text().len()
+    {
+        start += input.text()[start..]
+            .graphemes(true)
+            .next()
+            .map_or(0, str::len);
+    }
+    start
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crossterm::event::KeyModifiers;
+    #[test]
+    fn pointer_editing_accounts_for_horizontal_scroll_and_wide_characters() {
+        let mut form = Form::new("File", [("Path".into(), "界e\u{301}Z".into())], "Save");
+        form.click(0, 0, 4);
+        form.paste("X");
+        assert_eq!(form.values(), ["界Xe\u{301}Z"]);
+    }
+
     #[test]
     fn printable_shortcuts_and_paste_stay_inside_the_focused_field() {
         let mut form = Form::new("Connection", [("URL".into(), "".into())], "Connect");
