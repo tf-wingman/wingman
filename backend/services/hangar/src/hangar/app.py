@@ -17,6 +17,7 @@ from hangar.agent_registry.node_commands import NodeCommands
 from hangar.agent_registry.node_observer import NodeObserver
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.preflight import NodePreflight
+from hangar.agent_registry.thread_loss_reporter import ThreadLossReporter
 from hangar.coding_agent_connector.runtime import OpenCodeRuntime
 from hangar.conversation import api as conversation_api
 from hangar.task_delivery.connection import FormationConnection
@@ -56,7 +57,10 @@ async def lifespan(app):
         worker = asyncio.create_task(app.state.instance_commands.run())
         observer = NodeObserver(app.state.database, app.state.settings)
         observations = asyncio.create_task(observer.run())
-        app.state.supervisors.extend([worker, observations, turns, deliveries])
+        reporter = ThreadLossReporter(app.state.database, app.state.settings)
+        app.state.thread_loss_reporter = reporter
+        losses = asyncio.create_task(reporter.run())
+        app.state.supervisors.extend([worker, observations, turns, deliveries, losses])
         try:
             yield
         finally:
@@ -64,7 +68,10 @@ async def lifespan(app):
             observations.cancel()
             turns.cancel()
             deliveries.cancel()
-            await asyncio.gather(worker, observations, turns, deliveries, return_exceptions=True)
+            losses.cancel()
+            await asyncio.gather(
+                worker, observations, turns, deliveries, losses, return_exceptions=True
+            )
             await formation.close()
             try:
                 await observer.stop()

@@ -184,3 +184,72 @@ def test_loss_must_match_the_ended_instances_saved_node_and_thread(
         headers={"Idempotency-Key": key},
     )
     assert changed.status_code == 409 and changed.json()["code"] == "idempotency_conflict"
+
+
+def test_node_reporter_replays_a_lost_response_after_formation_commits(
+    formation_client, project_agents, accepted_task, hosting_database, database
+):
+    from hangar.agent_registry.thread_loss_reporter import ThreadLossReporter
+    from test_hangar_outbox import LostResponse
+
+    client, agents = formation_client, project_agents
+    lose(client, hosting_database, database, agents.drone, agents.settings.node_id)
+    transport = LostResponse(client.app)
+    reporter = ThreadLossReporter(
+        hosting_database,
+        agents.settings.model_copy(update={"formation_url": "https://formation.test/api/v1"}),
+        transport=transport,
+    )
+    assert client.portal.call(reporter.drain) == 0
+    route = "/api/v1/tasks/" + accepted_task["task_id"]
+    assert client.get(route).json()["status"] == "cancelled"
+    with psycopg.connect(database) as connection:
+        assert connection.execute(
+            "SELECT reported_at,response_body FROM hangar.thread_loss"
+        ).fetchone() == (None, None)
+    assert client.portal.call(reporter.drain) == 1
+    assert len(transport.requests) == 2 and transport.requests[0] == transport.requests[1]
+    assert client.portal.call(reporter.drain) == 0
+    assert [entry["kind"] for entry in client.get(route + "/history").json()["items"]] == [
+        "created",
+        "comment",
+        "cancelled",
+    ]
+    with psycopg.connect(database) as connection:
+        recorded, body = connection.execute(
+            "SELECT reported_at,response_body FROM hangar.thread_loss"
+        ).fetchone()
+        assert recorded is not None and body["task_id"] == accepted_task["task_id"]
+        assert body["status"] == "cancelled" and body["affected_roles"] == ["assignee"]
+
+
+def test_node_reporter_does_not_acknowledge_a_response_for_another_instance(
+    formation_client, project_agents, accepted_task, hosting_database, database
+):
+    import httpx
+    from hangar.agent_registry.thread_loss_reporter import ThreadLossReporter
+
+    client, agents = formation_client, project_agents
+    lose(client, hosting_database, database, agents.drone, agents.settings.node_id)
+
+    class WrongResponse(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            response = await httpx.ASGITransport(client.app).handle_async_request(request)
+            if request.method != "POST":
+                return response
+            await response.aread()
+            body = response.json()
+            body["agent_id"] = str(uuid4())
+            return httpx.Response(201, json=body)
+
+    reporter = ThreadLossReporter(
+        hosting_database,
+        agents.settings.model_copy(update={"formation_url": "https://formation.test/api/v1"}),
+        transport=WrongResponse(),
+    )
+    assert client.portal.call(reporter.drain) == 0
+    assert reporter.last_error == "thread_loss_unconfirmed"
+    with psycopg.connect(database) as connection:
+        assert connection.execute(
+            "SELECT reported_at,response_body FROM hangar.thread_loss"
+        ).fetchone() == (None, None)
