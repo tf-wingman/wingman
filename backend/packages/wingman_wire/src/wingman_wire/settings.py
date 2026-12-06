@@ -52,6 +52,19 @@ class StorageSettings(WireModel):
     secret_key_env: str | None = None
 
 
+class ChatAccountSettings(WireModel):
+    instance_id: UUID
+    platform: Literal["telegram", "discord"]
+    external_account_id: str = Field(min_length=1)
+    token_env: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+    def token(self) -> SecretStr:
+        value = os.environ.get(self.token_env)
+        if not value:
+            raise ValueError(f"Chat credential environment variable {self.token_env} is unset")
+        return SecretStr(value)
+
+
 class Settings(WireModel):
     service: Service
     deployment_id: UUID
@@ -79,9 +92,18 @@ class Settings(WireModel):
     dispatch_concurrency: int = Field(default=8, ge=1, le=256)
     preview_byte_cap: int = Field(default=65536, ge=1, le=1048576)
     commander_handles: dict[str, str] = Field(default_factory=dict)
+    chat_accounts: list[ChatAccountSettings] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_scope(self):
+        if self.chat_accounts and self.service != "hangar":
+            raise ValueError("Only Hangar configures chat accounts")
+        identities = [
+            (account.platform, account.external_account_id) for account in self.chat_accounts
+        ]
+        recipients = [(account.instance_id, account.platform) for account in self.chat_accounts]
+        if len(set(identities)) != len(identities) or len(set(recipients)) != len(recipients):
+            raise ValueError("Each agent needs its own account on each configured platform")
         if self.https_base:
             endpoint = urlsplit(self.https_base)
             if (

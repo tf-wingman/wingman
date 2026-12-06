@@ -43,6 +43,8 @@ async def lifespan(app):
         app.state.node_removal = remover
         tool_environment = os.environ.copy()
         tool_environment.pop(app.state.settings.database.dsn_env, None)
+        for account in app.state.settings.chat_accounts:
+            tool_environment.pop(account.token_env, None)
         runtime = OpenCodeRuntime(env=tool_environment)
         app.state.runtime = runtime
         app.state.instance_commands = InstanceCommands(
