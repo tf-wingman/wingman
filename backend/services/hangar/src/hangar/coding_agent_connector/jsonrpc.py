@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 NotificationHandler = Callable[[str, dict], None]
 RequestHandler = Callable[[str, dict], Awaitable[Any]]
@@ -26,8 +26,9 @@ class RequestTimeout(TimeoutError):
 
 
 class JsonRpcProcess:
-    def __init__(self, process, on_notification=None, on_request=None):
+    def __init__(self, process, on_notification=None, on_request=None, *, protocol="jsonrpc2"):
         self.process = process
+        self.protocol = protocol
         self.on_notification: NotificationHandler | None = on_notification
         self.on_request: RequestHandler | None = on_request
         self.pending: dict[int, asyncio.Future] = {}
@@ -50,6 +51,7 @@ class JsonRpcProcess:
         on_notification: NotificationHandler | None = None,
         on_request: RequestHandler | None = None,
         env: dict[str, str] | None = None,
+        protocol: Literal["jsonrpc2", "codex"] = "jsonrpc2",
     ):
         process = await asyncio.create_subprocess_exec(
             *command,
@@ -62,9 +64,11 @@ class JsonRpcProcess:
             stderr=asyncio.subprocess.DEVNULL,
             limit=8 * 1024 * 1024,
         )
-        return cls(process, on_notification, on_request)
+        return cls(process, on_notification, on_request, protocol=protocol)
 
     async def _send(self, frame: dict):
+        if self.protocol == "codex":
+            frame = {key: value for key, value in frame.items() if key != "jsonrpc"}
         encoded = (json.dumps(frame, allow_nan=False, separators=(",", ":")) + "\n").encode()
         async with self._write_lock:
             if self._closed:
@@ -119,7 +123,10 @@ class JsonRpcProcess:
         try:
             while raw := await self.process.stdout.readline():
                 frame = json.loads(raw)
-                if not isinstance(frame, dict) or frame.get("jsonrpc") != "2.0":
+                if not isinstance(frame, dict) or (
+                    frame.get("jsonrpc") != "2.0"
+                    and not (self.protocol == "codex" and "jsonrpc" not in frame)
+                ):
                     raise ValueError("Invalid provider JSON-RPC frame")
                 if "method" in frame:
                     if "id" in frame:

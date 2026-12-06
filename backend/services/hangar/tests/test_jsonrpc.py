@@ -80,3 +80,56 @@ async def test_timeout_does_not_resend_or_destroy_the_provider_process(tmp_path)
         assert not rpc.pending
         # The late response to the timed-out ID is harmless to this new call.
         assert await rpc.call("release", {}) == "second"
+
+
+BARE_PEER = """
+import json, sys
+frame = json.loads(sys.stdin.readline())
+assert "jsonrpc" not in frame
+print(json.dumps({"id":"callback","method":"question","params":{}}), flush=True)
+answer = json.loads(sys.stdin.readline())
+assert "jsonrpc" not in answer
+print(json.dumps({"method":"event","params":{"sequence":1}}), flush=True)
+print(json.dumps({"id":frame["id"],"result":answer["result"]}), flush=True)
+for line in sys.stdin:
+    frame = json.loads(line)
+    print(json.dumps({"id":frame["id"],"error":{"code":-32602,"message":"invalid"}}), flush=True)
+"""
+
+
+async def test_codex_envelopes_preserve_callbacks_order_and_errors(tmp_path):
+    events = []
+
+    async def answer(method, params):
+        assert method == "question"
+        return {"approved": False}
+
+    async with await JsonRpcProcess.start(
+        [sys.executable, "-u", "-c", BARE_PEER],
+        cwd=tmp_path,
+        protocol="codex",
+        on_request=answer,
+        on_notification=lambda *args: events.append(args),
+    ) as rpc:
+        assert await rpc.call("inspect", {}) == {"approved": False}
+        assert events == [("event", {"sequence": 1})]
+        with pytest.raises(RemoteError) as caught:
+            await rpc.call("invalid", {})
+        assert caught.value.code == -32602
+
+
+@pytest.mark.parametrize(
+    "protocol,version", [("jsonrpc2", None), ("jsonrpc2", "1.0"), ("codex", "1.0")]
+)
+async def test_protocol_mode_does_not_accept_wrong_version_envelopes(tmp_path, protocol, version):
+    script = (
+        "import sys,json; frame=json.loads(sys.stdin.readline()); "
+        "reply={'id':frame['id'],'result':{}}; "
+        + (f"reply['jsonrpc']={version!r}; " if version else "")
+        + "print(json.dumps(reply),flush=True); sys.stdin.read()"
+    )
+    async with await JsonRpcProcess.start(
+        [sys.executable, "-u", "-c", script], cwd=tmp_path, protocol=protocol
+    ) as rpc:
+        with pytest.raises(ProcessClosed):
+            await rpc.call("inspect", {})
