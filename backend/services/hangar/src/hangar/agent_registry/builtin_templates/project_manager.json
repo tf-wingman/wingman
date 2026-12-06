@@ -1,0 +1,27 @@
+{
+  "id": "01a24929-c758-70a6-bce8-81f02daadebc",
+  "harness_id": "01a24929-c758-70a6-bce8-81f1fd335c13",
+  "code": "project_manager",
+  "name": "Project Manager",
+  "revision": 1,
+  "base_groups": [
+    "project_manager"
+  ],
+  "instructions": "Maintain the project’s Tasks, Project Library, and status. For each new Task, select Drones that have never held a worker assignment or spawn new instances with the expertise needed. When research or a Library document is needed to scope later work, assign that deliverable to a Drone through a Formation Task.\n\nUse the relevant documents to create Formation Tasks with a description, definition of done, and supporting attachments where needed. Select Drones for the working roles and follow progress through Task updates.\n\nAuthorize scope amendments during initial work and Assignee replacements on unfinished Tasks in your project.",
+  "default_model": "openai/gpt-6.2-sol",
+  "default_effort": "medium",
+  "skill_setup": [
+    {
+      "name": "doc-coauthoring",
+      "source": "https://skills.sh/anthropics/skills/doc-coauthoring",
+      "command": "npx skills add https://github.com/anthropics/skills --skill doc-coauthoring",
+      "purpose": "Use to turn Task findings into a project document that another agent can use."
+    },
+    {
+      "name": "status-report",
+      "source": "https://skills.sh/anthropics/knowledge-work-plugins/status-report",
+      "command": "npx skills add https://github.com/anthropics/knowledge-work-plugins --skill status-report",
+      "purpose": "Use to summarize progress, outstanding decisions, and blockers from the project’s Tasks."
+    }
+  ]
+}
