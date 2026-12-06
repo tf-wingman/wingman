@@ -1,0 +1,196 @@
+"""Real SSH approval and TLS membership across two isolated hostname namespaces."""
+
+import getpass
+import os
+import shutil
+import signal
+import socket
+import ssl
+import subprocess
+import sys
+import time
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("WINGMAN_TEST_NAMESPACES") != "1",
+    reason="Enable Linux hostname-namespace integration explicitly",
+)
+
+
+def available_port():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def test_real_main_secondary_admission_and_restart(database, tmp_path):
+    certificate, key = tmp_path / "certificate.pem", tmp_path / "tls-key.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=DNS:localhost,IP:127.0.0.1",
+            "-keyout",
+            str(key),
+            "-out",
+            str(certificate),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    identity = tmp_path / "client-key"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(identity)], check=True)
+    cluster_id = uuid4()
+    helper = Path(__file__).parent / "support/namespace_host.py"
+    processes = []
+    logs = []
+    nodes = []
+
+    def launch(node):
+        log = (tmp_path / f"{node['role']}-{len(logs)}.log").open("w+")
+        logs.append(log)
+        process = subprocess.Popen(
+            [
+                "unshare",
+                "--user",
+                "--map-current-user",
+                "--uts",
+                "--keep-caps",
+                "--fork",
+                sys.executable,
+                str(helper),
+                node["hostname"],
+                shutil.which("sshd"),
+                str(node["ssh_config"]),
+                shutil.which("wingman-hangar-server"),
+                str(node["config"]),
+            ],
+            start_new_session=True,
+            stdout=log,
+            stderr=log,
+            env=os.environ | {"WINGMAN_MEMBERSHIP_PROCESS_DSN": database},
+        )
+        processes.append(process)
+        for _ in range(150):
+            if process.poll() is not None:
+                log.seek(0)
+                pytest.fail(log.read())
+            try:
+                response = node["client"].get("meta")
+                if response.status_code == 200:
+                    return process
+            except httpx.TransportError:
+                pass
+            time.sleep(0.05)
+        log.seek(0)
+        pytest.fail("Host did not become ready: " + log.read())
+
+    try:
+        for role in ("main", "secondary"):
+            node_id = uuid4()
+            hostname = f"wingman-{role}-{node_id.hex[:8]}"
+            https_port, ssh_port = available_port(), available_port()
+            host_key = tmp_path / f"{role}-host-key"
+            subprocess.run(
+                ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(host_key)], check=True
+            )
+            ssh_config = tmp_path / f"{role}-sshd.conf"
+            ssh_config.write_text(
+                f"Port {ssh_port}\nListenAddress 127.0.0.1\nHostKey {host_key}\n"
+                f"PidFile {tmp_path}/{role}.pid\nAuthorizedKeysFile {identity}.pub\n"
+                "StrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+                f"UsePAM no\nAllowUsers {getpass.getuser()}\n"
+            )
+            base = f"https://127.0.0.1:{https_port}/remote/api/v1"
+            config = tmp_path / f"{role}.toml"
+            config.write_text(
+                f'service="hangar"\ndeployment_id="{uuid4()}"\ndeployment_label="{role}"\n'
+                f'node_id="{node_id}"\ncluster_id="{cluster_id}"\nnode_role="{role}"\n'
+                f'ssh_user="{getpass.getuser()}"\nssh_host="127.0.0.1"\nssh_port={ssh_port}\n'
+                f'https_base="{base}"\nport={https_port}\npath_prefix="/remote"\n'
+                f'[ssh_identities]\nfleet="{identity}"\n'
+                '[database]\ndsn_env="WINGMAN_MEMBERSHIP_PROCESS_DSN"\n'
+                f'[tls]\ncertificate="{certificate}"\nprivate_key="{key}"\nca_file="{certificate}"\n'
+            )
+            client = httpx.Client(
+                base_url=base + "/",
+                verify=ssl.create_default_context(cafile=certificate),
+                timeout=20,
+            )
+            node = {
+                "id": str(node_id),
+                "role": role,
+                "hostname": hostname,
+                "ssh_port": ssh_port,
+                "https_base": base,
+                "config": config,
+                "ssh_config": ssh_config,
+                "client": client,
+            }
+            nodes.append(node)
+            launch(node)
+        main, secondary = nodes
+        commander = main["client"]
+        for node in nodes:
+            installed = node["client"].get("node-identity").json()
+            assert installed["host"] == node["hostname"] and installed["user"] == getpass.getuser()
+        assert len(secondary["client"].get("nodes").json()["items"]) == 1
+        payload = {
+            "actor": {"kind": "commander"},
+            "user": getpass.getuser(),
+            "host": "127.0.0.1",
+            "port": secondary["ssh_port"],
+            "identity_ref": "fleet",
+            "https_base": secondary["https_base"],
+        }
+        first = commander.post("node-probes", json=payload, headers={"Idempotency-Key": "discover"})
+        assert first.status_code == 200, first.text
+        assert first.json()["state"] == "confirmation_required"
+        payload["approved_fingerprint"] = first.json()["fingerprint"]
+        verified = commander.post(
+            "node-probes", json=payload, headers={"Idempotency-Key": "approve"}
+        )
+        assert verified.status_code == 200, verified.text
+        assert verified.json()["state"] == "verified"
+        assert verified.json()["node_identity"]["host"] == secondary["hostname"]
+        membership = commander.get("nodes").json()["membership_etag"]
+        added = commander.post(
+            "nodes",
+            json={"actor": {"kind": "commander"}, "probe_id": verified.json()["probe_id"]},
+            headers={"Idempotency-Key": "join", "If-Match": membership},
+        )
+        assert added.status_code == 201, added.text
+        expected = commander.get("nodes").json()["items"]
+        assert len(expected) == 2
+        assert secondary["client"].get("nodes").json()["items"] == expected
+        os.killpg(processes[-1].pid, signal.SIGTERM)
+        processes[-1].wait(timeout=10)
+        launch(secondary)
+        assert secondary["client"].get("nodes").json()["items"] == expected
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+        for process in processes:
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+        for node in nodes:
+            node["client"].close()
+        for log in logs:
+            log.close()
