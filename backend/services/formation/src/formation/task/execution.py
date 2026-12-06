@@ -4,6 +4,8 @@ from psycopg.types.json import Jsonb
 from wingman_wire.errors import ApiError
 from wingman_wire.protocol import Delivery
 
+from formation.task.lifecycle import WORKING_STATUS
+
 
 async def delivery(database, node_id, report: Delivery, generation=None):
     async with database.transaction() as connection:
@@ -83,29 +85,32 @@ async def delivery(database, node_id, report: Delivery, generation=None):
                 report.dispatch_id,
             ),
         )
-        if (
-            state != "started"
-            or row["active_dispatch_id"] != report.dispatch_id
-            or row["task_status"] != 1
-        ):
+        if state != "started" or row["active_dispatch_id"] != report.dispatch_id:
             return
-        if row["role_id"] != 1:
-            raise ApiError(409, "invalid_initial_role", "The initial work belongs to the Assignee")
+        eligible = {1: {1}, 2: {3, 7}, 3: {5}}
+        if row["task_status"] not in eligible[row["role_id"]]:
+            return
+        role = {1: "assignee", 2: "tester", 3: "fixer"}[row["role_id"]]
+        next_status = WORKING_STATUS[role]
         sequence = row["latest_sequence"] + 1
         await connection.execute(
             "INSERT INTO formation.task_entry "
-            "(task_id,sequence,kind_id,actor_kind_id,role_id,from_status_id,to_status_id,"
+            "(task_id,sequence,kind_id,actor_kind_id,actor_agent_id,role_id,from_status_id,to_status_id,"
             "start_dispatch_id,payload) "
-            "VALUES (%s,%s,2,3,1,1,2,%s,%s)",
+            "VALUES (%s,%s,2,2,%s,%s,%s,%s,%s,%s)",
             (
                 row["task_id"],
                 sequence,
+                report.agent_id,
+                row["role_id"],
+                row["task_status"],
+                next_status,
                 report.dispatch_id,
-                Jsonb({"comment": "The Assignee started initial work.", "attachments": []}),
+                Jsonb({"comment": f"The {role.title()} started this turn.", "attachments": []}),
             ),
         )
         await connection.execute(
-            "UPDATE formation.task SET status_id=2,latest_sequence=%s,"
+            "UPDATE formation.task SET status_id=%s,latest_sequence=%s,"
             "updated_at=clock_timestamp() WHERE id=%s",
-            (sequence, row["task_id"]),
+            (next_status, sequence, row["task_id"]),
         )

@@ -1,4 +1,4 @@
-"""Explicit initial-worker outcomes append history and close a Direct Task atomically."""
+"""Worker outcomes append history and queue the next eligible role in one transaction."""
 
 from typing import Literal
 from uuid import UUID
@@ -11,12 +11,14 @@ from wingman_wire.models import Actor, AppendagePayload, WireModel
 from wingman_wire.protocol import Role
 
 from formation.task.create import check_files
+from formation.task.handoff import enqueue
+from formation.task.lifecycle import ROLE_ID, decide
 from formation.task.models import ConversationRef, TaskStatus
 
 
 class Outcome(WireModel):
     actor: Actor
-    kind: Literal["done", "failed"]
+    kind: Literal["done", "failed", "submitted", "findings_submitted", "fix_submitted"]
     role: Role
     start_dispatch_id: UUID
     conversation_ref: ConversationRef
@@ -68,40 +70,37 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
                 "SELECT d.* FROM formation.dispatch d JOIN formation.task_role r "
                 "ON r.task_id=d.task_id AND r.role_id=d.role_id "
                 "JOIN formation.worker_binding b ON b.id=r.worker_binding_id "
-                "WHERE d.id=%s AND d.task_id=%s AND b.agent_id=%s",
+                "WHERE d.id=%s AND d.task_id=%s AND b.agent_id=%s AND d.agent_id=b.agent_id",
                 (request.start_dispatch_id, task_id, request.actor.id),
             )
         ).fetchone()
-        if (
-            not active
-            or task["status_id"] != 2
-            or task["active_dispatch_id"] != request.start_dispatch_id
-            or active["state_id"] != 3
-            or active["role_id"] != 1
-            or request.role != "assignee"
-        ):
+        if not active:
             raise ApiError(
-                409,
-                "execution_mismatch",
-                "Outcome does not belong to the current initial execution",
+                409, "execution_mismatch", "Outcome does not belong to the assigned worker"
             )
-        if request.kind == "done" and task["testing_required"]:
-            raise ApiError(
-                409, "testing_required", "The Assignee must submit this work to its Tester"
-            )
-        status_id, kind_id = (9, 6) if request.kind == "done" else (10, 7)
+        transition = decide(task, active, request)
+        status_id = transition.status_id
+        kind_id = {
+            "submitted": 3,
+            "findings_submitted": 4,
+            "fix_submitted": 5,
+            "done": 6,
+            "failed": 7,
+        }[request.kind]
         sequence = task["latest_sequence"] + 1
         entry = await (
             await connection.execute(
                 "INSERT INTO formation.task_entry "
                 "(task_id,sequence,kind_id,actor_kind_id,actor_agent_id,role_id,from_status_id,to_status_id,"
                 "start_dispatch_id,conversation_id,conversation_entry_id,payload,links) "
-                "VALUES (%s,%s,%s,2,%s,1,2,%s,%s,%s,%s,%s,%s) RETURNING id",
+                "VALUES (%s,%s,%s,2,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
                 (
                     task_id,
                     sequence,
                     kind_id,
                     request.actor.id,
+                    ROLE_ID[request.role],
+                    task["status_id"],
                     status_id,
                     request.start_dispatch_id,
                     request.conversation_ref.conversation_id,
@@ -123,6 +122,24 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
             "updated_at=clock_timestamp() WHERE id=%s",
             (status_id, sequence, status_id, task_id),
         )
+        if transition.freeze_scope:
+            await connection.execute(
+                "UPDATE formation.task SET frozen_scope_entry_id=%s,frozen_scope=effective_payload,"
+                "current_submission_id=%s WHERE id=%s",
+                (entry["id"], entry["id"], task_id),
+            )
+        elif request.kind == "findings_submitted":
+            await connection.execute(
+                "UPDATE formation.task SET current_findings_id=%s WHERE id=%s",
+                (entry["id"], task_id),
+            )
+        elif request.kind == "fix_submitted":
+            await connection.execute(
+                "UPDATE formation.task SET current_fix_id=%s,current_submission_id=%s WHERE id=%s",
+                (entry["id"], entry["id"], task_id),
+            )
+        if transition.next_role:
+            await enqueue(connection, task_id, entry["id"], transition.next_role)
         body = {
             "task_id": str(task_id),
             "entry_id": str(entry["id"]),

@@ -1,0 +1,267 @@
+"""Every role combination uses the same serial submission, review and correction loop."""
+
+import json
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from formation.task.execution import delivery
+from hangar.agent_registry.spawning import SpawnRequest, reserve
+from hangar.conversation.record import EntryDraft, append
+from wingman_wire.protocol import Delivery, Dispatch
+
+
+@pytest.fixture
+def workers(formation_client, project_agents, hosting_database):
+    client, agents = formation_client, project_agents
+
+    async def spawn(index):
+        async with hosting_database.transaction() as connection:
+            definition = await (
+                await connection.execute(
+                    "SELECT g.group_id,t.template_id,h.harness_id,a.workspace "
+                    "FROM hangar.agent_instance a "
+                    "JOIN hangar.agent_group_revision g ON g.id=a.group_revision_id "
+                    "JOIN hangar.agent_template_revision t ON t.id=a.template_revision_id "
+                    "JOIN hangar.harness_profile_revision h ON h.id=a.harness_revision_id "
+                    "WHERE a.id=%s",
+                    (agents.drone,),
+                )
+            ).fetchone()
+            request = SpawnRequest(
+                actor={"kind": "commander"},
+                node_id=agents.settings.node_id,
+                label=f"Worker {index}",
+                **definition,
+                model="openai/gpt-6.1-terra",
+                effort="low",
+            )
+            result = await reserve(connection, request, agents.settings)
+            await connection.execute(
+                "INSERT INTO hangar.thread_binding "
+                "(instance_id,node_id,connector_id,provider_thread_ref) VALUES (%s,%s,1,%s)",
+                (result["instance_id"], agents.settings.node_id, f"native-worker-{index}"),
+            )
+            await connection.execute(
+                "UPDATE hangar.agent_instance SET status_id=2 WHERE id=%s", (result["instance_id"],)
+            )
+        return result["instance_id"]
+
+    return [agents.drone, *[client.portal.call(spawn, index) for index in (1, 2)]]
+
+
+def active(database, task_id):
+    with psycopg.connect(database) as connection:
+        body = connection.execute(
+            "SELECT d.body FROM formation.dispatch d "
+            "JOIN formation.task t ON t.active_dispatch_id=d.id WHERE t.id=%s",
+            (task_id,),
+        ).fetchone()[0]
+    return Dispatch.model_validate(body)
+
+
+def start(client, node_id, frame):
+    client.portal.call(
+        delivery,
+        client.app.state.database,
+        node_id,
+        Delivery(
+            type="delivery",
+            dispatch_id=frame.dispatch_id,
+            agent_id=frame.agent_id,
+            state="started",
+            observed_at=datetime.now(UTC),
+        ),
+    )
+
+
+def finish(client, hosting_database, frame, kind, *, links=None):
+    async def record():
+        async with hosting_database.transaction() as connection:
+            conversation = await (
+                await connection.execute(
+                    "SELECT id FROM hangar.conversation WHERE instance_id=%s", (frame.agent_id,)
+                )
+            ).fetchone()
+            decision = {
+                "kind": kind,
+                "payload": {"comment": f"{kind} output", "attachments": []},
+                "links": links or {},
+            }
+            entry = await append(
+                connection,
+                conversation["id"],
+                EntryDraft(
+                    kind="result",
+                    actor={"kind": "agent", "id": frame.agent_id},
+                    text=json.dumps(decision),
+                    attachments=[],
+                    task_id=frame.task_id,
+                    dispatch_id=frame.dispatch_id,
+                ),
+            )
+            return {
+                "actor": {"kind": "agent", "id": str(frame.agent_id)},
+                "kind": kind,
+                "role": frame.role,
+                "start_dispatch_id": str(frame.dispatch_id),
+                "conversation_ref": {
+                    "conversation_id": str(conversation["id"]),
+                    "entry_id": str(entry["id"]),
+                },
+                "payload": decision["payload"],
+                "links": links or {},
+            }
+
+    body = client.portal.call(record)
+    response = client.post(
+        f"/api/v1/tasks/{frame.task_id}/entries",
+        json=body,
+        headers={"Idempotency-Key": body["conversation_ref"]["entry_id"]},
+    )
+    return response
+
+
+def create_tested(client, agents, assignee, tester, fixer):
+    assert (
+        client.post(
+            "/api/v1/projects", json=agents.payload, headers={"Idempotency-Key": "project"}
+        ).status_code
+        == 201
+    )
+    payload = {
+        "title": "Review chain",
+        "description": "Meet the original definition of done.",
+        "attachments": [],
+    }
+    response = client.post(
+        "/api/v1/tasks",
+        headers={"Idempotency-Key": "tested-task"},
+        json={
+            "actor": {"kind": "agent", "id": str(agents.manager)},
+            "creator_id": str(agents.manager),
+            "project_id": str(agents.project_id),
+            "assignee_id": str(assignee),
+            "tester_id": str(tester),
+            "fixer_id": str(fixer),
+            "related_task_ids": [],
+            "payload": payload,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return UUID(response.json()["task_id"]), payload
+
+
+@pytest.mark.parametrize("assignment", [(0, 1, 0), (0, 1, 2), (0, 0, 0), (0, 1, 1), (0, 0, 1)])
+def test_two_correction_rounds_keep_exact_sources_for_every_role_preset(
+    formation_client, project_agents, hosting_database, workers, database, assignment
+):
+    client, agents = formation_client, project_agents
+    assignee, tester, fixer = [workers[index] for index in assignment]
+    task_id, payload = create_tested(client, agents, assignee, tester, fixer)
+    initial = active(database, task_id)
+    start(client, agents.settings.node_id, initial)
+    submitted = finish(client, hosting_database, initial, "submitted")
+    assert submitted.status_code == 201, submitted.text
+    original = submitted.json()["entry_id"]
+    subject = original
+    for _ in range(2):
+        test = active(database, task_id)
+        assert test.role == "tester" and test.agent_id == tester
+        assert str(test.handoff.frozen_scope.entry_id) == original
+        assert test.handoff.frozen_scope.payload.model_dump(mode="json") == payload
+        actual_subject = test.handoff.fix or test.handoff.submission
+        assert str(actual_subject.id) == subject
+        start(client, agents.settings.node_id, test)
+        finding = finish(
+            client,
+            hosting_database,
+            test,
+            "findings_submitted",
+            links={"evaluated_submission_id": subject},
+        )
+        assert finding.status_code == 201, finding.text
+        fix = active(database, task_id)
+        assert fix.role == "fixer" and fix.agent_id == fixer
+        assert str(fix.handoff.findings.id) == finding.json()["entry_id"]
+        assert str(fix.handoff.submission.id) == subject
+        start(client, agents.settings.node_id, fix)
+        corrected = finish(
+            client,
+            hosting_database,
+            fix,
+            "fix_submitted",
+            links={"findings_entry_id": finding.json()["entry_id"]},
+        )
+        assert corrected.status_code == 201, corrected.text
+        subject = corrected.json()["entry_id"]
+    final = active(database, task_id)
+    start(client, agents.settings.node_id, final)
+    accepted = finish(
+        client, hosting_database, final, "done", links={"evaluated_submission_id": subject}
+    )
+    assert accepted.status_code == 201, accepted.text
+    history = client.get(f"/api/v1/tasks/{task_id}/history").json()["items"]
+    assert [row["kind"] for row in history] == [
+        "created",
+        "started",
+        "submitted",
+        "started",
+        "findings_submitted",
+        "started",
+        "fix_submitted",
+        "started",
+        "findings_submitted",
+        "started",
+        "fix_submitted",
+        "started",
+        "done",
+    ]
+    assert [row["sequence"] for row in history] == list(range(1, 14))
+    assert client.get(f"/api/v1/tasks/{task_id}").json()["status"] == "done"
+
+
+def test_tester_cannot_accept_another_submission_or_declare_failed(
+    formation_client, project_agents, hosting_database, workers, database
+):
+    client, agents = formation_client, project_agents
+    task_id, _ = create_tested(client, agents, *workers)
+    first = active(database, task_id)
+    start(client, agents.settings.node_id, first)
+    assert finish(client, hosting_database, first, "submitted").status_code == 201
+    tester = active(database, task_id)
+    start(client, agents.settings.node_id, tester)
+    wrong = finish(
+        client, hosting_database, tester, "done", links={"evaluated_submission_id": str(uuid4())}
+    )
+    assert wrong.status_code == 409 and wrong.json()["code"] == "evaluation_mismatch"
+    failed = finish(client, hosting_database, tester, "failed")
+    assert failed.status_code == 409 and failed.json()["code"] == "invalid_outcome"
+    assert client.get(f"/api/v1/tasks/{task_id}").json()["status"] == "testing"
+    assert len(client.get(f"/api/v1/tasks/{task_id}/history").json()["items"]) == 4
+
+
+def test_fixer_can_declare_unachievable_after_findings(
+    formation_client, project_agents, hosting_database, workers, database
+):
+    client, agents = formation_client, project_agents
+    task_id, _ = create_tested(client, agents, *workers)
+    first = active(database, task_id)
+    start(client, agents.settings.node_id, first)
+    submitted = finish(client, hosting_database, first, "submitted")
+    tester = active(database, task_id)
+    start(client, agents.settings.node_id, tester)
+    finding = finish(
+        client,
+        hosting_database,
+        tester,
+        "findings_submitted",
+        links={"evaluated_submission_id": submitted.json()["entry_id"]},
+    )
+    assert finding.status_code == 201, finding.text
+    fixer = active(database, task_id)
+    start(client, agents.settings.node_id, fixer)
+    failed = finish(client, hosting_database, fixer, "failed")
+    assert failed.status_code == 201 and failed.json()["status"] == "failed"
+    assert client.get(f"/api/v1/tasks/{task_id}").json()["status"] == "failed"
