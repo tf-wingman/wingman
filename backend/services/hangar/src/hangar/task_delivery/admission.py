@@ -109,7 +109,13 @@ async def accept_start(database, settings, frame: Dispatch, *, files=None):
         ).fetchone()
         prompt = prepare(
             instance,
-            instructions(frame, tested=bool(tester), files=manifest),
+            instructions(
+                frame,
+                tested=bool(tester),
+                files=manifest,
+                file_store_url=settings.file_store_url,
+                ca_file=settings.tls.ca_file,
+            ),
             source_label="Formation Task",
         )
         entry = await append(

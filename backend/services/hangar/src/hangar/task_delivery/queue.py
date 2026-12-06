@@ -14,7 +14,7 @@ class TurnDecision(WireModel):
     links: dict[str, UUID] = Field(default_factory=dict)
 
 
-async def queue(connection, turn, entry_id, text, *, error_kind=None):
+async def queue(connection, turn, entry_id, text, *, error_kind=None, validation_error=None):
     if turn["task_id"] is None:
         return
     source = await (
@@ -26,7 +26,7 @@ async def queue(connection, turn, entry_id, text, *, error_kind=None):
     if not source:
         raise ValueError("Task output has no accepted delivery")
     body = None
-    error = None
+    error = validation_error
     try:
         if error_kind:
             decision = {
@@ -36,8 +36,6 @@ async def queue(connection, turn, entry_id, text, *, error_kind=None):
             }
         else:
             decision = TurnDecision.model_validate_json(text).model_dump(mode="json")
-            if decision["payload"]["attachments"]:
-                error = "attachment_outcome_pending"
         body = {
             "actor": {"kind": "agent", "id": str(turn["instance_id"])},
             "kind": decision["kind"],

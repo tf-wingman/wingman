@@ -3,7 +3,9 @@
 import asyncio
 from pathlib import Path
 
+from psycopg.errors import ForeignKeyViolation
 from psycopg.types.json import Jsonb
+from pydantic import ValidationError
 from wingman_wire.errors import ApiError
 from wingman_wire.models import Attachment
 
@@ -14,7 +16,7 @@ from hangar.coding_agent_connector.jsonrpc import RequestTimeout
 from hangar.coding_agent_connector.opencode import ThreadMissing
 from hangar.conversation.record import EntryDraft, append
 from hangar.task_delivery.files import AttachmentCache
-from hangar.task_delivery.queue import queue
+from hangar.task_delivery.queue import TurnDecision, queue
 
 
 class AgentHarness:
@@ -174,21 +176,40 @@ class AgentHarness:
         self.changed.set()
 
     async def _complete(self, turn, result):
+        attachments = []
+        if turn["task_id"]:
+            try:
+                attachments = TurnDecision.model_validate_json(result.text).payload.attachments
+            except ValidationError:
+                pass  # Preserve raw output; the queue holds a malformed outcome for inspection.
         async with self.database.transaction() as connection:
-            output = await append(
-                connection,
-                turn["conversation_id"],
-                EntryDraft(
-                    kind="result",
-                    actor={"kind": "agent", "id": turn["instance_id"]},
-                    text=result.text,
-                    attachments=[],
-                    provider_turn_ref=result.message_id,
-                    task_id=turn["task_id"],
-                    dispatch_id=turn["dispatch_id"],
-                ),
+            draft = EntryDraft(
+                kind="result",
+                actor={"kind": "agent", "id": turn["instance_id"]},
+                text=result.text,
+                attachments=attachments,
+                provider_turn_ref=result.message_id,
+                task_id=turn["task_id"],
+                dispatch_id=turn["dispatch_id"],
             )
-            await queue(connection, turn, output["id"], result.text)
+            validation_error = None
+            try:
+                async with connection.transaction():
+                    output = await append(connection, turn["conversation_id"], draft)
+            except ForeignKeyViolation as error:
+                if error.diag.constraint_name != "file_in_conversation_entry_hash_fkey":
+                    raise
+                # An invented/unpublished hash must not lose the native result or create a
+                # dangling file reference. The exact JSON stays visible, with its outcome held.
+                validation_error = "unknown_attachment"
+                output = await append(
+                    connection,
+                    turn["conversation_id"],
+                    draft.model_copy(update={"attachments": []}),
+                )
+            await queue(
+                connection, turn, output["id"], result.text, validation_error=validation_error
+            )
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
                 "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,"

@@ -174,3 +174,85 @@ def test_saved_input_waits_for_cache_recovery_before_invoking_the_provider(
         assert connection.execute("SELECT count(*) FROM hangar.conversation_entry").fetchone() == (
             2,
         )
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_output_attachments_keep_exact_references_or_hold_an_unpublished_hash(
+    formation_client, hosting_database, attached_task, database, published
+):
+    from formation.task.execution import delivery
+    from hangar.task_delivery.outbox import TaskOutbox
+    from hangar.task_delivery.state import refresh
+
+    client, fixture = formation_client, attached_task
+    data = b"Worker-produced result, independent of mutable workspace bytes.\n"
+    digest = hashlib.sha256(data).hexdigest()
+    attachment = {"hash": digest, "filename": "result.txt"}
+    if published:
+
+        async def upload():
+            async with ServiceClient(
+                fixture.settings.file_store_url, "file_store", transport=fixture.transport
+            ) as peer:
+                response = await peer.http.put(f"files/{digest}/content", content=data)
+                assert response.status_code == 201, response.text
+
+        client.portal.call(upload)
+    saved = client.portal.call(
+        partial(
+            accept_start, hosting_database, fixture.settings, fixture.frame, files=fixture.cache
+        )
+    )
+    text = json.dumps(
+        {
+            "kind": "done",
+            "payload": {
+                "comment": "Result uploaded",
+                "attachments": [attachment],
+            },
+        }
+    )
+    provider = SimpleNamespace(
+        settings=AsyncMock(return_value={"model": "openai/gpt-6.1-terra", "effort": "low"}),
+        run_turn=AsyncMock(return_value=TurnResult(text, "end_turn", "native", None)),
+    )
+    worker = AgentHarness(
+        hosting_database,
+        fixture.settings,
+        SimpleNamespace(bind=AsyncMock(return_value=(provider, SimpleNamespace()))),
+        files=fixture.cache,
+    )
+    result = client.portal.call(worker.process, fixture.frame.dispatch_id)
+    assert result["state"] == "completed" and result["output"] == text
+    reports = client.portal.call(refresh, hosting_database, fixture.settings.node_id)
+    client.portal.call(delivery, client.app.state.database, fixture.settings.node_id, reports[0])
+    outbox = TaskOutbox(
+        hosting_database,
+        fixture.settings.model_copy(update={"formation_url": "https://formation.test/api/v1"}),
+        transport=httpx.ASGITransport(client.app),
+    )
+    assert client.portal.call(outbox.drain) == set()
+    with psycopg.connect(database) as connection:
+        output_files = connection.execute(
+            "SELECT hash,filename FROM hangar.file_in_conversation_entry "
+            "WHERE conversation_entry_id=%s",
+            (result["output_entry_id"],),
+        ).fetchall()
+        queued = connection.execute(
+            "SELECT state_id,error_code FROM hangar.task_outcome"
+        ).fetchone()
+        assert connection.execute(
+            "SELECT sequence FROM hangar.conversation_entry ORDER BY sequence"
+        ).fetchall() == [(1,), (2,)]
+        assert saved["input_entry_id"] != result["output_entry_id"]
+    task_url = f"/api/v1/tasks/{fixture.frame.task_id}"
+    if published:
+        assert output_files == [(digest, "result.txt")] and queued == (2, None)
+        assert client.get(task_url).json()["status"] == "done"
+        assert client.get(task_url + "/history").json()["items"][-1]["payload"]["attachments"] == [
+            attachment
+        ]
+    else:
+        assert output_files == [] and queued == (3, "unknown_attachment")
+        assert client.get(task_url).json()["status"] == "in_progress"
+        assert len(client.get(task_url + "/history").json()["items"]) == 2

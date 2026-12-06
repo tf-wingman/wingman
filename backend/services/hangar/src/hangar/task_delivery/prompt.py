@@ -16,7 +16,7 @@ def attachment_refs(frame: Dispatch):
     return [attachment for payload in payloads for attachment in payload.attachments]
 
 
-def instructions(frame: Dispatch, *, tested: bool, files=()):
+def instructions(frame: Dispatch, *, tested: bool, files=(), file_store_url=None, ca_file=None):
     links = {}
     if frame.role == "assignee":
         kind = "submitted" if tested else "done"
@@ -51,6 +51,13 @@ def instructions(frame: Dispatch, *, tested: bool, files=()):
         context["history"] = [entry.model_dump(mode="json") for entry in frame.history]
     if files:
         context["local_attachments"] = list(files)
+    if file_store_url:
+        context["artifact_upload"] = {
+            "method": "PUT",
+            "url": file_store_url.rstrip("/") + "/files/{sha256}/content",
+            "body": "Exact file bytes, after computing SHA-256",
+            "ca_file": str(ca_file) if ca_file else None,
+        }
     return (
         f"Task ID: {frame.task_id}\nActing role: {frame.role}\n"
         f"Start dispatch: {frame.dispatch_id}\n\n"
@@ -63,6 +70,8 @@ def instructions(frame: Dispatch, *, tested: bool, files=()):
         + canonical(decision)
         + "\n"
         + alternative
+        + "\nAttach produced files only after a successful File Store upload. "
+        "Use {hash,filename} references in payload.attachments; a workspace path is not a hash."
         + "\nDo the requested work before returning the outcome. "
         "Do not call Formation to submit this final outcome yourself; "
         "Hangar records your exact result and calls its API."
