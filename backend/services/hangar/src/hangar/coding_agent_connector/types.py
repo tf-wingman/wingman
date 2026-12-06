@@ -22,6 +22,7 @@ class TurnResult:
     stop_reason: str
     message_id: str | None
     usage: dict | None
+    safety_stop: bool = False
 
 
 @dataclass

@@ -50,6 +50,16 @@ async def active():
     return rpc, provider, session, task
 
 
+@pytest.mark.parametrize("reason", ["end_turn", "cancelled", "max_tokens", "refusal"])
+async def test_provider_safety_is_classified_from_the_native_stop_reason_only(reason):
+    rpc, provider, session, task = await active()
+    rpc.chunk("agent_message_chunk", "I cannot help with that request.")
+    rpc.result.set_result({"stopReason": reason})
+    result = await task
+    assert result.safety_stop is (reason == "refusal")
+    assert result.text == "I cannot help with that request."
+
+
 async def test_only_the_final_parent_message_becomes_the_turn_output():
     rpc, provider, session, task = await active()
     rpc.chunk("agent_message_chunk", "Interim commentary", message="interim")

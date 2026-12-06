@@ -145,7 +145,13 @@ class OpenCode:
         text = "".join(turn.messages[message_id]) if message_id is not None else ""
         usage = result.get("usage")
         return TurnResult(
-            text, result["stopReason"], message_id, usage if isinstance(usage, dict) else None
+            text,
+            result["stopReason"],
+            message_id,
+            usage if isinstance(usage, dict) else None,
+            # OpenCode 2.4.4's ACP adapter maps provider.content-filter/content-filter
+            # to refusal. Ordinary refusal text still has stopReason=end_turn.
+            safety_stop=result["stopReason"] == "refusal",
         )
 
     def _target_turn(self, session: Session, dispatch_id: str):
