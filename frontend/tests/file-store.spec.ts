@@ -518,3 +518,39 @@ test("returning from detail preserves paging controls", async ({ page }) => {
     page.getByRole("link", { name: "ledger.csv", exact: true }),
   ).toBeVisible();
 });
+
+test("an expired catalog cursor retries from a fresh first page", async ({
+  page,
+}) => {
+  await page.goto("files");
+  await expect(page.locator("tbody tr")).toHaveCount(50);
+  await page.route(`${api}/files*`, async (route) => {
+    if (new URL(route.request().url()).searchParams.has("cursor")) {
+      return route.fulfill({
+        status: 410,
+        json: {
+          code: "cursor_expired",
+          message: "Refresh to start a new snapshot",
+          fields: [],
+          blockers: [],
+          retryable: false,
+        },
+      });
+    }
+    return route.continue();
+  });
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Refresh to start a new snapshot",
+  );
+  const fresh = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith("/files") && !url.searchParams.has("cursor");
+  });
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await fresh;
+  expect(new URL(page.url()).searchParams.has("cursor")).toBeFalsy();
+  await expect(
+    page.getByRole("link", { name: "ledger.csv", exact: true }),
+  ).toBeVisible();
+});

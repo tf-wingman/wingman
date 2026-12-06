@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Link,
   useLocation,
@@ -7,6 +8,7 @@ import {
 } from "react-router-dom";
 import { ArrowDownToLine, ArrowLeft, RefreshCw } from "lucide-react";
 import {
+  ApiError,
   CopyValue,
   ErrorNotice,
   bytes,
@@ -289,6 +291,8 @@ export function FilesPage() {
   const { hash } = useParams();
   const [search, setSearch] = useSearchParams();
   const location = useLocation();
+  const cache = useQueryClient();
+  const { api } = useConnection();
   const query = new URLSearchParams(search);
   query.delete("filename");
   const result = useServiceQuery<Page<StoredFile>>(`files?${query}`);
@@ -303,6 +307,21 @@ export function FilesPage() {
     "stored_from",
     "stored_until",
   ].some((key) => !!query.get(key));
+
+  async function retry() {
+    if (result.error instanceof ApiError && result.error.status === 410) {
+      const next = new URLSearchParams(search);
+      next.delete("cursor");
+      const firstPage = new URLSearchParams(next);
+      firstPage.delete("filename");
+      await cache.invalidateQueries({
+        queryKey: [api.base, `files?${firstPage}`],
+      });
+      setSearch(next, { state: { previousCursors: [] } });
+      return;
+    }
+    await result.refetch();
+  }
 
   function apply(values: FormData) {
     const next = new URLSearchParams();
@@ -330,7 +349,7 @@ export function FilesPage() {
           <Filters key={filterKey.toString()} initial={search} apply={apply} />
           <ErrorNotice
             error={result.error}
-            retry={() => result.refetch()}
+            retry={retry}
             observedAt={result.dataUpdatedAt}
           />
           {!result.data ? (
