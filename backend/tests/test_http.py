@@ -99,7 +99,11 @@ def test_service_contract_and_config(database, tmp_path, monkeypatch, service, f
         assert invalid.status_code == 422
         assert invalid.json()["code"] == "invalid_fields"
         wrong = body | {"target": {"service": service, "id": str(uuid4())}}
-        assert client.patch(base + "/config", json=wrong, headers=headers).status_code == 422
+        rejected = client.patch(base + "/config", json=wrong, headers=headers)
+        assert rejected.status_code == (409 if service == "hangar" else 422)
+        assert rejected.json()["code"] == (
+            "node_not_available" if service == "hangar" else "wrong_target"
+        )
     # Startup reconciles the same revision after process replacement.
     with TestClient(factory(load_settings(path, service), path)) as client:
         assert client.get(base + "/config", params=query).json()["revision"] == 2

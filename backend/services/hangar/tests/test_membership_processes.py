@@ -10,6 +10,7 @@ import ssl
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 from uuid import uuid4
 
@@ -187,6 +188,28 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
         assert membership_rows(secondary["client"].get("nodes").json()["items"]) == membership_rows(
             expected
         )
+        config_read = commander.get("config", params={"node_id": secondary["id"]})
+        assert config_read.status_code == 200, config_read.text
+        assert config_read.json()["target"]["id"] == secondary["id"]
+        config_body = {
+            "actor": {"kind": "commander"},
+            "target": config_read.json()["target"],
+            "changes": {"commander_handles": {"telegram": "config-test-owner"}},
+        }
+        config_headers = {
+            "Idempotency-Key": "remote-config",
+            "If-Match": config_read.headers["etag"],
+        }
+        config_changed = commander.patch("config", json=config_body, headers=config_headers)
+        assert config_changed.status_code == 200, config_changed.text
+        assert tomllib.loads(secondary["config"].read_text())["commander_handles"] == {
+            "telegram": "config-test-owner"
+        }
+        assert tomllib.loads(main["config"].read_text())["commander_handles"] == {}
+        stale_config = commander.patch(
+            "config", json=config_body, headers=config_headers | {"Idempotency-Key": "stale-config"}
+        )
+        assert stale_config.status_code == 412 and stale_config.json()["current_revision"] == 2
         if os.environ.get("WINGMAN_TEST_OPENCODE") == "1":
             template = next(
                 row
@@ -242,6 +265,14 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
                 break
             time.sleep(0.05)
         assert observed["reachability"] == "reachable" and observed["observed_at"]
+        restarted_config = commander.get("config", params={"node_id": secondary["id"]})
+        assert restarted_config.status_code == 200 and restarted_config.json()["revision"] == 2
+        drift = commander.get("config", params={"node_id": main["id"]}).json()["drift"]
+        assert drift["different"] is True and len(drift["observed_nodes"]) == 2
+        assert (
+            commander.patch("config", json=config_body, headers=config_headers).json()
+            == config_changed.json()
+        )
         if native_threads:
             instance = secondary["instance"]
             route = "instances/" + instance["id"]

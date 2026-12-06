@@ -222,7 +222,9 @@ class ConfigManager:
             "observed_at": datetime.now(UTC),
         }
 
-    async def read(self):
+    async def read(self, *, node_id=None):
+        if node_id is not None and node_id != self.target_id:
+            raise ApiError(503, "node_unreachable", "Target node is unavailable", retryable=True)
         async with self.database.transaction() as connection:
             target = await (
                 await connection.execute(

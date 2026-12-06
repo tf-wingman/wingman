@@ -156,13 +156,11 @@ def create_service(
                 raise ApiError(422, "unexpected_node", "This service uses deployment-scoped Config")
         elif node_id is None:
             raise ApiError(422, "node_required", "Hangar Config requires node_id")
-        elif node_id != settings.node_id:
-            raise ApiError(503, "node_unreachable", "Target node is unavailable", retryable=True)
 
     @app.get(f"{settings.api_prefix}/config", response_model=ConfigView)
     async def get_config(request: Request, node_id: Annotated[UUID | None, Query()] = None):
         validate_config_node(node_id)
-        body = await app.state.config.read()
+        body = await app.state.config.read(**({"node_id": node_id} if service == "hangar" else {}))
         return representation(request, body, etag=f'"{body["revision"]}"')
 
     @app.patch(

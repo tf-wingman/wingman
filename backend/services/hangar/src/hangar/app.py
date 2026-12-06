@@ -23,6 +23,7 @@ from hangar.agent_registry.thread_loss_reporter import ThreadLossReporter
 from hangar.chat_adapter import api as chat_api
 from hangar.chat_adapter.service import ChatService
 from hangar.coding_agent_connector.runtime import ConnectorRuntime
+from hangar.config import HangarConfig
 from hangar.conversation import api as conversation_api
 from hangar.shared_memory import api as memory_api
 from hangar.task_delivery.connection import FormationConnection
@@ -44,6 +45,7 @@ async def lifespan(app):
     async with catalog_api.lifespan(app):
         app.state.nodes = NodeDirectory(app.state.database, app.state.settings)
         await app.state.nodes.initialize()
+        app.state.config = HangarConfig(app.state.config)
         app.state.node_commands = NodeCommands(app.state.nodes, NodePreflight(app.state.settings))
         remover = NodeRemoval(app.state.nodes)
         app.state.node_removal = remover

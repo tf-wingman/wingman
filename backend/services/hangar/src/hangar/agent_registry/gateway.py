@@ -14,7 +14,9 @@ class NodeGateway:
         self.settings = settings
         self.transport = transport
 
-    async def call(self, node_id: UUID, method, path, *, body, key, if_match=None):
+    async def call(
+        self, node_id: UUID, method, path, *, body=None, key=None, if_match=None, params=None
+    ):
         async with self.database.transaction() as connection:
             node = await (
                 await connection.execute(
@@ -27,7 +29,7 @@ class NodeGateway:
             raise ApiError(
                 409, "node_not_available", "The target node is not an active unfenced member"
             )
-        headers = {"Idempotency-Key": key}
+        headers = {"Idempotency-Key": key} if key is not None else {}
         if if_match is not None:
             headers["If-Match"] = if_match
         try:
@@ -44,7 +46,9 @@ class NodeGateway:
                     or peer.meta.cluster.id != self.settings.cluster_id
                 ):
                     raise ServiceMismatch("Runtime owner identity does not match its membership")
-                response = await peer.http.request(method, path, json=body, headers=headers)
+                response = await peer.http.request(
+                    method, path, json=body, headers=headers, params=params
+                )
                 result = response.json()
                 if response.status_code >= 400:
                     result = ErrorBody.model_validate(result).model_dump(mode="json")
