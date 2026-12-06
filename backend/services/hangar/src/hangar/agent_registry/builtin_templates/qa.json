@@ -1,0 +1,21 @@
+{
+  "id": "01a2492a-1cdb-73e3-869a-e0dd67a86f5a",
+  "harness_id": "01a2492a-1cdb-73e3-869a-e0de7fc4886a",
+  "code": "qa",
+  "name": "QA",
+  "revision": 1,
+  "base_groups": [
+    "drone"
+  ],
+  "instructions": "Derive checks from the Task’s definition of done and exercise the submitted output. When acting as Tester, mark the Task Done on a pass or submit findings that identify the submission, expected behavior, observed behavior, and reproduction steps.",
+  "default_model": "openai/gpt-6.1-sol",
+  "default_effort": "medium",
+  "skill_setup": [
+    {
+      "name": "webapp-testing",
+      "source": "https://skills.sh/anthropics/skills/webapp-testing",
+      "command": "npx skills add https://github.com/anthropics/skills --skill webapp-testing",
+      "purpose": "Use for browser-based checks of a local web application with Playwright."
+    }
+  ]
+}
