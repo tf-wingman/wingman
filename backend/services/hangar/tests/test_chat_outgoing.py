@@ -8,13 +8,17 @@ from types import SimpleNamespace
 import httpx
 import psycopg
 import pytest
+from hangar.agent_harness.runtime import AgentHarness
+from hangar.agent_harness.turn import CommanderText
 from hangar.chat_adapter.inbox import receive
 from hangar.chat_adapter.outgoing import Outgoing, enqueue
 from hangar.chat_adapter.transport import TransportError
+from hangar.coding_agent_connector.jsonrpc import RequestTimeout
 from hangar.conversation.record import EntryDraft, append
 from hangar.task_delivery.files import AttachmentCache
 from test_attachment_cache import store
 from test_chat_inbox import accounts, incoming
+from test_harness_runtime import Runtime
 from wingman_wire.models import Attachment
 
 
@@ -255,3 +259,41 @@ async def test_all_files_are_ready_before_any_text_is_sent_and_names_and_bytes_s
                 "UPDATE hangar.outgoing_part SET external_message_id='changed' WHERE message_id=%s",
                 (message_id,),
             )
+
+
+async def test_native_timeout_queues_one_safe_reply_without_restarting_the_turn(chat_output):
+    data = chat_output
+    runtime = Runtime()
+    runtime.client.failure = RequestTimeout("Private provider failure details")
+    runtime.client.release.set()
+    instance_id = None
+    async with data.job.database.transaction() as connection:
+        row = await (
+            await connection.execute(
+                "SELECT instance_id FROM hangar.chat_account WHERE id=%s",
+                (data.telegram,),
+            )
+        ).fetchone()
+        instance_id = row["instance_id"]
+    harness = AgentHarness(data.job.database, data.settings, runtime)
+    request = CommanderText(
+        request_id=data.original["id"],
+        instance_id=instance_id,
+        text="Original text",
+        source_message_id=data.original["id"],
+    )
+    try:
+        result = await harness.commander_text(request)
+        assert result["state"] == "uncertain" and result["error_code"] == "timeout"
+        assert "Private" not in result["output"]
+        assert await harness.commander_text(request) == result
+        async with data.job.database.transaction() as connection:
+            rows = await (
+                await connection.execute("SELECT id FROM hangar.outgoing_message")
+            ).fetchall()
+        assert len(rows) == 1
+        await data.outbox.process(rows[0]["id"])
+        assert data.sinks[data.telegram].calls[0][1] == result["output"]
+        assert len(runtime.client.calls) == 1
+    finally:
+        await harness.close()
