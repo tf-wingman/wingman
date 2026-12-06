@@ -1,6 +1,7 @@
 """OpenCode ACP session identity and installed runtime settings."""
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -35,6 +36,14 @@ class ActiveTurn:
     dispatch_id: str
     messages: dict[str, list[str]] = field(default_factory=dict)
     uncertain: bool = False
+    on_started: Callable[[], None] | None = None
+    started: bool = False
+
+    def confirm_start(self):
+        if not self.started:
+            self.started = True
+            if self.on_started:
+                self.on_started()
 
 
 @dataclass
@@ -91,6 +100,13 @@ class OpenCode:
             turn = self.turns.get(thread_id)
             if (
                 turn
+                and update.get("sessionUpdate")
+                in {"agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update"}
+                and not (update.get("_meta") or {}).get("opencode/child-session")
+            ):
+                turn.confirm_start()
+            if (
+                turn
                 and update.get("sessionUpdate") == "agent_message_chunk"
                 and not (update.get("_meta") or {}).get("opencode/child-session")
                 and update.get("content", {}).get("type") == "text"
@@ -101,11 +117,17 @@ class OpenCode:
             self._external_notice(method, params)
 
     async def run_turn(
-        self, session: Session, prompt: list[dict], dispatch_id: str, *, timeout=None
+        self,
+        session: Session,
+        prompt: list[dict],
+        dispatch_id: str,
+        *,
+        timeout=None,
+        on_started: Callable[[], None] | None = None,
     ):
         if session.thread_id in self.turns:
             raise RuntimeError("The thread already has active or uncertain work")
-        turn = ActiveTurn(dispatch_id)
+        turn = ActiveTurn(dispatch_id, on_started=on_started)
         self.turns[session.thread_id] = turn
         try:
             result = await self._session_call(
@@ -123,6 +145,7 @@ class OpenCode:
             self.turns.pop(session.thread_id, None)
             raise
         self.turns.pop(session.thread_id, None)
+        turn.confirm_start()
         message_id = next(reversed(turn.messages), None)
         text = "".join(turn.messages[message_id]) if message_id is not None else ""
         usage = result.get("usage")

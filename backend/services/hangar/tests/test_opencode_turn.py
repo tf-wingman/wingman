@@ -95,3 +95,33 @@ async def test_timeout_fences_another_start_instead_of_assuming_the_provider_sto
     with pytest.raises(RuntimeError, match="uncertain"):
         await provider.run_turn(session, [], "start-2")
     assert len(rpc.calls) == 1
+
+
+async def test_start_evidence_ignores_children_and_notifies_only_once():
+    rpc = Runtime()
+    provider = OpenCode(rpc, {})
+    session = Session("thread-1", Path("/tmp"), [])
+    starts = []
+    task = asyncio.create_task(
+        provider.run_turn(session, [], "start", on_started=lambda: starts.append(True))
+    )
+    await asyncio.sleep(0)
+    rpc.chunk("agent_message_chunk", "child", _meta={"opencode/child-session": {"id": "child"}})
+    rpc.chunk("user_message_chunk", "echo")
+    assert starts == []
+    rpc.chunk("agent_thought_chunk", "private")
+    rpc.chunk("agent_message_chunk", "Final")
+    assert starts == [True]
+    rpc.result.set_result({"stopReason": "end_turn"})
+    assert (await task).text == "Final"
+    assert starts == [True]
+
+
+async def test_completed_response_confirms_start_without_notifications():
+    rpc = Runtime()
+    provider = OpenCode(rpc, {})
+    session = Session("thread-1", Path("/tmp"), [])
+    started = asyncio.Event()
+    rpc.result.set_result({"stopReason": "end_turn"})
+    await provider.run_turn(session, [], "start", on_started=started.set)
+    assert started.is_set()
