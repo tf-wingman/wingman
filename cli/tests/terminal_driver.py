@@ -5,9 +5,27 @@ import time
 
 import pexpect
 import pyte
+from wcwidth import wcwidth
 
 
 class Screen(pyte.Screen):
+    @property
+    def display(self):
+        # A partial terminal repaint may overwrite a wide glyph before its stub.
+        # pyte's stock display crashes on that intermediate empty cell.
+        lines = []
+        for y in range(self.lines):
+            row, skip = [], False
+            for x in range(self.columns):
+                if skip:
+                    skip = False
+                    continue
+                text = self.buffer[y][x].data or " "
+                row.append(text)
+                skip = wcwidth(text[0]) == 2
+            lines.append("".join(row))
+        return lines
+
     def report_device_status(self, mode, **kwargs):
         # tmux probes private terminal capabilities in addition to standard DSR.
         if not kwargs.get("private"):
