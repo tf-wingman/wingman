@@ -35,8 +35,9 @@ def main():
     with tempfile.TemporaryDirectory() as temporary:
         profile = Path(temporary) / "clients.toml"
         for theme in THEMES + ["monochrome"]:
+            selected_theme = theme if theme != "monochrome" else "material-dark"
             profile.write_text(
-                f'[profiles.default.file_store]\ntheme="{theme if theme != "monochrome" else "material-dark"}"\nmotion=false\n'
+                f'[profiles.default.file_store]\ntheme="{selected_theme}"\nmotion=false\n'
             )
             terminal = Terminal(
                 args.binary,
