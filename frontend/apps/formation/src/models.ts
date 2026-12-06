@@ -63,6 +63,40 @@ export type Payload = {
   attachments: Attachment[];
 };
 export type Assignment = { agent: Reference; node: Reference | null };
+export type Actor = {
+  kind: "commander" | "agent" | "system";
+  id: string | null;
+};
+export type HistoryEntry = {
+  id: string;
+  sequence: number;
+  at: string;
+  actor: Actor;
+  role: Exclude<Role, "creator"> | null;
+  kind: string;
+  payload: Payload | { comment: string; attachments: Attachment[] };
+  from_status: Status | null;
+  to_status: Status;
+  links: Record<string, string>;
+  conversation_ref: { conversation_id: string; entry_id: string } | null;
+  amendment?: Partial<Payload> | null;
+};
+export type Pause = {
+  entry_id: string;
+  role: string;
+  reason: string;
+  at: string;
+};
+export type Stop = {
+  id: string;
+  entry_id: string;
+  state: string;
+  reason: string;
+  issuer: Actor;
+  requested_at: string;
+  stopped_at: string | null;
+  cutoff_at: string;
+};
 export type Task = {
   id: string;
   project: Reference;
@@ -73,8 +107,8 @@ export type Task = {
   status: Status;
   active_role: Exclude<Role, "creator"> | null;
   prior_phase: Status | null;
-  pause: Record<string, unknown> | null;
-  stop: Record<string, unknown> | null;
+  pause: Pause | null;
+  stop: Stop | null;
   related_task_ids: string[];
   successor_id: string | null;
   dispatch_state: string | null;

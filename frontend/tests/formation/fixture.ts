@@ -9,6 +9,7 @@ import type {
   Task,
   TaskCard,
 } from "../../apps/formation/src/models";
+import { seedHistory } from "./history-fixture";
 
 export const endpoint = "https://formation.test/control/api/v1";
 export const observed = "2026-12-07T03:00:00Z";
@@ -214,6 +215,14 @@ export async function fixture(page: Page) {
     snapshots: new Map<string, Record[]>(),
     sequence: 900,
   };
+  const histories = new Map(
+    state.records.map((row, index) => [
+      row.card.id,
+      seedHistory(row.detail, index, uuid, observed),
+    ]),
+  );
+  state.records[12].detail.successor_id = state.records[13].card.id;
+  state.records[13].detail.related_task_ids = [state.records[12].card.id];
   const cursors = new Map<
     string,
     { snapshot: string; offset: number; filter: string }
@@ -373,11 +382,53 @@ export async function fixture(page: Page) {
           body = value;
         }
       }
-    } else if (path.startsWith("tasks/"))
-      body = state.records.find(
-        (row) => row.card.id === path.split("/")[1],
-      )?.detail;
-    else {
+    } else if (path.startsWith("tasks/")) {
+      const id = path.split("/")[1];
+      const row = state.records.find((value) => value.card.id === id);
+      const sequence = Number(query.get("sequence") || row?.detail.sequence);
+      const entries =
+        histories.get(id)?.filter((entry) => entry.sequence <= sequence) || [];
+      if (path.endsWith("/history")) {
+        const cursor = query.get("cursor")
+          ? cursors.get(query.get("cursor")!)
+          : null;
+        const filter = new URLSearchParams({
+          task_history: id,
+          sequence: String(sequence),
+        });
+        if (cursor && cursor.filter !== filter.toString())
+          throw new Error("History cursor belongs to another Task or revision");
+        body = take(
+          entries,
+          Number(query.get("limit") || 50),
+          cursor?.offset || 0,
+          cursor?.snapshot || uuid(state.sequence++),
+          filter,
+          "history",
+        );
+      } else if (row) {
+        body = structuredClone(row.detail);
+        if (query.has("sequence")) {
+          const detail = body as Task;
+          detail.sequence = sequence;
+          detail.status = entries.at(-1)!.to_status;
+          detail.effective_payload = structuredClone(detail.original_payload);
+          for (const entry of entries)
+            if (entry.amendment)
+              Object.assign(detail.effective_payload, entry.amendment);
+          if (!entries.some((entry) => entry.kind === "stopped"))
+            detail.stop = null;
+          else if (
+            detail.stop &&
+            Date.parse(detail.stop.stopped_at!) > Date.parse(entries.at(-1)!.at)
+          ) {
+            detail.stop.state = "pending";
+            detail.stop.stopped_at = null;
+          }
+          if (detail.status !== "cancelled") detail.successor_id = null;
+        }
+      }
+    } else {
       status = 404;
       body = {
         code: "unknown_path",
@@ -390,5 +441,5 @@ export async function fixture(page: Page) {
     }
     await route.fulfill({ status, json: body });
   });
-  return state;
+  return Object.assign(state, { histories });
 }
