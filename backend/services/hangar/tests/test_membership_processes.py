@@ -217,6 +217,7 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
                     instance
                 )
                 native_threads.append(instance["thread_ref"])
+                node["instance"] = instance
                 assert secondary["client"].get("instances/" + instance["id"]).json() == instance
             assert len(set(native_threads)) == 2
             expected = commander.get("nodes").json()["items"]
@@ -224,6 +225,25 @@ def test_real_main_secondary_admission_and_restart(database, tmp_path):
         processes[-1].wait(timeout=10)
         launch(secondary)
         assert secondary["client"].get("nodes").json()["items"] == expected
+        if native_threads:
+            instance = secondary["instance"]
+            route = "instances/" + instance["id"]
+            current = commander.get(route)
+            headers = {
+                "Idempotency-Key": "remote-settings-after-restart",
+                "If-Match": current.headers["etag"],
+            }
+            payload = {"actor": {"kind": "commander"}, "effort": "low"}
+            patched = commander.patch(route + "/settings", json=payload, headers=headers)
+            assert patched.status_code == 200, patched.text
+            assert patched.json()["thread_ref"] == instance["thread_ref"]
+            assert patched.json()["bound_revisions"] == instance["bound_revisions"]
+            assert patched.json()["revision"] == instance["revision"] + 1
+            # The owning runtime is now offline; Main can still replay its committed result.
+            os.killpg(processes[-1].pid, signal.SIGTERM)
+            processes[-1].wait(timeout=10)
+            replay = commander.patch(route + "/settings", json=payload, headers=headers)
+            assert replay.status_code == 200 and replay.json() == patched.json()
     finally:
         for process in processes:
             if process.poll() is None:
