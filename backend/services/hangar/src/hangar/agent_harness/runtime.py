@@ -158,6 +158,8 @@ class AgentHarness:
                     text=result.text,
                     attachments=[],
                     provider_turn_ref=result.message_id,
+                    task_id=turn["task_id"],
+                    dispatch_id=turn["dispatch_id"],
                 ),
             )
             await connection.execute(
@@ -190,6 +192,8 @@ class AgentHarness:
                     actor={"kind": "system"},
                     text=text,
                     attachments=[],
+                    task_id=turn["task_id"],
+                    dispatch_id=turn["dispatch_id"],
                 ),
             )
             await connection.execute(

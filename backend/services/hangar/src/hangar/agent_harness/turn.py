@@ -21,6 +21,7 @@ async def read(connection, request_id, node_id):
     row = await (
         await connection.execute(
             "SELECT t.*,s.code AS state,v.id AS conversation_id,i.text AS prompt,"
+            "i.task_id,i.dispatch_id,"
             "a.workspace,a.node_id,b.provider_thread_ref,o.text AS output "
             "FROM hangar.thread_turn t JOIN hangar.turn_state s ON s.id=t.state_id "
             "JOIN hangar.agent_instance a ON a.id=t.instance_id "

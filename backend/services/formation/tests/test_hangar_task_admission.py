@@ -88,3 +88,37 @@ def test_foreign_task_agent_or_changed_source_never_changes_conversation(
         )
         assert connection.execute("SELECT count(*) FROM hangar.thread_turn").fetchone() == (0,)
         assert connection.execute("SELECT count(*) FROM hangar.task_delivery").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_task_turn_outcomes_keep_their_task_and_dispatch_lineage(
+    formation_client, project_agents, accepted_task, hosting_database, database, timeout
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from hangar.agent_harness.runtime import AgentHarness
+    from hangar.coding_agent_connector.jsonrpc import RequestTimeout
+    from hangar.coding_agent_connector.opencode import TurnResult
+
+    client, agents = formation_client, project_agents
+    frame = saved_dispatch(database)
+    client.portal.call(accept_initial, hosting_database, agents.settings, frame)
+    provider = SimpleNamespace(
+        settings=AsyncMock(return_value={"model": "openai/gpt-6.1-terra", "effort": "low"}),
+        run_turn=AsyncMock(
+            return_value=TurnResult("Exact worker output", "end_turn", "message-1", None)
+        ),
+    )
+    if timeout:
+        provider.run_turn.side_effect = RequestTimeout("Lost confirmation")
+    runtime = SimpleNamespace(bind=AsyncMock(return_value=(provider, SimpleNamespace())))
+    worker = AgentHarness(hosting_database, agents.settings, runtime)
+    result = client.portal.call(worker.process, frame.dispatch_id)
+    assert result["state"] == ("uncertain" if timeout else "completed")
+    with psycopg.connect(database) as connection:
+        output = connection.execute(
+            "SELECT task_id,dispatch_id,kind_id FROM hangar.conversation_entry WHERE id=%s",
+            (result["output_entry_id"],),
+        ).fetchone()
+        assert output == (frame.task_id, frame.dispatch_id, 5 if timeout else 2)
