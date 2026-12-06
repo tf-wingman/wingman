@@ -1,39 +1,21 @@
 import { useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useBeforeUnload } from "react-router-dom";
 import {
   ApiError,
   useConnection,
   useServiceQuery,
   type Reference,
-  type Api,
 } from "./api";
 import { ConnectionForm, ErrorNotice, ThemePicker } from "./shell";
 import { Dialog } from "./dialog";
-
-type Setting = {
-  key: string;
-  label: string;
-  type: string;
-  unit: string | null;
-  min: number | null;
-  max: number | null;
-  choices: string[] | null;
-  default: unknown;
-  effective: unknown;
-  pending: unknown;
-  mutable: boolean;
-  restart_required: boolean;
-  configured?: boolean;
-};
-type Config = {
-  target: { service: string; id: string };
-  revision: number;
-  settings: Setting[];
-  observed_at: string;
-  drift: unknown;
-};
-type PendingCommand = { api: Api; body: string; etag: string; key: string };
+import {
+  confirmReadback,
+  sameTarget,
+  type Acknowledgement,
+  type Config,
+  type PendingCommand,
+} from "./config-state";
 
 function display(value: unknown): string {
   if (value === null || value === undefined) return "—";
@@ -52,17 +34,27 @@ export function ConfigPage({
   renderDrift?: (value: unknown) => ReactNode;
 } = {}) {
   const { api, meta, service, endpoint } = useConnection();
+  const cache = useQueryClient();
+  const target = {
+    service,
+    id:
+      service === "hangar"
+        ? nodeTarget?.id || meta?.node?.id || ""
+        : meta?.deployment.id || "",
+  };
   const path =
     service === "hangar"
       ? `config?node_id=${encodeURIComponent(nodeTarget?.id || meta?.node?.id || "")}`
       : "config";
   const config = useQuery({
-    queryKey: [api.base, path],
+    queryKey: [api.base, path, target.id],
     enabled: !!meta,
     queryFn: async ({ signal }) => {
       const response = await api.request<Config>(path, { signal });
-      if (nodeTarget && response.data.target.id !== nodeTarget.id)
-        throw new Error("The service returned Config for a different node");
+      if (!sameTarget(response.data.target, target))
+        throw new Error("The service returned Config for a different target");
+      if (!response.etag)
+        throw new Error("Config response has no revision tag");
       return response;
     },
   });
@@ -72,6 +64,7 @@ export function ConfigPage({
   const [review, setReview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [awaitingReadback, setAwaitingReadback] = useState(false);
   const pending = useRef<PendingCommand | null>(null);
   const values = config.data?.data;
   const changes = Object.entries(draft).filter(([key, value]) => {
@@ -114,6 +107,9 @@ export function ConfigPage({
         }
         pending.current = {
           api,
+          path,
+          target: { ...values.target },
+          changes: parsed,
           body: JSON.stringify({
             actor: { kind: "commander" },
             target: values.target,
@@ -123,39 +119,53 @@ export function ConfigPage({
           key: crypto.randomUUID(),
         };
       }
-      const response = await pending.current.api.request<{
-        state?: string;
-        revision: number;
-      }>("config", {
-        method: "PATCH",
-        body: pending.current.body,
-        headers: {
-          "Content-Type": "application/json",
-          "If-Match": pending.current.etag,
-          "Idempotency-Key": pending.current.key,
-        },
-      });
-      if (response.data.state === "pending") {
-        setUncertain(true);
-        throw new Error(
-          "The revision is recorded and awaits application. Retry to read its outcome.",
-        );
+      const command = pending.current;
+      if (command.acceptedRevision === undefined) {
+        const response = await command.api.request<Acknowledgement>("config", {
+          method: "PATCH",
+          body: command.body,
+          headers: {
+            "Content-Type": "application/json",
+            "If-Match": command.etag,
+            "Idempotency-Key": command.key,
+          },
+        });
+        if (!sameTarget(response.data.target, command.target))
+          throw new Error(
+            "Config acknowledgement belongs to a different target",
+          );
+        if (
+          !Number.isSafeInteger(response.data.revision) ||
+          response.data.revision < 1
+        )
+          throw new Error("Config acknowledgement has no valid revision");
+        if (response.data.state === "pending")
+          throw new Error(
+            "The revision is recorded and awaits application. Retry to read its outcome.",
+          );
+        command.acceptedRevision = response.data.revision;
+        setAwaitingReadback(true);
       }
+      const readBack = await command.api.request<Config>(command.path);
+      if (!readBack.etag)
+        throw new Error("Config readback has no revision tag");
+      const message = confirmReadback(command, readBack.data);
+      cache.setQueryData(
+        [command.api.base, command.path, command.target.id],
+        readBack,
+      );
       pending.current = null;
       setUncertain(false);
+      setAwaitingReadback(false);
       setDraft({});
-      const readBack = await config.refetch({ throwOnError: true });
-      if (
-        !readBack.data ||
-        readBack.data.data.revision < response.data.revision
-      )
-        throw new Error(
-          "Configuration was accepted, but its effective revision could not be confirmed",
-        );
-      setSuccess("Configuration applied and read back.");
+      setSuccess(message);
     } catch (cause) {
       const failure = cause instanceof Error ? cause : new Error(String(cause));
-      if (failure instanceof ApiError && failure.status < 500) {
+      if (
+        failure instanceof ApiError &&
+        failure.status < 500 &&
+        pending.current?.acceptedRevision === undefined
+      ) {
         pending.current = null;
         setUncertain(false);
         if (failure.status === 412) await config.refetch();
@@ -295,7 +305,7 @@ export function ConfigPage({
             </button>
             {uncertain && (
               <button type="button" disabled={saving} onClick={apply}>
-                Retry update
+                {awaitingReadback ? "Retry readback" : "Retry update"}
               </button>
             )}
           </div>
