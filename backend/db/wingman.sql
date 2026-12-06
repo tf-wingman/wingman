@@ -1,3 +1,6 @@
+-- Current schema and seeds. Released upgrades live in migrations/.
+-- Cyclic foreign keys are declared after both referenced tables exist.
+
 -- hangar service infrastructure
 
 CREATE SCHEMA hangar;
@@ -360,7 +363,9 @@ CREATE TABLE hangar.agent_template_revision (
 );
 
 
-ALTER TABLE hangar.agent_template ADD CONSTRAINT agent_template_current_revision_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE hangar.agent_template
+    ADD CONSTRAINT agent_template_current_revision_fk
     FOREIGN KEY (id, revision, name)
     REFERENCES hangar.agent_template_revision (template_id, revision, name)
     DEFERRABLE INITIALLY DEFERRED;
@@ -432,17 +437,22 @@ CREATE TABLE hangar.agent_group_revision (
     base_group_id smallint NOT NULL REFERENCES hangar.base_group (id) ON DELETE RESTRICT,
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (group_id, revision),
-    UNIQUE (group_id, revision, name)
+    UNIQUE (group_id, revision, name),
+    CONSTRAINT agent_group_revision_id_base_unique UNIQUE (id, base_group_id)
 );
 
 
-ALTER TABLE hangar.agent_group ADD CONSTRAINT agent_group_current_revision_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE hangar.agent_group
+    ADD CONSTRAINT agent_group_current_revision_fk
     FOREIGN KEY (id, revision, name)
     REFERENCES hangar.agent_group_revision (group_id, revision, name)
     DEFERRABLE INITIALLY DEFERRED;
 
 
-ALTER TABLE hangar.agent_group ADD CONSTRAINT agent_group_source_revision_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE hangar.agent_group
+    ADD CONSTRAINT agent_group_source_revision_fk
     FOREIGN KEY (source_id, source_revision)
     REFERENCES hangar.agent_group_revision (group_id, revision) ON DELETE RESTRICT;
 
@@ -511,13 +521,17 @@ CREATE TABLE hangar.harness_profile_revision (
 );
 
 
-ALTER TABLE hangar.harness_profile ADD CONSTRAINT harness_profile_current_revision_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE hangar.harness_profile
+    ADD CONSTRAINT harness_profile_current_revision_fk
     FOREIGN KEY (id, revision, name)
     REFERENCES hangar.harness_profile_revision (harness_id, revision, name)
     DEFERRABLE INITIALLY DEFERRED;
 
 
-ALTER TABLE hangar.harness_profile ADD CONSTRAINT harness_profile_source_revision_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE hangar.harness_profile
+    ADD CONSTRAINT harness_profile_source_revision_fk
     FOREIGN KEY (source_id, source_revision)
     REFERENCES hangar.harness_profile_revision (harness_id, revision) ON DELETE RESTRICT;
 
@@ -549,9 +563,7 @@ CREATE TRIGGER template_in_harness_revision_immutable
 INSERT INTO hangar.schema_revision (revision) VALUES (5);
 
 
-
--- Preserve the template's recommended profile with its immutable revision
-
+-- Cyclic references are installed after both tables exist
 ALTER TABLE hangar.agent_template_revision
     ADD CONSTRAINT agent_template_revision_recommended_harness_id_fkey
     FOREIGN KEY (recommended_harness_id) REFERENCES hangar.harness_profile (id) ON DELETE RESTRICT;
@@ -605,7 +617,8 @@ CREATE TABLE hangar.node (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     deleted_at timestamptz,
-    identity_host text NOT NULL
+    identity_host text NOT NULL,
+    CONSTRAINT node_id_cluster_unique UNIQUE (id, cluster_id)
 );
 
 
@@ -707,13 +720,6 @@ CREATE TABLE hangar.instance_status (
 INSERT INTO hangar.instance_status (id, code) VALUES
     (1, 'provisioning'), (2, 'idle'), (3, 'running'),
     (4, 'paused'), (5, 'uncertain'), (6, 'ended');
-
-
-ALTER TABLE hangar.node ADD CONSTRAINT node_id_cluster_unique UNIQUE (id, cluster_id);
-
-
-ALTER TABLE hangar.agent_group_revision
-    ADD CONSTRAINT agent_group_revision_id_base_unique UNIQUE (id, base_group_id);
 
 
 CREATE TABLE hangar.agent_instance (
@@ -1268,7 +1274,20 @@ CREATE TABLE formation.task (
     active_dispatch_id uuid,
     first_done_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    frozen_scope_entry_id uuid,
+    frozen_scope jsonb CHECK (frozen_scope IS NULL OR jsonb_typeof(frozen_scope) = 'object'),
+    current_submission_id uuid,
+    current_findings_id uuid,
+    current_fix_id uuid,
+    CONSTRAINT task_frozen_scope_pair CHECK ((frozen_scope_entry_id IS NULL) = (frozen_scope IS NULL)),
+    paused_status_id smallint REFERENCES formation.task_status (id) ON DELETE RESTRICT,
+    pause_entry_id uuid,
+    CONSTRAINT task_pause_pair CHECK ((paused_status_id IS NULL) = (pause_entry_id IS NULL)),
+    CONSTRAINT task_pause_phase CHECK (paused_status_id IS NULL OR paused_status_id IN (2, 4, 6)),
+    CONSTRAINT task_paused_has_reason CHECK (status_id <> 8 OR pause_entry_id IS NOT NULL),
+    current_stop_id uuid,
+    CONSTRAINT task_stopped_has_request CHECK (status_id <> 12 OR current_stop_id IS NOT NULL)
 );
 
 
@@ -1324,7 +1343,9 @@ CREATE TABLE formation.task_entry (
     UNIQUE (task_id, sequence),
     UNIQUE (task_id, id),
     CHECK ((actor_kind_id = 2) = (actor_agent_id IS NOT NULL)),
-    CHECK ((conversation_id IS NULL) = (conversation_entry_id IS NULL))
+    CHECK ((conversation_id IS NULL) = (conversation_entry_id IS NULL)),
+    amendment jsonb CHECK (amendment IS NULL OR jsonb_typeof(amendment) = 'object'),
+    CONSTRAINT task_entry_amendment_kind CHECK ((kind_id = 16) = (amendment IS NOT NULL))
 );
 
 
@@ -1356,7 +1377,17 @@ CREATE TABLE formation.dispatch (
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (task_id, id),
     FOREIGN KEY (task_id, source_entry_id)
-        REFERENCES formation.task_entry (task_id, id) ON DELETE RESTRICT
+        REFERENCES formation.task_entry (task_id, id) ON DELETE RESTRICT,
+    first_sent_at timestamptz,
+    last_sent_at timestamptz,
+    operation text GENERATED ALWAYS AS (body->>'operation') STORED NOT NULL,
+    target_start_dispatch_id uuid GENERATED ALWAYS AS (
+        CASE WHEN body->>'operation' = 'update' THEN (body->>'target_start_dispatch_id')::uuid END
+    ) STORED,
+    CONSTRAINT dispatch_operation CHECK (operation IN ('start', 'update', 'resume')),
+    CONSTRAINT dispatch_update_target CHECK ((operation = 'update') = (target_start_dispatch_id IS NOT NULL)),
+    CONSTRAINT dispatch_update_same_task FOREIGN KEY (task_id, target_start_dispatch_id)
+        REFERENCES formation.dispatch (task_id, id) ON DELETE RESTRICT
 );
 
 
@@ -1364,12 +1395,16 @@ CREATE INDEX dispatch_backlog_idx ON formation.dispatch (node_id, created_at, id
     WHERE state_id IN (1, 2, 5);
 
 
-ALTER TABLE formation.task ADD CONSTRAINT task_active_dispatch_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE formation.task
+    ADD CONSTRAINT task_active_dispatch_fk
     FOREIGN KEY (id, active_dispatch_id) REFERENCES formation.dispatch (task_id, id)
     DEFERRABLE INITIALLY DEFERRED;
 
 
-ALTER TABLE formation.task_entry ADD CONSTRAINT task_entry_start_dispatch_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE formation.task_entry
+    ADD CONSTRAINT task_entry_start_dispatch_fk
     FOREIGN KEY (task_id, start_dispatch_id) REFERENCES formation.dispatch (task_id, id)
     DEFERRABLE INITIALLY DEFERRED;
 
@@ -1439,8 +1474,12 @@ CREATE FUNCTION formation.preserve_task_identity() RETURNS trigger
 BEGIN
     IF ROW(NEW.id, NEW.project_id, NEW.creator_id, NEW.testing_required, NEW.original_payload, NEW.created_at)
        IS DISTINCT FROM ROW(OLD.id, OLD.project_id, OLD.creator_id, OLD.testing_required, OLD.original_payload, OLD.created_at)
-       OR (OLD.status_id IN (9, 10, 11, 13) AND NEW.status_id <> OLD.status_id) THEN
-        RAISE EXCEPTION 'Task identity and terminal status are immutable' USING ERRCODE = '23514';
+       OR (OLD.status_id IN (9, 10, 11, 13) AND NEW.status_id <> OLD.status_id)
+       OR (OLD.frozen_scope_entry_id IS NOT NULL AND
+            ROW(NEW.frozen_scope_entry_id, NEW.frozen_scope, NEW.effective_payload)
+            IS DISTINCT FROM ROW(OLD.frozen_scope_entry_id, OLD.frozen_scope, OLD.effective_payload)) THEN
+        RAISE EXCEPTION 'Task identity, frozen requirements and terminal status are immutable'
+            USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END;
@@ -1487,15 +1526,6 @@ CREATE VIEW hangar.formation_node AS
     FROM hangar.node;
 
 
-CREATE VIEW formation.worker_assignment AS
-    SELECT b.agent_id, b.task_id, b.node_id, r.code AS role, t.status_id,
-        t.active_dispatch_id
-    FROM formation.worker_binding b JOIN formation.task_role a
-        ON a.task_id = b.task_id AND a.worker_binding_id = b.id
-    JOIN formation.worker_role r ON r.id = a.role_id
-    JOIN formation.task t ON t.id = b.task_id;
-
-
 INSERT INTO hangar.schema_revision (revision) VALUES (16);
 
 
@@ -1535,7 +1565,8 @@ CREATE TABLE formation.runtime_node (
     connected_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     disconnected_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    pending_registration_id uuid
 );
 
 
@@ -1570,22 +1601,11 @@ CREATE INDEX registered_instance_node_idx ON formation.registered_instance (node
     WHERE deleted_at IS NULL;
 
 
-ALTER TABLE formation.dispatch
-    ADD COLUMN first_sent_at timestamptz,
-    ADD COLUMN last_sent_at timestamptz;
-
-
 CREATE INDEX dispatch_admission_idx ON formation.dispatch (task_id, first_sent_at)
     WHERE state_id IN (1, 2, 3, 5);
 
 
 INSERT INTO formation.schema_revision (revision) VALUES (6);
-
-
-
--- A newer snapshot supersedes partial older snapshots on the same connection
-
-ALTER TABLE formation.runtime_node ADD COLUMN pending_registration_id uuid;
 
 
 INSERT INTO formation.schema_revision (revision) VALUES (7);
@@ -1660,7 +1680,7 @@ CREATE TRIGGER task_delivery_no_delete BEFORE DELETE ON hangar.task_delivery
     FOR EACH ROW EXECUTE FUNCTION hangar.reject_immutable_change();
 
 
-CREATE OR REPLACE VIEW formation.worker_assignment AS
+CREATE VIEW formation.worker_assignment AS
     SELECT b.agent_id, b.task_id, b.node_id, r.code AS role, t.status_id,
         t.active_dispatch_id, d.body AS active_dispatch_body
     FROM formation.worker_binding b JOIN formation.task_role a
@@ -1747,16 +1767,8 @@ CREATE TRIGGER task_outcome_no_delete BEFORE DELETE ON hangar.task_outcome
 INSERT INTO hangar.schema_revision (revision) VALUES (18);
 
 
-
--- A tested Task freezes its requirements and records the exact current review chain
-
+-- Cyclic references are installed after both tables exist
 ALTER TABLE formation.task
-    ADD COLUMN frozen_scope_entry_id uuid,
-    ADD COLUMN frozen_scope jsonb CHECK (frozen_scope IS NULL OR jsonb_typeof(frozen_scope) = 'object'),
-    ADD COLUMN current_submission_id uuid,
-    ADD COLUMN current_findings_id uuid,
-    ADD COLUMN current_fix_id uuid,
-    ADD CONSTRAINT task_frozen_scope_pair CHECK ((frozen_scope_entry_id IS NULL) = (frozen_scope IS NULL)),
     ADD CONSTRAINT task_frozen_scope_entry_fk FOREIGN KEY (id, frozen_scope_entry_id)
         REFERENCES formation.task_entry (task_id, id) ON DELETE RESTRICT,
     ADD CONSTRAINT task_current_submission_fk FOREIGN KEY (id, current_submission_id)
@@ -1767,35 +1779,11 @@ ALTER TABLE formation.task
         REFERENCES formation.task_entry (task_id, id) ON DELETE RESTRICT;
 
 
-CREATE OR REPLACE FUNCTION formation.preserve_task_identity() RETURNS trigger
-    LANGUAGE plpgsql AS $$
-BEGIN
-    IF ROW(NEW.id, NEW.project_id, NEW.creator_id, NEW.testing_required, NEW.original_payload, NEW.created_at)
-       IS DISTINCT FROM ROW(OLD.id, OLD.project_id, OLD.creator_id, OLD.testing_required, OLD.original_payload, OLD.created_at)
-       OR (OLD.status_id IN (9, 10, 11, 13) AND NEW.status_id <> OLD.status_id)
-       OR (OLD.frozen_scope_entry_id IS NOT NULL AND
-            ROW(NEW.frozen_scope_entry_id, NEW.frozen_scope, NEW.effective_payload)
-            IS DISTINCT FROM ROW(OLD.frozen_scope_entry_id, OLD.frozen_scope, OLD.effective_payload)) THEN
-        RAISE EXCEPTION 'Task identity, frozen requirements and terminal status are immutable'
-            USING ERRCODE = '23514';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
 INSERT INTO formation.schema_revision (revision) VALUES (9);
 
 
-
--- A worker pause preserves the original phase and its immutable history entry
-
+-- Cyclic references are installed after both tables exist
 ALTER TABLE formation.task
-    ADD COLUMN paused_status_id smallint REFERENCES formation.task_status (id) ON DELETE RESTRICT,
-    ADD COLUMN pause_entry_id uuid,
-    ADD CONSTRAINT task_pause_pair CHECK ((paused_status_id IS NULL) = (pause_entry_id IS NULL)),
-    ADD CONSTRAINT task_pause_phase CHECK (paused_status_id IS NULL OR paused_status_id IN (2, 4, 6)),
-    ADD CONSTRAINT task_paused_has_reason CHECK (status_id <> 8 OR pause_entry_id IS NOT NULL),
     ADD CONSTRAINT task_pause_entry_fk FOREIGN KEY (id, pause_entry_id)
         REFERENCES formation.task_entry (task_id, id) ON DELETE RESTRICT;
 
@@ -1872,15 +1860,10 @@ CREATE TRIGGER task_stop_no_delete BEFORE DELETE ON formation.task_stop
     FOR EACH ROW EXECUTE FUNCTION formation.reject_immutable_change();
 
 
+-- Cyclic references are installed after both tables exist
 ALTER TABLE formation.task
-    ADD COLUMN current_stop_id uuid,
     ADD CONSTRAINT task_current_stop_fk FOREIGN KEY (id, current_stop_id)
-        REFERENCES formation.task_stop (task_id, id) ON DELETE RESTRICT,
-    ADD CONSTRAINT task_stopped_has_request CHECK (status_id <> 12 OR current_stop_id IS NOT NULL);
-
-
-CREATE VIEW formation.worker_stop AS
-    SELECT id, task_id, agent_id, node_id, body FROM formation.task_stop WHERE body IS NOT NULL;
+        REFERENCES formation.task_stop (task_id, id) ON DELETE RESTRICT;
 
 
 INSERT INTO formation.schema_revision (revision) VALUES (11);
@@ -1948,23 +1931,12 @@ CREATE TRIGGER task_stop_fence_no_delete BEFORE DELETE ON hangar.task_stop_fence
 INSERT INTO hangar.schema_revision (revision) VALUES (19);
 
 
-
--- Hangar observes Formation's durable confirmation without writing its stop record
-
-CREATE OR REPLACE VIEW formation.worker_stop AS
+CREATE VIEW formation.worker_stop AS
     SELECT id, task_id, agent_id, node_id, body, state_id
     FROM formation.task_stop WHERE body IS NOT NULL;
 
 
 INSERT INTO formation.schema_revision (revision) VALUES (12);
-
-
-
--- Scope amendments are history metadata; steering targets one immutable start dispatch
-
-ALTER TABLE formation.task_entry
-    ADD COLUMN amendment jsonb CHECK (amendment IS NULL OR jsonb_typeof(amendment) = 'object'),
-    ADD CONSTRAINT task_entry_amendment_kind CHECK ((kind_id = 16) = (amendment IS NOT NULL));
 
 
 CREATE TABLE formation.file_in_scope_amendment (
@@ -1984,17 +1956,6 @@ CREATE INDEX file_in_scope_amendment_hash_idx ON formation.file_in_scope_amendme
 CREATE TRIGGER file_in_scope_amendment_immutable
     BEFORE UPDATE OR DELETE ON formation.file_in_scope_amendment
     FOR EACH ROW EXECUTE FUNCTION formation.reject_immutable_change();
-
-
-ALTER TABLE formation.dispatch
-    ADD COLUMN operation text GENERATED ALWAYS AS (body->>'operation') STORED NOT NULL,
-    ADD COLUMN target_start_dispatch_id uuid GENERATED ALWAYS AS (
-        CASE WHEN body->>'operation' = 'update' THEN (body->>'target_start_dispatch_id')::uuid END
-    ) STORED,
-    ADD CONSTRAINT dispatch_operation CHECK (operation IN ('start', 'update', 'resume')),
-    ADD CONSTRAINT dispatch_update_target CHECK ((operation = 'update') = (target_start_dispatch_id IS NOT NULL)),
-    ADD CONSTRAINT dispatch_update_same_task FOREIGN KEY (task_id, target_start_dispatch_id)
-        REFERENCES formation.dispatch (task_id, id) ON DELETE RESTRICT;
 
 
 CREATE INDEX dispatch_target_idx ON formation.dispatch (target_start_dispatch_id, source_entry_id)
@@ -2180,7 +2141,9 @@ CREATE INDEX node_retirement_recovery_idx ON hangar.node_retirement (last_attemp
     WHERE state_id IN (1, 2, 4);
 
 
-ALTER TABLE hangar.node ADD CONSTRAINT node_removal_operation_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE hangar.node
+    ADD CONSTRAINT node_removal_operation_fk
     FOREIGN KEY (id, removal_operation_id) REFERENCES hangar.node_retirement (node_id, id)
     DEFERRABLE INITIALLY DEFERRED;
 
@@ -2245,7 +2208,9 @@ CREATE TABLE formation.document_revision (
 );
 
 
-ALTER TABLE formation.document ADD CONSTRAINT document_current_revision_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE formation.document
+    ADD CONSTRAINT document_current_revision_fk
     FOREIGN KEY (id, revision) REFERENCES formation.document_revision (document_id, revision)
     DEFERRABLE INITIALLY DEFERRED;
 
@@ -2317,13 +2282,6 @@ CREATE TRIGGER document_membership_no_delete BEFORE DELETE ON formation.document
 
 
 INSERT INTO formation.schema_revision (revision) VALUES (17);
-
-
-
--- Owners expose only the immutable source identity, content hash and original filename
-
-CREATE VIEW hangar.attachment_reference AS
-    SELECT id, hash, filename FROM hangar.file_in_conversation_entry;
 
 
 INSERT INTO hangar.schema_revision (revision) VALUES (22);
@@ -2455,7 +2413,10 @@ CREATE TABLE hangar.inbound_delivery (
     error_code text,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
-    CHECK ((state_id = 3) = (prepared_entry_id IS NOT NULL))
+    CHECK ((state_id = 3) = (prepared_entry_id IS NOT NULL)),
+    last_attempt_at timestamptz,
+    retry_at timestamptz,
+    attempt_count bigint NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)
 );
 
 
@@ -2463,11 +2424,13 @@ CREATE INDEX inbound_delivery_pending_idx ON hangar.inbound_delivery (created_at
     WHERE state_id <> 3;
 
 
-ALTER TABLE hangar.conversation_entry ADD CONSTRAINT conversation_source_message_fk
+-- Cyclic references are installed after both tables exist
+ALTER TABLE hangar.conversation_entry
+    ADD CONSTRAINT conversation_source_message_fk
     FOREIGN KEY (source_message_id) REFERENCES hangar.inbound_message (id) ON DELETE RESTRICT;
 
 
-CREATE OR REPLACE VIEW hangar.attachment_reference AS
+CREATE VIEW hangar.attachment_reference AS
     SELECT id, hash, filename FROM hangar.file_in_conversation_entry
     UNION ALL
     SELECT f.id, f.hash, a.filename FROM hangar.file_in_inbound_attachment f
@@ -2587,12 +2550,6 @@ CREATE TABLE hangar.chat_account_state (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
-
-
-ALTER TABLE hangar.inbound_delivery
-    ADD COLUMN last_attempt_at timestamptz,
-    ADD COLUMN retry_at timestamptz,
-    ADD COLUMN attempt_count bigint NOT NULL DEFAULT 0 CHECK (attempt_count >= 0);
 
 
 CREATE TABLE hangar.chat_send_state (
