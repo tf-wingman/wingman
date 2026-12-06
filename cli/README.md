@@ -10,10 +10,9 @@ custom groups and harnesses; inspects instances and stored Conversations; edits
 an explicitly selected node's Config; and shows reported token usage with
 measurement coverage. Each terminal client runs independently of its webapp.
 
-`wingman-formation` is in progress. Its installed client currently provides the
-read-only board, Project search/detail, Task payloads, immutable roles and
-revision-pinned history, Reports, Commander and connection/profile settings.
-Formation Config remains to be implemented.
+`wingman-formation` provides the read-only board, Project search/detail, Task
+payloads, immutable roles, revision-pinned history, Reports, Commander, remote
+Config and connection/profile settings. Its release qualification is in progress.
 
 ## Install and connect
 
@@ -217,5 +216,23 @@ uv run --python 3.15 --script cli/tests/formation_report_acceptance.py --binary 
 
 This fixture journey compares keyboard and pointer Task IDs, retains report
 snapshots after a Task changes, covers empty completion windows and median time,
-and checks Commander totals, measured zeroes and delayed input. Config, actual
-service/remote access and the complete terminal release checks remain open.
+and checks Commander totals, measured zeroes and delayed input. It does not
+qualify actual service/remote access or the complete terminal release checks.
+
+
+On Formation Config, `e` edits dispatch concurrency, `v` reviews the target and
+changed key, and `a` applies. A conflict keeps the draft and requires review of
+the current revision. An uncertain or pending response exposes Retry same command;
+`a` then preserves the original endpoint, body, precondition and key. Apply is
+complete only after the accepted revision and value are read back. `r` retries
+readback. Leaving an unsubmitted edit offers Discard or Esc to return to it.
+Secrets remain configured/unset indicators.
+
+```sh
+uv run --python 3.15 --script cli/tests/formation_config_acceptance.py --binary /path/to/wingman-formation --report-directory /tmp/wingman-formation-config
+```
+
+This uses the browser Config handlers over HTTPS to qualify conflicts, uncertain
+writes, stale/wrong-target readback, missing preconditions, dirty departure and
+terminal restoration. A conflict involving the running webapp and actual service
+still belongs to live integration acceptance.

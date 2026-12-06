@@ -9,7 +9,7 @@ preceding checkpoint, including a browser on Buran. This record follows
 | Board and Projects | Typed Project, board and lane records consume the web response fixture. All thirteen statuses retain their exact labels in six lanes. The board controller cancels superseded reads, rejects an old project/endpoint reply, retains selection and timestamp on page failure, rejects a mismatched snapshot and preserves a selected Task when it moves lanes. Pages request at most twenty-five cards; each lane retains one current page and at most sixty-four prior cursors. The installed binary now renders wide lane columns and a narrow single lane, with keyboard/mouse selection, paging, combined assignment filters, Project search/detail/board selection and resize during delayed reads. | Live service, 10,000-record, complete theme/depth and performance qualification. |
 | Task reader | Typed records retain original/effective payloads, immutable role assignments, unknown hosts, separate stop request/confirmation, linked successor and exact submission/finding/correction references. The fixture preserves different role labels when one agent acts as Tester and Fixer. The installed reader displays payloads, attachments, role pairs, exact status and saved phase. Revision-pinned history, bounded entry lookup, corrections, successor navigation and reader anchors passed the PTY history checkpoint below. | Actual-service Task history and cross-client same-snapshot qualification. |
 | Reports and Commander | The web report fixture deserializes with the two-Task cohort, two-hour median, seven daily buckets and independent status totals. Null drill-down fields are omitted from encoded filters. Interactive Reports and Commander now passed the installed-client checkpoint below, including keyboard/pointer Task IDs against the browser handlers. | Actual-service report integration and same-snapshot comparison with the running web client. |
-| Config and release | The installed executable uses the shared HTTPS client, service/version guards, connection/profile form, themes, keyboard/mouse input and terminal lifecycle. The PTY read journey issued GET requests only and checked restoration of alternate screen, cursor, paste and mouse modes. | Service-local Config, real-service/remote integration, complete suspend/performance/theme qualification and final browse-only traces. |
+| Config and release | The installed executable uses the shared HTTPS client, service/version guards, connection/profile form, themes, keyboard/mouse input and terminal lifecycle. The navigation journeys issued GET requests only and checked terminal restoration. The service-local Config form now passed the checkpoint below, including conflict recovery, exact retries, verified readback and dirty departure. | Actual-service/web Config conflict, real-service/remote integration, complete suspend/performance/theme qualification and final request traces. |
 
 `frontend/tests/export_formation_fixture.mjs` reads the browser response handlers
 directly, without a browser or service, and writes
@@ -136,3 +136,37 @@ Evidence is under `/srv/build/wingman-implementation/formation-cli-report/`:
 `cli/tests/formation_report_acceptance.py` with the same arguments as the other
 PTY scripts. Affected Ruff, ESLint and the no-write wire fixture check passed.
 Config and the complete release/integration gates remain open.
+
+
+The Config controller and installed UI checkpoint passed all eighty-six Rust
+workspace tests and workspace Clippy with warnings denied. All four installed
+PTY journeys passed again against the final binary: board/Projects, history,
+Reports/Commander and Config. Ruff, affected ESLint and the no-write fixture drift
+check also passed. Config now has a delivered UI; release qualification remains
+in progress.
+
+The Config journey began at concurrency eight. A conflicting revision changed it
+to ten, retained the draft twelve, and required a fresh review before Apply.
+A lost response and an explicitly pending operation each retried the same
+endpoint, request body, ETag and idempotency key. An accepted revision with stale
+readback stayed unresolved; only a matching revision and value released the
+edit. Wrong-target reads retained the previous values, and a missing ETag could
+not produce a write. The four controller tests also exercised wrong-target
+acknowledgements and cancellation of old reads.
+
+Kept drafts and unsubmitted field text survived cancelling departure. Discard
+restored the fetched values before navigation or exit. Esc preserved Config
+reader focus, including an 80 by 20 viewport after a read failure; normal 80 by
+24 and 160 by 48 paths also passed. The secret remained a configured/read-only
+indicator. The trace recorded seven PATCH attempts, all to `/config`, all changing
+only `dispatch_concurrency`; other requests were GETs. Terminal restoration
+passed.
+
+Evidence is under `/srv/build/wingman-implementation/formation-cli-config/`:
+`qualification.json`, `narrow-config.txt`, `run.log`, `rust.log` and
+`fixture/requests.jsonl`. Use `cli/tests/formation_config_acceptance.py` with the
+same binary/report arguments as the other scripts. The conflict is injected in
+the shared browser response handler; a conflict with an actual running web client
+against Formation remains an integration check. Physical remote access, 10,000
+records, complete theme/depth, suspend/tmux, latency, idle/cache measurements and
+final integrated validation are still open.
