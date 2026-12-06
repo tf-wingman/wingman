@@ -122,3 +122,33 @@ def test_task_turn_outcomes_keep_their_task_and_dispatch_lineage(
             (result["output_entry_id"],),
         ).fetchone()
         assert output == (frame.task_id, frame.dispatch_id, 5 if timeout else 2)
+
+
+def test_delivery_refresh_replays_committed_evidence_without_regressing_a_known_start(
+    formation_client, project_agents, accepted_task, hosting_database, database
+):
+    from hangar.task_delivery.state import refresh
+
+    client, agents = formation_client, project_agents
+    frame = saved_dispatch(database)
+    accepted = client.portal.call(accept_initial, hosting_database, agents.settings, frame)
+    initial = client.portal.call(refresh, hosting_database, agents.settings.node_id)
+    assert len(initial) == 1 and initial[0].state == "accepted"
+    with psycopg.connect(database) as connection:
+        connection.execute(
+            "UPDATE hangar.thread_turn SET attempted_at=clock_timestamp(),"
+            "started_at=clock_timestamp(),state_id=2 WHERE request_id=%s",
+            (frame.dispatch_id,),
+        )
+    started = client.portal.call(refresh, hosting_database, agents.settings.node_id)
+    assert (
+        started[0].state == "started"
+        and started[0].conversation_entry_id == accepted["input_entry_id"]
+    )
+    assert client.portal.call(refresh, hosting_database, agents.settings.node_id) == started
+    with psycopg.connect(database) as connection:
+        connection.execute(
+            "UPDATE hangar.thread_turn SET state_id=4,error_code='timeout' WHERE request_id=%s",
+            (frame.dispatch_id,),
+        )
+    assert client.portal.call(refresh, hosting_database, agents.settings.node_id) == started
