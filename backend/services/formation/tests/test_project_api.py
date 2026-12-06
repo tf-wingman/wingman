@@ -45,9 +45,9 @@ def test_project_create_read_and_duplicate_request(formation_client, project_age
     )
     assert duplicate.status_code == 409 and duplicate.json()["code"] == "project_exists"
     with psycopg.connect(database) as connection:
-        assert connection.execute("SELECT project_id FROM formation.library").fetchall() == [
-            (agents.project_id,)
-        ]
+        assert connection.execute(
+            "SELECT project_id FROM formation.library WHERE project_id IS NOT NULL"
+        ).fetchall() == [(agents.project_id,)]
         assert connection.execute("SELECT count(*) FROM formation.project_resource").fetchone() == (
             1,
         )
@@ -92,7 +92,9 @@ def test_invalid_project_bindings_leave_no_records(formation_client, project_age
         assert "secret" not in response.text
     with psycopg.connect(database) as connection:
         assert connection.execute("SELECT count(*) FROM formation.project").fetchone() == (0,)
-        assert connection.execute("SELECT count(*) FROM formation.library").fetchone() == (0,)
+        assert connection.execute(
+            "SELECT count(*) FROM formation.library WHERE project_id IS NOT NULL"
+        ).fetchone() == (0,)
         assert connection.execute(
             "SELECT count(*) FROM formation.operation_receipt"
         ).fetchone() == (0,)
@@ -116,7 +118,9 @@ def test_different_request_keys_cannot_duplicate_a_reserved_project(
     assert sorted(response.status_code for response in responses) == [201, 409]
     with psycopg.connect(database) as connection:
         assert connection.execute("SELECT count(*) FROM formation.project").fetchone() == (1,)
-        assert connection.execute("SELECT count(*) FROM formation.library").fetchone() == (1,)
+        assert connection.execute(
+            "SELECT count(*) FROM formation.library WHERE project_id IS NOT NULL"
+        ).fetchone() == (1,)
         assert connection.execute("SELECT count(*) FROM formation.project_resource").fetchone() == (
             1,
         )

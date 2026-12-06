@@ -90,6 +90,7 @@ def test_canonical_matches_migrations(empty_database):
         "0031_task_delivery_lookup.sql",
         "0032_formation_retirement_fence.sql",
         "0033_hangar_node_retirement.sql",
+        "0034_formation_library.sql",
     ]
     canonical = schema_dump(dsn)
     canonical_seeds = lookup_seeds(dsn)
@@ -131,6 +132,7 @@ def test_canonical_matches_migrations(empty_database):
         "0031_task_delivery_lookup.sql",
         "0032_formation_retirement_fence.sql",
         "0033_hangar_node_retirement.sql",
+        "0034_formation_library.sql",
     ]
     assert schema_dump(dsn) == canonical
     assert lookup_seeds(dsn) == canonical_seeds
@@ -236,7 +238,7 @@ def test_formation_reads_hosting_projection_without_hangar_write_access(database
             assert connection.execute("SELECT count(*) FROM hangar.formation_node").fetchone() == (
                 0,
             )
-            connection.execute("INSERT INTO formation.library DEFAULT VALUES")
+            connection.execute("INSERT INTO formation.config_target DEFAULT VALUES")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 connection.execute("UPDATE hangar.agent_instance SET model=model")
     finally:
