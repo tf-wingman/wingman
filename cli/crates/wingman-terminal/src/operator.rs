@@ -11,6 +11,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct Setting {
     pub key: String,
     pub label: String,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    pub unit: Option<String>,
+    pub choices: Option<Vec<String>>,
+    #[serde(rename = "default", default)]
+    pub default_value: Value,
     #[serde(default)]
     pub effective: Value,
     #[serde(default)]
@@ -20,6 +26,57 @@ pub struct Setting {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub configured: Option<bool>,
+}
+
+impl Setting {
+    pub fn desired(&self) -> &Value {
+        if self.pending.is_null() {
+            &self.effective
+        } else {
+            &self.pending
+        }
+    }
+
+    pub fn parse(&self, text: &str) -> Result<Value> {
+        if !self.mutable || self.kind == "secret" {
+            bail!("This setting is read-only");
+        }
+        let value = match self.kind.as_str() {
+            "integer" => serde_json::from_str::<Value>(text.trim())
+                .ok()
+                .filter(|value| value.as_i64().is_some() || value.as_u64().is_some())
+                .ok_or_else(|| anyhow::anyhow!("Enter a whole number"))?,
+            "number" => serde_json::from_str::<Value>(text.trim())
+                .ok()
+                .filter(Value::is_number)
+                .ok_or_else(|| anyhow::anyhow!("Enter a finite number"))?,
+            "boolean" => match text.trim() {
+                "true" => Value::Bool(true),
+                "false" => Value::Bool(false),
+                _ => bail!("Choose true or false"),
+            },
+            "object" => serde_json::from_str::<Value>(text)
+                .ok()
+                .filter(Value::is_object)
+                .ok_or_else(|| anyhow::anyhow!("Enter a JSON object"))?,
+            "string" => Value::String(text.into()),
+            _ => bail!("Unsupported setting type; this value remains read-only"),
+        };
+        if let Some(number) = value.as_f64()
+            && (self.min.is_some_and(|min| number < min)
+                || self.max.is_some_and(|max| number > max))
+        {
+            bail!("The value is outside the service's permitted range");
+        }
+        if let Some(choices) = &self.choices
+            && !choices
+                .iter()
+                .any(|choice| Some(choice.as_str()) == value.as_str())
+        {
+            bail!("Choose one of the service's allowed values");
+        }
+        Ok(value)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -128,6 +185,42 @@ pub fn integer_change(config: &Config, key: &str, text: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn setting(kind: &str) -> Setting {
+        serde_json::from_value(json!({"key": "setting", "label": "Setting", "type": kind,
+            "effective": 5, "mutable": true, "restart_required": false, "min": 1, "max": 300}))
+        .unwrap()
+    }
+
+    #[test]
+    fn declared_types_are_validated_without_coercing_invalid_values() {
+        assert_eq!(setting("integer").parse("13").unwrap(), json!(13));
+        for value in ["1.5", "1e2", "0", "301", "true", "null"] {
+            assert!(setting("integer").parse(value).is_err());
+        }
+        assert!(setting("number").parse("NaN").is_err());
+        assert_eq!(setting("number").parse("1.5").unwrap(), json!(1.5));
+        assert_eq!(setting("boolean").parse("false").unwrap(), json!(false));
+        assert!(setting("boolean").parse("yes").is_err());
+        assert_eq!(
+            setting("object")
+                .parse("{\"discord\": \"commander\"}")
+                .unwrap(),
+            json!({"discord": "commander"})
+        );
+        assert!(setting("object").parse("[]").is_err());
+        assert!(setting("secret").parse("never-write").is_err());
+    }
+
+    #[test]
+    fn pending_values_and_service_choices_remain_explicit() {
+        let mut definition = setting("string");
+        definition.choices = Some(vec!["one".into(), "two".into()]);
+        definition.pending = json!("two");
+        assert_eq!(definition.desired(), &json!("two"));
+        assert_eq!(definition.parse("one").unwrap(), json!("one"));
+        assert!(definition.parse("three").is_err());
+    }
 
     #[test]
     fn redacted_settings_do_not_require_a_secret_value() {
