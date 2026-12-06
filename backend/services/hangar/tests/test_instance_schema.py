@@ -452,3 +452,34 @@ async def test_invalid_spawn_leaves_no_identity_or_conversation(
         assert (
             await (await connection.execute("SELECT id FROM hangar.conversation")).fetchall() == []
         )
+
+
+async def test_provider_creation_attempt_cannot_be_reset_after_possible_send(
+    instance_schema, database
+):
+    with psycopg.connect(database) as connection:
+        instance_id = insert_instance(connection, instance_schema, 4)
+        receipt_id = connection.execute(
+            "INSERT INTO hangar.operation_receipt "
+            "(actor_key,operation,idempotency_key,fingerprint) "
+            "VALUES ('commander:','create_instance','stable-create-key','fingerprint') RETURNING id"
+        ).fetchone()[0]
+        creation_id = connection.execute(
+            "INSERT INTO hangar.instance_creation (instance_id,operation_receipt_id) "
+            "VALUES (%s,%s) RETURNING id",
+            (instance_id, receipt_id),
+        ).fetchone()[0]
+        connection.execute(
+            "UPDATE hangar.instance_creation SET attempted_at=now() WHERE id=%s", (creation_id,)
+        )
+    for query in [
+        "UPDATE hangar.instance_creation SET attempted_at=NULL WHERE id=%s",
+        "UPDATE hangar.instance_creation SET attempted_at=now() WHERE id=%s",
+        "DELETE FROM hangar.instance_creation WHERE id=%s",
+    ]:
+        with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
+            connection.execute(query, (creation_id,))
+    with psycopg.connect(database) as connection:
+        connection.execute(
+            "UPDATE hangar.instance_creation SET confirmed_at=now() WHERE id=%s", (creation_id,)
+        )
