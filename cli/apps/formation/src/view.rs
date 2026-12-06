@@ -18,6 +18,8 @@ pub fn commands() -> Vec<(&'static str, Action)> {
     vec![
         ("Board", Action::Navigate(Section::Board)),
         ("Projects", Action::Navigate(Section::Projects)),
+        ("Reports", Action::Navigate(Section::Reports)),
+        ("Commander", Action::Navigate(Section::Commander)),
         ("Connection", Action::Navigate(Section::Connection)),
         ("Filters / search", Action::Filter),
         ("Refresh / reconnect", Action::Refresh),
@@ -71,6 +73,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     app.list_areas.clear();
     app.projects_area = Rect::default();
     app.history_area = Rect::default();
+    app.analytics_area = Rect::default();
     app.detail_area = Rect::default();
     let deployment = app
         .meta
@@ -81,10 +84,11 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     let status = app
         .error
         .as_deref()
-        .or(if app.section == Section::Board {
-            app.board.error.as_deref()
-        } else {
-            app.projects.error.as_deref()
+        .or(match app.section {
+            Section::Board => app.board.error.as_deref(),
+            Section::Projects => app.projects.error.as_deref(),
+            Section::Reports | Section::Commander => app.analytics.error.as_deref(),
+            Section::Connection => None,
         })
         .unwrap_or(&app.status)
         .to_owned();
@@ -114,6 +118,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         match app.section {
             Section::Board => board::draw(frame, app, list_area, palette),
             Section::Projects => projects::draw(frame, app, list_area, palette),
+            Section::Reports | Section::Commander => {
+                analytics_view::draw(frame, app, list_area, palette)
+            }
             Section::Connection => connection(frame, app, list_area, palette),
         }
     }
@@ -217,6 +224,7 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
     )
 }
 
+mod analytics_view;
 mod board;
 mod detail;
 mod projects;

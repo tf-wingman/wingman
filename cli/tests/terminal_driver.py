@@ -115,8 +115,14 @@ class Terminal:
         self.finish()
 
     def finish(self):
-        self.process.expect(pexpect.EOF, timeout=5)
-        self.output += self.process.before
+        until = time.monotonic() + 5
+        while True:
+            try:
+                self.pump()
+            except pexpect.EOF:
+                break
+            if time.monotonic() >= until:
+                raise AssertionError("Terminal did not exit within five seconds")
         self.process.close()
         assert self.process.exitstatus == 0, self.output
         for mode in ["\x1b[?1049l", "\x1b[?2004l", "\x1b[?25h", "\x1b[?1006l"]:

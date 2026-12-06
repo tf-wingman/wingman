@@ -45,14 +45,12 @@ const server = createServer(
             status: 503,
           }) + "\n",
         );
-        response
-          .writeHead(503, { "Content-Type": "application/json" })
-          .end(
-            JSON.stringify({
-              code: "unavailable",
-              message: "History temporarily unavailable",
-            }),
-          );
+        response.writeHead(503, { "Content-Type": "application/json" }).end(
+          JSON.stringify({
+            code: "unavailable",
+            message: "History temporarily unavailable",
+          }),
+        );
         return;
       }
       const canonical = endpoint + relative;
@@ -65,10 +63,11 @@ const server = createServer(
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = Buffer.concat(chunks).toString();
-      const delayed =
-        relative.startsWith("/board") || relative.startsWith("/projects")
-          ? delay
-          : 0;
+      const delayed = ["/board", "/projects", "/reports", "/commander"].some(
+        (path) => relative.startsWith(path),
+      )
+        ? delay
+        : 0;
       await route.handle({
         request: () => ({
           method: () => request.method,
@@ -90,6 +89,10 @@ const server = createServer(
               path: request.url,
               status: value.status || 200,
               snapshot: data.snapshot,
+              cohort_size: data.cohort_size,
+              median_elapsed: data.median_elapsed,
+              daily: data.daily,
+              metrics: data.metrics,
               task_ids: data.lanes?.flatMap((lane) =>
                 lane.items.map((row) => row.id),
               ),
@@ -132,6 +135,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (command.service !== undefined) service = command.service;
     if (command.major !== undefined) major = command.major;
     if (command.fail_board !== undefined) state.failBoard = command.fail_board;
+    if (command.fail_report !== undefined)
+      state.failReport = command.fail_report;
     if (command.fail_history !== undefined) failHistory = command.fail_history;
     if (command.append_entry) {
       const { task_id, ...entry } = command.append_entry;

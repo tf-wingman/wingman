@@ -1,7 +1,7 @@
 //! Input and rendering remain local while reads run in cancellable jobs.
 
 use crate::model::{LaneCode, Project, Task};
-use crate::{board, projects, task_history, view};
+use crate::{analytics, board, projects, task_history, view};
 use anyhow::{Result, bail};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
@@ -25,11 +25,20 @@ use wingman_terminal::{
 pub enum Section {
     Board,
     Projects,
+    Reports,
+    Commander,
     Connection,
 }
 impl Section {
-    pub const ALL: [Self; 3] = [Self::Board, Self::Projects, Self::Connection];
-    pub const LABELS: [&'static str; 3] = ["Board", "Projects", "Connection"];
+    pub const ALL: [Self; 5] = [
+        Self::Board,
+        Self::Projects,
+        Self::Reports,
+        Self::Commander,
+        Self::Connection,
+    ];
+    pub const LABELS: [&'static str; 5] =
+        ["Board", "Projects", "Reports", "Commander", "Connection"];
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|value| *value == self).unwrap()
     }
@@ -70,6 +79,7 @@ pub enum Action {
     EntryReference(String),
     EvaluationReference(String),
     LinkedTask(String),
+    ChartOpen(String, u64),
     Edit(FormAction),
 }
 pub enum Detail {
@@ -86,6 +96,7 @@ pub enum FormKind {
     BoardFilter,
     ProjectFilter,
     TaskRevision,
+    ReportFilter,
 }
 pub const BOARD_FILTERS: [(&str, &str); 9] = [
     ("project_id", "Project ID (empty: all projects)"),
@@ -107,6 +118,8 @@ pub struct App {
     pub section: Section,
     pub board: board::State,
     pub projects: projects::State,
+    pub analytics: analytics::State,
+    pub analytics_area: Rect,
     pub task_history: task_history::State,
     pub task_revision: Option<u64>,
     pub task_links: Option<(Vec<(String, Action)>, usize)>,
@@ -136,6 +149,7 @@ pub struct App {
     detail_generation: u64,
     requested_revision: Option<u64>,
     task_back: Vec<task_ui::Bookmark>,
+    analytics_return: Option<analytics::Kind>,
     connection_job: Option<JoinHandle<()>>,
     detail_job: Option<JoinHandle<()>>,
     retry_at: Option<Instant>,
@@ -144,6 +158,7 @@ pub struct App {
     board_sender: mpsc::Sender<board::Reply>,
     project_sender: mpsc::Sender<projects::Reply>,
     task_sender: mpsc::Sender<task_history::Reply>,
+    analytics_sender: mpsc::Sender<analytics::Reply>,
 }
 impl App {
     pub fn new(
@@ -152,6 +167,7 @@ impl App {
         board_sender: mpsc::Sender<board::Reply>,
         project_sender: mpsc::Sender<projects::Reply>,
         task_sender: mpsc::Sender<task_history::Reply>,
+        analytics_sender: mpsc::Sender<analytics::Reply>,
     ) -> Result<Self> {
         let profile_path = arguments
             .config
@@ -180,6 +196,8 @@ impl App {
             section: Section::Board,
             board: Default::default(),
             projects: Default::default(),
+            analytics: Default::default(),
+            analytics_area: Rect::default(),
             task_history: Default::default(),
             task_revision: None,
             task_links: None,
@@ -209,6 +227,7 @@ impl App {
             detail_generation: 0,
             requested_revision: None,
             task_back: vec![],
+            analytics_return: None,
             connection_job: None,
             detail_job: None,
             retry_at: None,
@@ -217,6 +236,7 @@ impl App {
             board_sender,
             project_sender,
             task_sender,
+            analytics_sender,
         };
         app.connect(false);
         Ok(app)
@@ -228,6 +248,7 @@ impl App {
         }
         self.board.cancel();
         self.projects.cancel();
+        self.analytics.cancel();
         self.cancel_detail();
         self.task_history.cancel();
         self.client = None;
@@ -235,6 +256,8 @@ impl App {
         self.error = None;
         if !retry {
             self.reset_task();
+            self.analytics.reset();
+            self.analytics_return = None;
             self.meta = None;
             self.board.set_filters(BTreeMap::new());
             self.projects.filter(String::new());
@@ -405,6 +428,18 @@ impl App {
                 match self.section {
                     Section::Board => self.board.fresh(client, self.board_sender.clone()),
                     Section::Projects => self.projects.fresh(client, self.project_sender.clone()),
+                    Section::Reports => self.analytics.load(
+                        analytics::Kind::Reports,
+                        client,
+                        self.analytics_sender.clone(),
+                        false,
+                    ),
+                    Section::Commander => self.analytics.load(
+                        analytics::Kind::Commander,
+                        client,
+                        self.analytics_sender.clone(),
+                        false,
+                    ),
                     Section::Connection => {}
                 }
             }
@@ -484,6 +519,7 @@ impl App {
                     self.action(Action::Navigate(Section::Projects));
                 }
                 FormKind::TaskRevision => self.submit_task_revision(&values)?,
+                FormKind::ReportFilter => self.submit_report_filters(values)?,
             }
             Ok(())
         })();
@@ -501,8 +537,23 @@ impl App {
                     self.nav_selected = self.section.index();
                 }
                 Action::Navigate(section) => {
+                    self.error = None;
+                    self.analytics.cancel();
+                    self.analytics_return = None;
                     self.reset_task();
                     self.section = section;
+                    let kind = match section {
+                        Section::Reports => Some(analytics::Kind::Reports),
+                        Section::Commander => Some(analytics::Kind::Commander),
+                        _ => None,
+                    };
+                    if let Some(kind) = kind
+                        && self.analytics.kind != kind
+                    {
+                        self.analytics.kind = kind;
+                        self.analytics.selected = None;
+                        self.analytics.version = self.analytics.version.wrapping_add(1);
+                    }
                     self.navigation = false;
                     self.palette = None;
                     self.cancel_detail();
@@ -543,6 +594,10 @@ impl App {
                         && let Some(project) = self.projects.current()
                     {
                         self.read_detail(project.id.clone(), false);
+                    } else if matches!(self.section, Section::Reports | Section::Commander)
+                        && let Some(key) = self.analytics.selected.clone()
+                    {
+                        self.open_chart(&key, self.analytics.version)?;
                     }
                 }
                 Action::Back => {
@@ -561,6 +616,17 @@ impl App {
                         self.task_history.cancel_reference();
                     } else if !self.task_back.is_empty() {
                         self.restore_task();
+                    } else if self.detail_id.is_none()
+                        && let Some(kind) = self.analytics_return.take()
+                    {
+                        self.board.cancel();
+                        self.section = if kind == analytics::Kind::Reports {
+                            Section::Reports
+                        } else {
+                            Section::Commander
+                        };
+                        self.nav_selected = self.section.index();
+                        self.detail_focus = false;
                     } else {
                         self.reset_task();
                         self.cancel_detail();
@@ -595,7 +661,23 @@ impl App {
                 }
                 Action::Refresh => {
                     self.error = None;
-                    self.refresh();
+                    if matches!(self.section, Section::Reports | Section::Commander) {
+                        if let Some(client) = self.client.clone() {
+                            self.analytics.load(
+                                self.analytics.kind,
+                                client,
+                                self.analytics_sender.clone(),
+                                true,
+                            );
+                        } else {
+                            self.connect(true);
+                        }
+                    } else {
+                        if self.section == Section::Board && self.detail_id.is_none() {
+                            self.board.filters.remove("snapshot");
+                        }
+                        self.refresh();
+                    }
                 }
                 Action::Filter => {
                     if self.section == Section::Board {
@@ -617,6 +699,8 @@ impl App {
                             [("Project name".into(), self.projects.query.clone())],
                             "Search",
                         ));
+                    } else if self.section == Section::Reports {
+                        self.open_report_filters();
                     }
                 }
                 Action::Connection => self.open_connection(),
@@ -634,6 +718,7 @@ impl App {
                 Action::Actions => self.palette = Some(0),
                 Action::FocusList => self.detail_focus = false,
                 Action::FocusDetail => self.detail_focus = true,
+                Action::ChartOpen(key, version) => self.open_chart(&key, version)?,
                 action @ (Action::TaskHistory
                 | Action::TaskPayload
                 | Action::TaskRevision
@@ -687,6 +772,8 @@ impl App {
             }
         } else if self.section == Section::Projects {
             self.projects.move_selection(delta);
+        } else if matches!(self.section, Section::Reports | Section::Commander) {
+            self.analytics.move_selection(delta);
         }
         self.dirty = true;
     }
@@ -807,6 +894,16 @@ impl App {
                     -height
                 });
             }
+            KeyCode::PageDown | KeyCode::PageUp
+                if matches!(self.section, Section::Reports | Section::Commander) =>
+            {
+                let delta = self.analytics_area.height.saturating_sub(1).max(1) as isize;
+                self.move_selection(if key.code == KeyCode::PageDown {
+                    delta
+                } else {
+                    -delta
+                });
+            }
             KeyCode::PageDown => self.action(Action::Next),
             KeyCode::PageUp => self.action(Action::Previous),
             KeyCode::Home | KeyCode::End => {
@@ -834,6 +931,12 @@ impl App {
                             .map_or(0, |page| page.items.len().saturating_sub(1))
                     };
                     self.board.select(self.board.lane, index);
+                } else if matches!(self.section, Section::Reports | Section::Commander) {
+                    self.analytics.move_selection(if key.code == KeyCode::Home {
+                        -isize::MAX
+                    } else {
+                        isize::MAX
+                    });
                 } else {
                     self.projects.selected = if key.code == KeyCode::Home {
                         0
@@ -900,4 +1003,5 @@ fn retryable(error: &anyhow::Error) -> bool {
 
 mod runtime;
 pub use runtime::run;
+mod analytics_ui;
 mod task_ui;

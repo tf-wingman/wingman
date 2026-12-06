@@ -115,6 +115,7 @@ impl State {
         self.report = None;
         self.commander = None;
         self.filters.clear();
+        self.origin.clear();
         self.selected = None;
         self.version = self.version.wrapping_add(1);
         self.error = None;
