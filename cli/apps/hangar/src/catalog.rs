@@ -512,11 +512,22 @@ impl Catalog {
             .clone()
             .ok_or_else(|| anyhow::anyhow!("Refresh the source revision tag"))?;
         if self.mode == Mode::Edit {
+            let changes = self
+                .draft
+                .as_object()
+                .unwrap()
+                .iter()
+                .filter(|(key, value)| self.original[*key] != **value)
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect::<serde_json::Map<_, _>>();
+            if changes.is_empty() {
+                bail!("No changed fields to save");
+            }
             Ok(Request::new(
                 client,
                 Method::PATCH,
                 path,
-                json!({"actor": actor, "changes": self.draft}),
+                json!({"actor": actor, "changes": changes}),
                 Some(etag),
             ))
         } else {
@@ -548,6 +559,9 @@ impl Catalog {
             );
         } else {
             text.push_str("\nChanges apply to future bindings. Existing instances keep their bound revisions.\n");
+            if self.mode == Mode::Edit {
+                text.push_str("Only changed draft fields are applied. Unedited server fields are preserved.\n");
+            }
             for field in self.fields() {
                 let before = &self.original[field.key];
                 let after = &self.draft[field.key];

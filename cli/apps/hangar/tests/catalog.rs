@@ -79,6 +79,7 @@ fn a_conflict_refresh_retains_the_draft_and_shows_the_current_server_version() {
         Catalog::new(2, Collection::Groups, Mode::Edit, Some(current.clone())).unwrap();
     load(&mut dialog, Some(current.clone()));
     dialog.set(0, "My retained name".into());
+    current.description = "Unrelated server change".into();
     current.name = "Another edit on server".into();
     current.revision = 2;
     load(&mut dialog, Some(current));
@@ -88,7 +89,7 @@ fn a_conflict_refresh_retains_the_draft_and_shows_the_current_server_version() {
     let request = dialog.request(client()).unwrap();
     assert_eq!(request.etag.as_deref(), Some("\"definition-2\""));
     assert_eq!(request.method, Method::PATCH);
-    assert_eq!(request.body["changes"]["name"], "My retained name");
+    assert_eq!(request.body["changes"], json!({"name": "My retained name"}));
 }
 
 #[test]
