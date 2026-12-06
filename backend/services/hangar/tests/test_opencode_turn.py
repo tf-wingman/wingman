@@ -148,3 +148,25 @@ async def test_native_steering_replies_supply_only_confirmed_control_evidence(
     finally:
         rpc.result.set_result({"stopReason": "end_turn"})
         await task
+
+
+async def test_no_running_turn_evidence_releases_only_the_matching_uncertain_target(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    rpc, provider, session, task = await active()
+    rpc.result.set_exception(RequestTimeout("Original reply was lost"))
+    with pytest.raises(RequestTimeout):
+        await task
+    assert provider.turns[session.thread_id].uncertain
+    monkeypatch.setattr(
+        rpc,
+        "call",
+        AsyncMock(
+            return_value={
+                "outcome": "promptRequired",
+                "reason": "noRunningTurn",
+            }
+        ),
+    )
+    result = await provider.steer(session, [], "start-1")
+    assert result.state == "target_finished" and not provider.turns

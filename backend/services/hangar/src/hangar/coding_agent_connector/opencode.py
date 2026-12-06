@@ -166,10 +166,15 @@ class OpenCode:
                 "_meta": {"steering": {"idleBehavior": "promptRequired"}},
             },
         )
+        if not isinstance(result, dict):
+            return SteeringResult("uncertain")
         if result.get("outcome") == "injected":
             reference = result.get("messageId")
             return SteeringResult("delivered", reference if isinstance(reference, str) else None)
         if result.get("outcome") == "promptRequired" and result.get("reason") == "noRunningTurn":
+            turn = self.turns.get(session.thread_id)
+            if turn and turn.dispatch_id == dispatch_id and turn.uncertain:
+                self.turns.pop(session.thread_id, None)
             return SteeringResult("target_finished")
         return SteeringResult("uncertain")
 
