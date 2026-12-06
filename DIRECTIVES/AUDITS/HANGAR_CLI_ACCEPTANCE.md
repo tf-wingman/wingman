@@ -90,3 +90,5 @@ using a CA certificate as the server leaf. Python's strict certificate checks
 and Rust's certificate checks remain enabled. The catalog Home/End correction
 passed the updated installed catalog journeys, all 64 workspace tests, Clippy
 and formatting; the full terminal release check was rerun after installation.
+The browser membership/lost-response journey also passed with the new
+certificate chain: `/srv/build/wingman-implementation/hangar-web-live-8rz5q0z_/qualification.json`.
