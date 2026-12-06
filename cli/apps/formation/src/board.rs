@@ -309,6 +309,8 @@ impl State {
                         .find(|lane| lane.items.iter().any(|row| row.id == *selected))
                 {
                     self.lane = lane.code;
+                } else {
+                    self.selected_id = None;
                 }
                 if self.selected_id.is_none() {
                     self.select_lane(self.lane);
@@ -467,6 +469,26 @@ mod tests {
         assert!(state.error.as_deref().unwrap().contains("does not match"));
         assert_eq!(state.selected_id, selected);
         assert!(!state.can_previous());
+    }
+    #[tokio::test]
+    async fn refresh_cannot_leave_an_invisible_task_selected_and_openable() {
+        let (sender, _) = mpsc::channel(8);
+        let mut state = State::default();
+        let api = client("https://formation.example/api/v1");
+        state.fresh(api.clone(), sender.clone());
+        state.accept(reply(&state, Ok(Data::Capture(Box::new(board())))));
+        let old = state.selected_id.clone();
+        let mut changed = board();
+        changed.lanes[0].items.remove(0);
+        changed.lanes[0].total -= 1;
+        changed.snapshot = "new snapshot".into();
+        state.fresh(api, sender);
+        state.accept(reply(&state, Ok(Data::Capture(Box::new(changed)))));
+        assert_ne!(state.selected_id, old);
+        assert_eq!(
+            Some(&state.current().unwrap().id),
+            state.selected_id.as_ref()
+        );
     }
     #[tokio::test]
     async fn refresh_keeps_a_selected_task_when_it_moves_to_another_lane() {
