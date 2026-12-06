@@ -7,9 +7,10 @@ from hangar.coding_agent_connector.opencode import OpenCode
 
 
 class OpenCodeRuntime:
-    def __init__(self):
+    def __init__(self, *, env=None):
         self._provider = None
         self._lock = asyncio.Lock()
+        self.env = env
 
     async def provider(self, workspace: Path):
         async with self._lock:
@@ -17,7 +18,7 @@ class OpenCodeRuntime:
                 await self._provider.close()
                 self._provider = None
             if self._provider is None:
-                self._provider = await OpenCode.start(workspace)
+                self._provider = await OpenCode.start(workspace, env=self.env)
             return self._provider
 
     async def bind(self, thread_ref: str, workspace: Path):

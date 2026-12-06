@@ -1,6 +1,7 @@
 """Independent hangar HTTP entry point."""
 
 import asyncio
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -32,7 +33,9 @@ async def lifespan(app):
         app.state.nodes = NodeDirectory(app.state.database, app.state.settings)
         await app.state.nodes.initialize()
         app.state.node_commands = NodeCommands(app.state.nodes, NodePreflight(app.state.settings))
-        runtime = OpenCodeRuntime()
+        tool_environment = os.environ.copy()
+        tool_environment.pop(app.state.settings.database.dsn_env, None)
+        runtime = OpenCodeRuntime(env=tool_environment)
         app.state.runtime = runtime
         app.state.instance_commands = InstanceCommands(
             app.state.database, app.state.settings, runtime

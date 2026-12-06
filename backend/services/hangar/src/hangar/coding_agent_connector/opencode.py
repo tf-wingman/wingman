@@ -154,12 +154,15 @@ class OpenCode:
         await self.rpc.notify("session/cancel", {"sessionId": session.thread_id})
 
     @classmethod
-    async def start(cls, workspace: Path, *, command=None, on_notification=None, on_request=None):
+    async def start(
+        cls, workspace: Path, *, command=None, on_notification=None, on_request=None, env=None
+    ):
         rpc = await JsonRpcProcess.start(
             command or ["opencode", "acp"],
             cwd=workspace,
             on_notification=on_notification,
             on_request=on_request,
+            env=env,
         )
         try:
             info = await rpc.call(
