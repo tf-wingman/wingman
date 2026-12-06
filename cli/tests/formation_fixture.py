@@ -14,6 +14,7 @@ class FormationFixture:
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
         self.requests = root / "requests.jsonl"
+        self.requests.write_text("")
         self.log = (root / "server.log").open("w")
         self.process = subprocess.Popen(
             [

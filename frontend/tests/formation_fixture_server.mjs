@@ -87,9 +87,21 @@ const server = createServer(
         },
       });
     } catch (error) {
-      response
-        .writeHead(500, { "Content-Type": "application/json" })
-        .end(JSON.stringify({ code: "fixture_error", message: String(error) }));
+      appendFileSync(
+        values.requests,
+        JSON.stringify({
+          method: request.method,
+          path: request.url,
+          status: 500,
+          error: String(error),
+        }) + "\n",
+      );
+      if (!response.destroyed && !response.headersSent)
+        response
+          .writeHead(500, { "Content-Type": "application/json" })
+          .end(
+            JSON.stringify({ code: "fixture_error", message: String(error) }),
+          );
     }
   },
 );
