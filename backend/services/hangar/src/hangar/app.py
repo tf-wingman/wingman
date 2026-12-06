@@ -19,6 +19,7 @@ from hangar.agent_registry.node_removal import NodeRemoval
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.preflight import NodePreflight
 from hangar.agent_registry.thread_loss_reporter import ThreadLossReporter
+from hangar.chat_adapter import api as chat_api
 from hangar.chat_adapter.service import ChatService
 from hangar.coding_agent_connector.runtime import OpenCodeRuntime
 from hangar.conversation import api as conversation_api
@@ -32,6 +33,7 @@ def configure(app):
     instance_api.configure(app)
     conversation_api.configure(app)
     memory_api.configure(app)
+    chat_api.configure(app)
 
 
 @asynccontextmanager
