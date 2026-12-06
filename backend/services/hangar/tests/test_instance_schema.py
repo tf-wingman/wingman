@@ -483,3 +483,33 @@ async def test_provider_creation_attempt_cannot_be_reset_after_possible_send(
         connection.execute(
             "UPDATE hangar.instance_creation SET confirmed_at=now() WHERE id=%s", (creation_id,)
         )
+
+
+async def test_thread_loss_retains_evidence_and_one_immutable_formation_ack(
+    instance_schema, database
+):
+    with psycopg.connect(database) as connection:
+        instance_id = insert_instance(connection, instance_schema, 4)
+        binding_id = connection.execute(
+            "INSERT INTO hangar.thread_binding "
+            "(instance_id,node_id,connector_id,provider_thread_ref) "
+            "VALUES (%s,%s,1,'permanently-lost-thread') RETURNING id",
+            (instance_id, instance_schema[1]),
+        ).fetchone()[0]
+        event_id = connection.execute(
+            "INSERT INTO hangar.thread_loss (thread_binding_id,reason) "
+            "VALUES (%s,'provider_confirmed') "
+            "RETURNING id",
+            (binding_id,),
+        ).fetchone()[0]
+        connection.execute(
+            "UPDATE hangar.thread_loss SET reported_at=now(),response_body='{}' WHERE id=%s",
+            (event_id,),
+        )
+    for statement in [
+        "UPDATE hangar.thread_loss SET reason='rewrite' WHERE id=%s",
+        "UPDATE hangar.thread_loss SET reported_at=NULL,response_body=NULL WHERE id=%s",
+        "DELETE FROM hangar.thread_loss WHERE id=%s",
+    ]:
+        with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
+            connection.execute(statement, (event_id,))
