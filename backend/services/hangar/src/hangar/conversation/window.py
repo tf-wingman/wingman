@@ -12,6 +12,7 @@ from wingman_wire.errors import ApiError
 from wingman_wire.models import WireModel
 from wingman_wire.paging import Snapshots
 
+from hangar.conversation import metadata as delivery_metadata
 from hangar.conversation.views import EntryView
 
 
@@ -60,18 +61,7 @@ async def window(database, connection, cluster_id, conversation_id, query):
     else:
         # The large immutable text/attachments remain in their original tables. Only
         # identity and mutable relationship metadata are frozen for subsequent pages.
-        metadata = await (
-            await connection.execute(
-                "SELECT e.id,e.sequence,l.task_entry_id,CASE e.actor_kind_id "
-                "WHEN 1 THEN 'Commander' WHEN 3 THEN 'Hangar' ELSE a.label END AS actor_label "
-                "FROM hangar.conversation_entry e "
-                "LEFT JOIN hangar.agent_instance a ON a.id=e.actor_agent_id "
-                "LEFT JOIN hangar.conversation_entry_in_task_entry l "
-                "ON l.conversation_entry_id=e.id "
-                "WHERE e.conversation_id=%s ORDER BY e.sequence",
-                (conversation_id,),
-            )
-        ).fetchall()
+        metadata = await delivery_metadata.read(connection, conversation_id)
         snapshot = await snapshots.create(connection, scope, metadata)
     records = snapshot["rows"]
     sequences = [row["sequence"] for row in records]
@@ -133,6 +123,8 @@ async def window(database, connection, cluster_id, conversation_id, query):
                 source_message_id=row["source_message_id"],
                 dispatch_id=row["dispatch_id"],
                 task_ref=task,
+                dm=frozen.get("dm"),
+                delivery_state=frozen.get("delivery_state"),
             ).model_dump(mode="json")
         )
     previous = None

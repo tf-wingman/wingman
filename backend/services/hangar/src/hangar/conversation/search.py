@@ -1,6 +1,7 @@
 """Cluster-wide transcript search applies all entry filters to the same stored message."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from psycopg import sql
@@ -16,6 +17,7 @@ class SearchQuery(WireModel):
     agent_id: UUID | None = None
     node_id: UUID | None = None
     task_id: UUID | None = None
+    platform: Literal["telegram", "discord"] | None = None
     kind: EntryKind | None = None
     from_at: AwareDatetime | None = Field(default=None, alias="from")
     until: AwareDatetime | None = None
@@ -57,6 +59,16 @@ def entry_conditions(filters):
     if filters.get("q"):
         conditions.append(sql.SQL("e.search_text @@ websearch_to_tsquery('simple',%s)"))
         values.append(filters["q"])
+    if filters.get("platform"):
+        conditions.append(
+            sql.SQL(
+                "EXISTS (SELECT 1 FROM hangar.inbound_message m "
+                "JOIN hangar.chat_account c ON c.id=m.account_id "
+                "JOIN hangar.chat_platform p ON p.id=c.platform_id "
+                "WHERE m.id=e.source_message_id AND p.code=%s)"
+            )
+        )
+        values.append(filters["platform"])
     return conditions, values
 
 
