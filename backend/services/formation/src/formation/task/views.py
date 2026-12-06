@@ -135,6 +135,7 @@ async def history(connection, task_id):
             "from_status": row["from_status"],
             "to_status": row["to_status"],
             "links": row["links"],
+            "amendment": row["amendment"],
             "conversation_ref": {
                 "conversation_id": str(row["conversation_id"]),
                 "entry_id": str(row["conversation_entry_id"]),

@@ -9,6 +9,7 @@ from wingman_wire.http import representation
 from wingman_wire.models import Page, WireModel
 from wingman_wire.paging import Snapshots
 
+from formation.task.annotation import Annotation, append_annotation
 from formation.task.cancellation import Cancellation, cancel
 from formation.task.control import TaskCommand
 from formation.task.create import TaskCreate, create
@@ -40,13 +41,12 @@ def configure(app):
     @router.post("/tasks/{task_id}/entries", response_model=Appended, status_code=201)
     async def post_entry(
         task_id: UUID,
-        body: Outcome,
+        body: Annotated[Outcome | Annotation, Field(discriminator="kind")],
         request: Request,
         key: Annotated[str, Header(alias="Idempotency-Key")],
     ):
-        status, result = await append_outcome(
-            app.state.database, app.state.settings, task_id, body, key
-        )
+        append = append_outcome if isinstance(body, Outcome) else append_annotation
+        status, result = await append(app.state.database, app.state.settings, task_id, body, key)
         app.state.dispatcher.wake.set()
         return representation(request, Appended.model_validate(result), status=status)
 

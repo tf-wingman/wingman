@@ -4,7 +4,15 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from wingman_wire.models import Actor, AppendagePayload, Reference, TaskPayload, WireModel
+from pydantic import Field
+from wingman_wire.models import (
+    Actor,
+    AppendagePayload,
+    Reference,
+    TaskAmendment,
+    TaskPayload,
+    WireModel,
+)
 from wingman_wire.protocol import Role
 
 TaskStatus = Literal[
@@ -83,3 +91,4 @@ class TaskHistoryEntry(WireModel):
     to_status: TaskStatus
     links: dict[str, UUID]
     conversation_ref: ConversationRef | None
+    amendment: TaskAmendment | None = Field(default=None, exclude_if=lambda value: value is None)
