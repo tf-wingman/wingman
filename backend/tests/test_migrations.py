@@ -56,14 +56,22 @@ def test_canonical_matches_migrations(empty_database):
     # Reuse the empty database after dropping only the three application schemas
     # and migration ledger, which were created by this test.
     dsn = empty_database
-    assert migrate(dsn, install=True) == ["0001_baseline.sql", "0002_file_storage.sql"]
+    assert migrate(dsn, install=True) == [
+        "0001_baseline.sql",
+        "0002_file_storage.sql",
+        "0003_hangar_vocabulary.sql",
+    ]
     canonical = schema_dump(dsn)
     canonical_seeds = lookup_seeds(dsn)
     assert canonical_seeds[("file_store", "availability")] == [(1, "available"), (2, "unavailable")]
     with psycopg.connect(dsn) as connection:
         connection.execute("DROP SCHEMA hangar, formation, file_store CASCADE")
         connection.execute("DROP TABLE wingman_migration")
-    assert migrate(dsn) == ["0001_baseline.sql", "0002_file_storage.sql"]
+    assert migrate(dsn) == [
+        "0001_baseline.sql",
+        "0002_file_storage.sql",
+        "0003_hangar_vocabulary.sql",
+    ]
     assert schema_dump(dsn) == canonical
     assert lookup_seeds(dsn) == canonical_seeds
     assert migrate(dsn) == []
