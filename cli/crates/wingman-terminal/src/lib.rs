@@ -6,6 +6,7 @@ use std::path::PathBuf;
 pub mod api;
 pub mod cache;
 pub mod form;
+pub mod operator;
 pub mod profile;
 pub mod shell;
 pub mod terminal;
