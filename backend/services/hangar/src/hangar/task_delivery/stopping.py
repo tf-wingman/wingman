@@ -122,6 +122,13 @@ class StopController:
             (row["target_start_dispatch_id"],),
         )
         await connection.execute(
+            "UPDATE hangar.task_delivery SET state_id=5,reason='execution_stopped',"
+            "resolved_at=COALESCE(resolved_at,clock_timestamp()),updated_at=clock_timestamp() "
+            "WHERE node_id=%s AND operation='update' AND state_id IN (1,4) "
+            "AND body->>'target_start_dispatch_id'=%s",
+            (self.settings.node_id, str(row["target_start_dispatch_id"])),
+        )
+        await connection.execute(
             "UPDATE hangar.agent_instance SET status_id=2,revision=revision+1,"
             "observed_at=clock_timestamp(),updated_at=clock_timestamp() "
             "WHERE id=%s AND ended_at IS NULL AND status_id<>2 AND NOT EXISTS "

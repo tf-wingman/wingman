@@ -93,6 +93,15 @@ class TaskOutbox:
                         await self.condition(row["id"], "waiting_for_start", status=409)
                         return row["dispatch_id"]
                     await self.condition(row["id"], "outcome_superseded", held=True, status=409)
+                    async with self.database.transaction() as connection:
+                        await connection.execute(
+                            "UPDATE hangar.task_delivery d SET "
+                            "resolved_at=COALESCE(d.resolved_at,clock_timestamp()),"
+                            "updated_at=clock_timestamp() FROM hangar.thread_turn t "
+                            "WHERE d.dispatch_id=%s AND t.request_id=d.dispatch_id "
+                            "AND t.state_id IN (3,5)",
+                            (row["dispatch_id"],),
+                        )
                     return None
                 if response.status_code >= 500:
                     await self.condition(

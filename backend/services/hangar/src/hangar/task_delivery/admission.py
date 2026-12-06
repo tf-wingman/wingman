@@ -92,6 +92,13 @@ async def accept_start(database, settings, frame: Dispatch, *, files=None):
             return existing
         await require_assignment(connection, settings, frame, body)
         instance = await bound_instance(connection, settings, frame.agent_id)
+        if instance and instance["status_id"] in (3, 5):
+            raise ApiError(
+                503,
+                "worker_busy",
+                "The previous execution has not released this Drone",
+                retryable=True,
+            )
         if (
             not instance
             or instance["base_group_id"] != 4
