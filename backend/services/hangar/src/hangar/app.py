@@ -8,7 +8,7 @@ from wingman_wire.http import create_service, run
 from wingman_wire.settings import Settings
 
 from hangar.agent_registry import api as catalog_api
-from hangar.agent_registry import node_api
+from hangar.agent_registry import instance_api, node_api
 from hangar.agent_registry.node_commands import NodeCommands
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.preflight import NodePreflight
@@ -17,6 +17,7 @@ from hangar.agent_registry.preflight import NodePreflight
 def configure(app):
     catalog_api.configure(app)
     node_api.configure(app)
+    instance_api.configure(app)
 
 
 @asynccontextmanager
