@@ -2497,6 +2497,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "wingman-hangar"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossterm",
+ "futures-util",
+ "ratatui",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+ "wingman-terminal",
+]
+
+[[package]]
 name = "wingman-terminal"
 version = "0.1.0"
 dependencies = [

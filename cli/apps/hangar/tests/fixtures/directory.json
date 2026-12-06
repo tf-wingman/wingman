@@ -1,0 +1,189 @@
+{
+  "source": "frontend/tests/hangar/fixture.ts",
+  "endpoint": "https://hangar.test/fleet/api/v1",
+  "meta": {
+    "service": "hangar",
+    "api_major": 1,
+    "server_time": "2026-12-06T03:00:00Z",
+    "capabilities": [],
+    "deployment": {
+      "id": "019b2a9e-c600-7000-8000-000000000300",
+      "label": "Test fleet"
+    },
+    "node": {
+      "id": "019b2a9e-c600-7000-8000-000000000001",
+      "label": "owner@atlantis"
+    },
+    "public_web_bases": {
+      "hangar": null,
+      "formation": null,
+      "file_store": null
+    }
+  },
+  "nodes": {
+    "items": [
+      {
+        "id": "019b2a9e-c600-7000-8000-000000000001",
+        "ssh": {
+          "user": "owner",
+          "host": "atlantis",
+          "port": 22
+        },
+        "role": "main",
+        "https_base": "https://hangar.test/fleet/api/v1/node-0",
+        "reachability": "reachable",
+        "observed_at": "2026-12-06T03:00:00Z",
+        "instance_count": 0,
+        "membership_revision": 1,
+        "revision": 1,
+        "retired_at": null,
+        "coordinator": null,
+        "blockers": []
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000000002",
+        "ssh": {
+          "user": "owner",
+          "host": "endeavour",
+          "port": 22
+        },
+        "role": "secondary",
+        "https_base": "https://hangar.test/fleet/api/v1/node-1",
+        "reachability": "reachable",
+        "observed_at": "2026-12-06T03:00:00Z",
+        "instance_count": 0,
+        "membership_revision": 1,
+        "revision": 1,
+        "retired_at": null,
+        "coordinator": null,
+        "blockers": []
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000000003",
+        "ssh": {
+          "user": "owner",
+          "host": "endurance",
+          "port": 22
+        },
+        "role": "secondary",
+        "https_base": "https://hangar.test/fleet/api/v1/node-2",
+        "reachability": "offline",
+        "observed_at": "2026-12-06T03:00:00Z",
+        "instance_count": 1,
+        "membership_revision": 1,
+        "revision": 1,
+        "retired_at": null,
+        "coordinator": null,
+        "blockers": []
+      },
+      {
+        "id": "019b2a9e-c600-7000-8000-000000000004",
+        "ssh": {
+          "user": "owner",
+          "host": "secondary-3",
+          "port": 22
+        },
+        "role": "secondary",
+        "https_base": "https://hangar.test/fleet/api/v1/node-3",
+        "reachability": "stale",
+        "observed_at": "2026-12-06T03:00:00Z",
+        "instance_count": 0,
+        "membership_revision": 1,
+        "revision": 1,
+        "retired_at": null,
+        "coordinator": null,
+        "blockers": []
+      }
+    ],
+    "next_cursor": null,
+    "snapshot": "019b2a9e-c600-7000-8000-000000000900",
+    "as_of": "2026-12-06T03:00:00Z",
+    "membership_revision": 1,
+    "membership_etag": "\"membership-1\""
+  },
+  "instances": {
+    "items": [
+      {
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000003",
+          "label": "owner@endurance"
+        },
+        "group": {
+          "id": "019b2a9e-c600-7000-8000-000000000201",
+          "label": "Drone"
+        },
+        "template": {
+          "id": "019b2a9e-c600-7000-8000-000000000202",
+          "label": "Backend Developer"
+        },
+        "harness": {
+          "id": "019b2a9e-c600-7000-8000-000000000203",
+          "label": "Backend profile"
+        },
+        "base_group": "drone",
+        "bound_revisions": {
+          "group": 1,
+          "template": 2,
+          "harness": 3
+        },
+        "workspace": "/workspace/ledger",
+        "project_id": null,
+        "connector": "opencode",
+        "model": "openai/gpt-6.1-sol",
+        "effort": "medium",
+        "revision": 1,
+        "observed_at": "2026-12-06T03:00:00Z",
+        "reachability": "offline",
+        "conversation_id": "019b2a9e-c600-7000-8000-000000000204",
+        "id": "019b2a9e-c600-7000-8000-000000000101",
+        "label": "Idle worker",
+        "thread_ref": "native-idle-thread",
+        "status": "idle",
+        "ended_at": null,
+        "end_reason": null
+      },
+      {
+        "node": {
+          "id": "019b2a9e-c600-7000-8000-000000000003",
+          "label": "owner@endurance"
+        },
+        "group": {
+          "id": "019b2a9e-c600-7000-8000-000000000201",
+          "label": "Drone"
+        },
+        "template": {
+          "id": "019b2a9e-c600-7000-8000-000000000202",
+          "label": "Backend Developer"
+        },
+        "harness": {
+          "id": "019b2a9e-c600-7000-8000-000000000203",
+          "label": "Backend profile"
+        },
+        "base_group": "drone",
+        "bound_revisions": {
+          "group": 1,
+          "template": 2,
+          "harness": 3
+        },
+        "workspace": "/workspace/ledger",
+        "project_id": null,
+        "connector": "opencode",
+        "model": "openai/gpt-6.1-sol",
+        "effort": "medium",
+        "revision": 1,
+        "observed_at": "2026-12-06T03:00:00Z",
+        "reachability": "offline",
+        "conversation_id": "019b2a9e-c600-7000-8000-000000000204",
+        "id": "019b2a9e-c600-7000-8000-000000000102",
+        "label": "Ended reviewer",
+        "thread_ref": "native-ended-thread",
+        "status": "ended",
+        "ended_at": "2026-12-06T03:00:00Z",
+        "end_reason": "thread_lost"
+      }
+    ],
+    "next_cursor": null,
+    "snapshot": "019b2a9e-c600-7000-8000-000000000900",
+    "as_of": "2026-12-06T03:00:00Z"
+  }
+}
