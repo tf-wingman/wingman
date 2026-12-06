@@ -1,0 +1,126 @@
+"""Admission commits an exact prompt before any native coding-tool operation."""
+
+import hashlib
+from uuid import UUID
+
+from pydantic import Field
+from wingman_wire.database import fingerprint
+from wingman_wire.errors import ApiError
+from wingman_wire.models import WireModel
+
+from hangar.conversation.record import EntryDraft, append
+
+
+class CommanderText(WireModel):
+    request_id: UUID
+    instance_id: UUID
+    text: str = Field(min_length=1)
+
+
+async def read(connection, request_id, node_id):
+    row = await (
+        await connection.execute(
+            "SELECT t.*,s.code AS state,v.id AS conversation_id,i.text AS prompt,"
+            "a.workspace,a.node_id,b.provider_thread_ref,o.text AS output "
+            "FROM hangar.thread_turn t JOIN hangar.turn_state s ON s.id=t.state_id "
+            "JOIN hangar.agent_instance a ON a.id=t.instance_id "
+            "JOIN hangar.conversation v ON v.instance_id=a.id "
+            "JOIN hangar.conversation_entry i ON i.id=t.input_entry_id "
+            "LEFT JOIN hangar.thread_binding b ON b.instance_id=a.id "
+            "LEFT JOIN hangar.conversation_entry o ON o.id=t.output_entry_id "
+            "WHERE t.request_id=%s AND a.node_id=%s",
+            (request_id, node_id),
+        )
+    ).fetchone()
+    if row is None:
+        raise ApiError(404, "unknown_turn", "No turn belongs to this request on this node")
+    return row
+
+
+def prepare(instance, text):
+    parts = [
+        f"Wingman agent: {instance['label']} ({instance['id']})",
+        f"Group: {instance['group_name']}",
+        f"Workspace: {instance['workspace']}",
+        "\nAgent instructions:\n" + instance["template_instructions"],
+    ]
+    if instance["harness_instructions"]:
+        parts.append("Harness instructions:\n" + instance["harness_instructions"])
+    parts.append("Commander message:\n" + text)
+    return "\n\n".join(parts)
+
+
+async def accept_commander_text(database, settings, request: CommanderText):
+    digest = fingerprint(request.model_dump(mode="json"))
+    key = int.from_bytes(hashlib.sha256(str(request.request_id).encode()).digest()[:8], signed=True)
+    async with database.transaction() as connection:
+        await connection.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+        existing = await (
+            await connection.execute(
+                "SELECT request_fingerprint FROM hangar.thread_turn WHERE request_id=%s",
+                (request.request_id,),
+            )
+        ).fetchone()
+        if existing:
+            if existing["request_fingerprint"] != digest:
+                raise ApiError(409, "request_conflict", "Request ID was used for another input")
+            return await read(connection, request.request_id, settings.node_id)
+        instance = await (
+            await connection.execute(
+                "SELECT a.*,g.name AS group_name,t.instructions AS template_instructions,"
+                "h.instructions AS harness_instructions,v.id AS conversation_id,"
+                "b.provider_thread_ref,n.deleted_at AS node_retired,n.spawning_fenced "
+                "FROM hangar.agent_instance a "
+                "JOIN hangar.agent_group_revision g ON g.id=a.group_revision_id "
+                "JOIN hangar.agent_template_revision t ON t.id=a.template_revision_id "
+                "JOIN hangar.harness_profile_revision h ON h.id=a.harness_revision_id "
+                "JOIN hangar.conversation v ON v.instance_id=a.id "
+                "JOIN hangar.node n ON n.id=a.node_id "
+                "LEFT JOIN hangar.thread_binding b ON b.instance_id=a.id "
+                "WHERE a.id=%s AND a.node_id=%s AND a.cluster_id=%s FOR UPDATE OF a",
+                (request.instance_id, settings.node_id, settings.cluster_id),
+            )
+        ).fetchone()
+        if not instance:
+            raise ApiError(404, "unknown_instance", "No instance belongs to this node")
+        if instance["base_group_id"] not in (1, 2):
+            raise ApiError(409, "task_input_required", "Only Wingman and Coordinator receive DMs")
+        if (
+            instance["status_id"] != 2
+            or not instance["provider_thread_ref"]
+            or instance["node_retired"]
+            or instance["spawning_fenced"]
+        ):
+            raise ApiError(409, "instance_not_ready", "The instance cannot start another turn")
+        active = await (
+            await connection.execute(
+                "SELECT id FROM hangar.thread_turn WHERE instance_id=%s AND state_id IN (1,2,4)",
+                (request.instance_id,),
+            )
+        ).fetchone()
+        if active:
+            raise ApiError(409, "turn_pending", "A turn is already pending, active or uncertain")
+        entry = await append(
+            connection,
+            instance["conversation_id"],
+            EntryDraft(
+                kind="input",
+                actor={"kind": "commander"},
+                text=prepare(instance, request.text),
+                attachments=[],
+            ),
+        )
+        await connection.execute(
+            "INSERT INTO hangar.thread_turn "
+            "(request_id,request_fingerprint,instance_id,input_entry_id,model,effort) "
+            "VALUES (%s,%s,%s,%s,%s,%s)",
+            (
+                request.request_id,
+                digest,
+                request.instance_id,
+                entry["id"],
+                instance["model"],
+                instance["effort"],
+            ),
+        )
+        return await read(connection, request.request_id, settings.node_id)
