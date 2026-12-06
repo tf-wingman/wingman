@@ -6,16 +6,16 @@ Hangar web and CLI passed their preceding checkpoints.
 
 | Plan item | Current evidence | Remaining acceptance |
 | --- | --- | --- |
-| Projects and board | Project search, detail, workspace/resources, Project Manager and Task counts. Six lanes contain all 13 lifecycle statuses. Independent lane totals and pages use one snapshot. Combined participant/role/node filters match one assignment. Historical unknown host, one agent holding three worker roles, All projects, deep-link reload/Back, mobile lane selection, retained failed-refresh data and selected-card lane movement pass browser checks. | Live Formation integration; scale and full keyboard qualification; expired snapshot and empty-range checks. |
+| Projects and board | Project search, detail, workspace/resources, Project Manager and Task counts. Six lanes contain all 13 lifecycle statuses. Independent lane totals and pages use one snapshot. Combined participant/role/node filters match one assignment. Historical unknown host, one agent holding three worker roles, All projects, deep-link reload/Back, mobile lane selection, retained failed-refresh data and selected-card lane movement pass browser checks. Expired snapshots refresh all lane cursors together while retaining the selected Task. | Live Formation integration; scale and full keyboard qualification. |
 | Task detail | Original/effective payload, immutable assignments, exact status and saved phase. Ordered history pages are pinned to the displayed entry sequence. Two review/fix rounds, exact submission and finding references, preserved corrections, revision selection/reload, separate stop request/confirmation/cutoff and no later confirmation or successor in an earlier revision all pass. A UUID link finds an entry outside the loaded history page. Optional File Store/Conversation links preserve the local record when the other webapps are offline. | Live Formation history and actual cross-webapp integration; broader error/recovery and keyboard qualification. |
-| Reports | Not implemented yet. | Daily Done cohort, elapsed median, current status distribution, accessible tables, snapshot drill-downs, UTC boundary and empty cohort. |
+| Reports | Daily Done bars, pause-inclusive median elapsed time, independent current-status counts, matching tables and snapshot-preserving board links pass. The two-Task Done cohort has one- and three-hour elapsed durations, producing a two-hour median. Failed is excluded. A midnight UTC completion stays in the next day's bucket in a browser set to Los Angeles. Empty ranges show no median; assignment filters, reload, failed-refresh retention and expired-snapshot recovery pass. All six themes pass accessibility at wide and narrow widths. | Live Formation API and cross-client totals; remaining scale/keyboard release checks. |
 | Config, Commander and delivery | Formation independently builds under `/formation-console/` and uses the shared service identity/TLS connection, Config and Commander components. | Formation-specific Config/Commander fixtures, conflicts/readback, totals comparison, real HTTPS service and different-computer deployment. |
 
-Fourteen browser checks passed with system Chromium: eight functional
-journeys and six theme/accessibility journeys. They use a separate HTTPS API
+Twenty-six browser checks passed with system Chromium: fourteen functional
+journeys and twelve theme/accessibility journeys. They use a separate HTTPS API
 fixture and the built Formation bundle at
 http://127.0.0.1:58424/formation-console/.
-The fixture includes 68 Tasks and two Projects; Queue has 56 Tasks but loads
+The fixture includes 69 Tasks and two Projects; Queue has 56 Tasks but loads
 25 per page. The cursor checks reject mismatched filters or snapshots. Browsing
 Projects, Board and Task history/revisions issued only GET requests. No live
 Formation proof is claimed by those fixtures.
@@ -25,6 +25,14 @@ Task view. The Project inspector's brief entrance animation finishes before
 contrast measurement. The narrow Task view also passed with reduced motion and
 no page-width overflow. Material Dark Board and narrow Task screenshots were
 visually inspected. TypeScript and affected ESLint checks passed.
+Reports were also visually inspected at wide and narrow widths. Their chart
+link names retain the visible labels for voice and screen-reader use.
+
+The real backend Board, Task catalog and Report regression files passed seven
+checks. The first run exposed equivalent UTC instants serialized as `Z` by
+Reports and `+00:00` by Board. Board and Task pages now pass through their
+declared response models, giving matching snapshot timestamp strings without
+weakening the existing test. No schema change was needed.
 
 History coverage includes a 72-entry Task loaded in pages of 50 and 22. Paging
 pins the inclusive Task revision in the URL. An explicit linked-entry lookup
