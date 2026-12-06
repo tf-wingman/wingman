@@ -1,14 +1,41 @@
 """Installed OpenCode qualification, explicitly enabled for runtime integration."""
 
+import asyncio
 import os
 
 import pytest
 from hangar.coding_agent_connector.opencode import OpenCode, ThreadMissing, UnsupportedSetting
+from hangar.coding_agent_connector.runtime import OpenCodeRuntime
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("WINGMAN_TEST_OPENCODE") != "1",
     reason="Set WINGMAN_TEST_OPENCODE=1 to qualify the installed provider",
 )
+
+
+async def test_runtime_reuses_one_transport_but_keeps_bound_thread_identity(tmp_path):
+    runtime = OpenCodeRuntime()
+    providers = await asyncio.gather(*(runtime.provider(tmp_path) for _ in range(5)))
+    assert all(provider is providers[0] for provider in providers)
+    provider = providers[0]
+    sessions = [await provider.create_thread(tmp_path), await provider.create_thread(tmp_path)]
+    refs = [session.thread_id for session in sessions]
+    assert refs[0] != refs[1]
+    await runtime.close()
+    try:
+        restarted, first = await runtime.bind(refs[0], tmp_path)
+        same, second = await runtime.bind(refs[1], tmp_path)
+        assert same is restarted and [first.thread_id, second.thread_id] == refs
+        assert (await runtime.bind(refs[0], tmp_path))[1] is first
+        other = tmp_path / "another-workspace"
+        other.mkdir()
+        with pytest.raises(ValueError, match="another workspace"):
+            await runtime.bind(refs[0], other)
+    finally:
+        current = await runtime.provider(tmp_path)
+        for thread_ref in refs:
+            await current.rpc.call("session/delete", {"sessionId": thread_ref})
+        await runtime.close()
 
 
 async def test_distinct_threads_keep_settings_after_process_restart(tmp_path):

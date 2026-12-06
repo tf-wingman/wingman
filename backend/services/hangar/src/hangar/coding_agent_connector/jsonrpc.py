@@ -37,6 +37,10 @@ class JsonRpcProcess:
         self._closed = False
         self._reader = asyncio.create_task(self._read())
 
+    @property
+    def closed(self):
+        return self._closed or self.process.returncode is not None
+
     @classmethod
     async def start(
         cls,
