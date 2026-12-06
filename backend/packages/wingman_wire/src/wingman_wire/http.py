@@ -22,7 +22,15 @@ from wingman_wire.config import ConfigManager, view_etag
 from wingman_wire.database import Database, fingerprint
 from wingman_wire.diagnostics import OperationLog, configure_logging
 from wingman_wire.errors import ApiError, install_errors
-from wingman_wire.models import ConfigPatch, ConfigResult, ConfigView, ErrorBody, Meta, Service
+from wingman_wire.models import (
+    ConfigPatch,
+    ConfigPending,
+    ConfigResult,
+    ConfigView,
+    ErrorBody,
+    Meta,
+    Service,
+)
 from wingman_wire.protocol import FRAME_ADAPTER
 from wingman_wire.settings import Settings, load_settings
 
@@ -68,7 +76,7 @@ def create_service(
             app.state.ready = False
             await database.pool.close()
 
-    errors = {code: {"model": ErrorBody} for code in (404, 409, 412, 422, 503)}
+    errors = {code: {"model": ErrorBody} for code in (404, 409, 410, 412, 422, 503)}
     app = FastAPI(
         title=f"Wingman {service}",
         version="0.1.0",
@@ -168,7 +176,9 @@ def create_service(
     @app.patch(
         f"{settings.api_prefix}/config",
         response_model=ConfigResult,
-        responses={202: {"description": "Durable setting change awaiting application"}},
+        responses={
+            202: {"model": ConfigPending, "description": "Setting change awaiting application"}
+        },
     )
     async def patch_config(
         request: Request,

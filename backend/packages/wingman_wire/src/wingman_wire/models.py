@@ -167,6 +167,14 @@ class ConfigResult(WireModel):
     observed_at: datetime
 
 
+class ConfigPending(WireModel):
+    operation_id: UUID
+    state: Literal["pending"]
+    target: Target
+    revision: int
+    keys: list[str]
+
+
 class Metric(WireModel):
     code: str
     value: int | float | None

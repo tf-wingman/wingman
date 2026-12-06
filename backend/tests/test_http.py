@@ -107,3 +107,53 @@ def test_service_contract_and_config(database, tmp_path, monkeypatch, service, f
     # Startup reconciles the same revision after process replacement.
     with TestClient(factory(load_settings(path, service), path)) as client:
         assert client.get(base + "/config", params=query).json()["revision"] == 2
+
+
+def test_pending_config_and_expired_snapshot_match_published_error_and_response_shapes(
+    database, tmp_path, monkeypatch
+):
+    from wingman_wire import config as config_module
+
+    monkeypatch.setenv("WINGMAN_HTTP_CONTRACT_DSN", database)
+    path = tmp_path / "formation.toml"
+    path.write_text(
+        f'service="formation"\ndeployment_id="{uuid4()}"\ndeployment_label="Contract"\n'
+        '[database]\ndsn_env="WINGMAN_HTTP_CONTRACT_DSN"\n'
+    )
+    settings = load_settings(path, "formation")
+    original = config_module.write_toml
+
+    def fail_accepted_change(target, changes):
+        if changes.get("dispatch_concurrency") == 12:
+            raise OSError("Injected config application failure")
+        return original(target, changes)
+
+    with TestClient(create_formation(settings, path)) as client:
+        schema = client.get("/api/v1/openapi.json").json()
+        current = client.get("/api/v1/config")
+        body = {
+            "actor": {"kind": "commander"},
+            "target": current.json()["target"],
+            "changes": {"dispatch_concurrency": 12},
+        }
+        headers = {"Idempotency-Key": "durable-config", "If-Match": current.headers["etag"]}
+        with monkeypatch.context() as failure:
+            failure.setattr(config_module, "write_toml", fail_accepted_change)
+            pending = client.patch("/api/v1/config", json=body, headers=headers)
+        assert pending.status_code == 202, pending.text
+        response_schema = schema["paths"]["/api/v1/config"]["patch"]["responses"]["202"]["content"][
+            "application/json"
+        ]["schema"]
+        Draft202012Validator(schema | response_schema).validate(pending.json())
+        assert pending.json()["state"] == "pending" and pending.json()["keys"] == [
+            "dispatch_concurrency"
+        ]
+        assert settings.dispatch_concurrency == 8
+        recovered = client.patch("/api/v1/config", json=body, headers=headers)
+        assert recovered.status_code == 200 and settings.dispatch_concurrency == 12
+        expired = client.get("/api/v1/tasks", params={"snapshot": str(uuid4())})
+        assert expired.status_code == 410
+        error_schema = schema["paths"]["/api/v1/tasks"]["get"]["responses"]["410"]["content"][
+            "application/json"
+        ]["schema"]
+        Draft202012Validator(schema | error_schema).validate(expired.json())
