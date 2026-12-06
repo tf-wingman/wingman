@@ -83,12 +83,26 @@ def test_remote_config_changes_only_owner_toml_and_drift_marks_unknown_nodes(
                 base + "/config", json=body, headers=headers | {"Idempotency-Key": "stale"}
             )
             assert stale.status_code == 412 and stale.json()["current_revision"] == 2
+            before_drift = caller.get(base + "/config", params={"node_id": str(main_id)})
+            cached_headers = {"If-None-Match": before_drift.headers["etag"]}
+            assert (
+                caller.get(
+                    base + "/config", params={"node_id": str(main_id)}, headers=cached_headers
+                ).status_code
+                == 304
+            )
             with psycopg.connect(database) as connection:
                 connection.execute(
                     "INSERT INTO hangar.node_observation (node_id,reachability_id) VALUES (%s,2)",
                     (secondary_id,),
                 )
-            drift = caller.get(base + "/config", params={"node_id": str(main_id)}).json()["drift"]
+            changed_drift = caller.get(
+                base + "/config", params={"node_id": str(main_id)}, headers=cached_headers
+            )
+            assert changed_drift.status_code == 200
+            assert changed_drift.json()["revision"] == before_drift.json()["revision"]
+            assert changed_drift.headers["etag"] != before_drift.headers["etag"]
+            drift = changed_drift.json()["drift"]
             assert drift["different"] is True
             assert {row["node"]["id"] for row in drift["observed_nodes"]} == {
                 str(main_id),

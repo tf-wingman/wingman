@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import os
+import re
 import tempfile
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -13,10 +14,23 @@ from fastapi.encoders import jsonable_encoder
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from wingman_wire.database import Database, Receipt
+from wingman_wire.database import Database, Receipt, fingerprint
 from wingman_wire.errors import ApiError
 from wingman_wire.models import ConfigPatch, Setting
 from wingman_wire.settings import Settings
+
+
+def view_etag(body):
+    if body.get("drift") is not None:
+        return f'"config:{body["target"]["id"]}:{body["revision"]}:{fingerprint(body["drift"])}"'
+    return f'"{body["revision"]}"'
+
+
+def matches_revision(tag, target_id, revision):
+    if tag == f'"{revision}"':
+        return True
+    prefix = re.escape(f'"config:{target_id}:{revision}:')
+    return re.fullmatch(prefix + r'[0-9a-f]{64}"', tag) is not None
 
 
 def write_toml(path: Path, changes: dict) -> None:
@@ -318,7 +332,7 @@ class ConfigManager:
                     )
                 ).fetchone()
                 revision = target["revision"]
-                if precondition != f'"{revision}"':
+                if not matches_revision(precondition, self.target_id, revision):
                     raise ApiError(
                         412,
                         "stale_revision",

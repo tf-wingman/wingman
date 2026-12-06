@@ -3,7 +3,7 @@ import tomllib
 from uuid import uuid4
 
 import pytest
-from wingman_wire.config import ConfigManager, write_toml
+from wingman_wire.config import ConfigManager, view_etag, write_toml
 from wingman_wire.errors import ApiError
 from wingman_wire.models import ConfigPatch
 from wingman_wire.settings import Settings
@@ -60,6 +60,25 @@ async def test_concurrent_revisions_have_one_winner(config):
     )
     assert sum(isinstance(value, ApiError) for value in results) == 1
     assert (await config.read())["revision"] == 2
+
+
+async def test_observation_tag_carries_only_its_target_configuration_revision(config):
+    body = await config.read()
+    body["drift"] = {"different": False, "observed_nodes": [], "unknown_nodes": []}
+    original = view_etag(body)
+    body["drift"]["different"] = True
+    assert view_etag(body) != original
+    # A peer observation is not a settings edit, so the saved revision remains usable.
+    result = await config.patch(patch_for(config, 12), "observed-config", original)
+    assert result[0] == 200 and result[1]["revision"] == 2
+    with pytest.raises(ApiError) as caught:
+        await config.patch(patch_for(config, 13), "stale-observed-config", original)
+    assert caught.value.status == 412
+    body["revision"] = 2
+    body["target"] = body["target"] | {"id": str(uuid4())}
+    with pytest.raises(ApiError) as caught:
+        await config.patch(patch_for(config, 13), "foreign-observed-config", view_etag(body))
+    assert caught.value.status == 412
 
 
 async def test_validation_is_atomic_and_secret_values_stay_out(config):

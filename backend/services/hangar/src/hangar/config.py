@@ -40,7 +40,7 @@ class HangarConfig:
                     {
                         "node": reference,
                         "handles": mapping["effective"],
-                        "observed_at": now if local else node["observed_at"],
+                        "observed_at": mapping["updated_at"] if local else node["observed_at"],
                     }
                 )
             else:

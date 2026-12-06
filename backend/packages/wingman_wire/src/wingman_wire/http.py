@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from wingman_wire import API_MAJOR
-from wingman_wire.config import ConfigManager
+from wingman_wire.config import ConfigManager, view_etag
 from wingman_wire.database import Database, fingerprint
 from wingman_wire.errors import ApiError, install_errors
 from wingman_wire.models import ConfigPatch, ConfigResult, ConfigView, ErrorBody, Meta, Service
@@ -161,7 +161,7 @@ def create_service(
     async def get_config(request: Request, node_id: Annotated[UUID | None, Query()] = None):
         validate_config_node(node_id)
         body = await app.state.config.read(**({"node_id": node_id} if service == "hangar" else {}))
-        return representation(request, body, etag=f'"{body["revision"]}"')
+        return representation(request, body, etag=view_etag(body))
 
     @app.patch(
         f"{settings.api_prefix}/config",
