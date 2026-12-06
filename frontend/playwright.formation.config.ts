@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "tests/formation",
+  outputDir: "test-results/formation",
   workers: 1,
   use: {
     baseURL: "http://127.0.0.1:58424/formation-console/",
