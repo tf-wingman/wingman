@@ -8,7 +8,12 @@ shows Commander totals and daily drill-downs. It connects directly to HTTPS.
 `wingman-hangar` independently connects to Hangar. It manages node membership,
 custom groups and harnesses; inspects instances and stored Conversations; edits
 an explicitly selected node's Config; and shows reported token usage with
-measurement coverage. Neither terminal client needs the webapp to run.
+measurement coverage. Each terminal client runs independently of its webapp.
+
+`wingman-formation` is in progress. Its installed client currently provides the
+read-only board, Project search/detail, basic Task payload/assignment inspection,
+and connection/profile settings. History/revision controls, Reports, Commander
+and Formation Config remain to be implemented.
 
 ## Install and connect
 
@@ -19,6 +24,8 @@ cargo install --path apps/file-store --locked
 wingman-file-store --url https://files.cluster.example/api/v1 --ca-file /path/to/cluster-ca.pem
 cargo install --path apps/hangar --locked
 wingman-hangar --url https://hangar.cluster.example/api/v1 --ca-file /path/to/cluster-ca.pem
+cargo install --path apps/formation --locked
+wingman-formation --url https://formation.cluster.example/api/v1 --ca-file /path/to/cluster-ca.pem
 ```
 
 The endpoint may include a deployment path prefix. The client verifies the
@@ -28,6 +35,7 @@ without a terminal. Normal operation requires interactive stdin and stdout.
 
 Endpoint precedence is `--url`, `WINGMAN_FILE_STORE_URL`, then the selected local
 profile. Hangar uses `WINGMAN_HANGAR_URL` and the profile's `hangar` section.
+Formation uses `WINGMAN_FORMATION_URL` and the `formation` section.
 `--profile NAME` selects a profile; `--config PATH` selects another
 profiles file. With no endpoint, the client opens Connection. Explicit overrides
 stay temporary until Save local profile is selected.
@@ -156,3 +164,26 @@ OpenCode threads and Main/Secondary host/workspace namespaces. It performs real
 SSH admission, catalog changes, one model-backed Task, Conversation search,
 node Config, telemetry and retirement. Both nodes run on one physical machine;
 it does not qualify physical two-computer deployment.
+
+## Formation journeys
+
+Left/Right changes board lane; Up/Down or j/k selects a card. Enter or clicking
+opens its Task payload and fixed roles. Wide terminals show as many readable
+lanes as fit; narrow terminals show one lane. Projects has search, resources and
+a Project board action. All projects clears only the Project filter. `/` opens
+board filters or Project search. Esc closes detail, and Left/Right then chooses
+list/detail focus while an inspector is open. Server reads run independently of
+local input. Queue pages request twenty-five cards at one snapshot.
+
+The Formation PTY read script serves the same response handlers as the browser
+suite over HTTPS. It requires the project's Node 26 executable in PATH:
+
+```sh
+uv run --python 3.15 --script cli/tests/formation_read_acceptance.py --binary /path/to/wingman-formation --report-directory /tmp/wingman-formation-read
+```
+
+It covers all thirteen statuses, paging, assignment filters, keyboard and pointer
+paths, basic Task inspection, Project selection, resize during delayed reads,
+failed-refresh retention, service/version guards, browse-only requests and clean
+terminal restoration. This fixture check does not close Formation's live-service,
+remote-client or complete terminal release qualification.
