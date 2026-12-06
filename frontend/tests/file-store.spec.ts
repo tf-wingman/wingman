@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
@@ -351,4 +351,38 @@ test("empty collections and failed initial reads have distinct states", async ({
   await page.goto("files");
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByLabel("Loading files")).not.toBeVisible();
+});
+
+async function tabTo(page: Page, target: Locator) {
+  for (let position = 0; position < 60; position++) {
+    if (await target.evaluate((element) => document.activeElement === element))
+      return;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("Keyboard navigation did not reach the requested control");
+}
+
+test("the file journey works with the keyboard alone", async ({ page }) => {
+  await page.goto("files");
+  const filename = page.getByLabel("Filename", { exact: true });
+  await expect(filename).toBeVisible();
+  await tabTo(page, filename);
+  await page.keyboard.type("ledger.csv");
+  await tabTo(page, page.getByRole("button", { name: "Filter", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await tabTo(
+    page,
+    page.getByRole("link", { name: "ledger.csv", exact: true }),
+  );
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".preview pre")).toContainText("cash,100");
+  await tabTo(
+    page,
+    page.getByRole("button", { name: "Download original", exact: true }),
+  );
+  const pending = page.waitForEvent("download");
+  await page.keyboard.press("Enter");
+  const download = await pending;
+  expect(await readFile((await download.path())!, "utf8")).toBe(ledger);
 });
