@@ -9,7 +9,9 @@ from wingman_wire.settings import Settings
 
 from hangar.agent_registry import api as catalog_api
 from hangar.agent_registry import node_api
+from hangar.agent_registry.node_commands import NodeCommands
 from hangar.agent_registry.nodes import NodeDirectory
+from hangar.agent_registry.preflight import NodePreflight
 
 
 def configure(app):
@@ -22,6 +24,7 @@ async def lifespan(app):
     async with catalog_api.lifespan(app):
         app.state.nodes = NodeDirectory(app.state.database, app.state.settings)
         await app.state.nodes.initialize()
+        app.state.node_commands = NodeCommands(app.state.nodes, NodePreflight(app.state.settings))
         yield
 
 

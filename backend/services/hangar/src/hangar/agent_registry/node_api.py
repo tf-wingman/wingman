@@ -3,13 +3,13 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 from wingman_wire.http import representation
 from wingman_wire.paging import Snapshots
 
 from hangar.agent_registry.api import CatalogQuery
 from hangar.agent_registry.nodes import NodePage, NodeView
-from hangar.agent_registry.preflight import InstalledNode
+from hangar.agent_registry.preflight import InstalledNode, ProbeRequest, ProbeResult
 
 
 def configure(app):
@@ -19,6 +19,15 @@ def configure(app):
     @router.get("/node-identity", response_model=InstalledNode)
     async def installed_node(request: Request):
         return representation(request, InstalledNode.local(app.state.settings))
+
+    @router.post("/node-probes", response_model=ProbeResult)
+    async def probe_node(
+        request: Request,
+        body: ProbeRequest,
+        idempotency_key: Annotated[str, Header(min_length=1, max_length=200)],
+    ):
+        status, result = await app.state.node_commands.probe(body, idempotency_key)
+        return representation(request, result, status=status)
 
     @router.get("/nodes", response_model=NodePage)
     async def list_nodes(request: Request, query: Annotated[CatalogQuery, Query()]):

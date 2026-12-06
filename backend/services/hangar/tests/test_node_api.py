@@ -1,9 +1,11 @@
 """Node reads use the same cluster records on Main and Secondary."""
 
+import base64
 from uuid import uuid4
 
 import psycopg
 from fastapi.testclient import TestClient
+from hangar.agent_registry.ssh import HostKey
 from hangar.app import create_app
 from wingman_wire.settings import load_settings
 
@@ -61,3 +63,49 @@ def test_directory_from_either_member_and_conditionals(database, tmp_path, monke
     with TestClient(create_app(*secondary)) as client:
         assert client.get(base).json()["items"] == expected
         assert client.get(f"{base}/{main_id}").json()["role"] == "main"
+
+
+def test_probe_command_contract_and_receipt(database, tmp_path, monkeypatch):
+    settings, config = node_settings(
+        tmp_path, monkeypatch, database, uuid4(), uuid4(), "main", "main"
+    )
+    app = create_app(settings, config)
+    key = HostKey("ssh-ed25519", base64.b64encode(b"public-key").decode())
+
+    class Discovery:
+        calls = 0
+
+        async def inspect(self, *args, **kwargs):
+            self.calls += 1
+            return key, None
+
+    discovery = Discovery()
+    with TestClient(app) as client:
+        app.state.service_app.state.node_commands.preflight = discovery
+        payload = {
+            "actor": {"kind": "commander"},
+            "user": "owner",
+            "host": "secondary",
+            "port": 22,
+            "identity_ref": "fleet",
+            "https_base": "https://secondary/api/v1",
+        }
+        endpoint = "/hangar/api/v1/node-probes"
+        headers = {"Idempotency-Key": "probe-first"}
+        response = client.post(endpoint, json=payload, headers=headers)
+        assert response.status_code == 200 and response.json() == {
+            "state": "confirmation_required",
+            "fingerprint": key.fingerprint,
+        }
+        assert client.post(endpoint, json=payload, headers=headers).json() == response.json()
+        assert discovery.calls == 1
+        assert client.post(endpoint, json=payload).status_code == 422
+        payload["approved_fingerprint"] = key.fingerprint
+        assert client.post(endpoint, json=payload, headers=headers).status_code == 409
+        schema = client.get("/hangar/api/v1/openapi.json").json()
+        assert (
+            "oneOf"
+            in schema["paths"]["/api/v1/node-probes"]["post"]["responses"]["200"]["content"][
+                "application/json"
+            ]["schema"]
+        )

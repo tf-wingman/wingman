@@ -2,6 +2,7 @@
 
 import getpass
 import socket
+from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -68,6 +69,26 @@ class InstalledNode(WireModel):
             role=settings.node_role,
             api_major=API_MAJOR,
         )
+
+
+class ProbeConfirmation(WireModel):
+    state: Literal["confirmation_required"]
+    fingerprint: str
+
+
+class VerifiedProbe(WireModel):
+    state: Literal["verified"]
+    fingerprint: str
+    probe_id: UUID
+    expires_at: datetime
+    node_identity: InstalledNode
+    cluster_id: UUID
+    api_major: int
+    installed: Literal[True]
+    https_reachable: Literal[True]
+
+
+ProbeResult = Annotated[ProbeConfirmation | VerifiedProbe, Field(discriminator="state")]
 
 
 class NodePreflight:
