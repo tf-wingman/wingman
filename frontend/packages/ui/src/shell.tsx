@@ -145,7 +145,9 @@ export function ErrorNotice({
         {!!observedAt &&
           ` · Last successful read ${new Date(observedAt).toLocaleTimeString()}`}
       </span>
-      <button onClick={retry}>Retry</button>
+      <button type="button" onClick={retry}>
+        Retry
+      </button>
     </div>
   );
 }
@@ -154,6 +156,7 @@ export function CopyValue({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
+      type="button"
       className="copy-value mono"
       title={value}
       onClick={async () => {
