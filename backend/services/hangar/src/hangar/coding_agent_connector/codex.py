@@ -38,6 +38,18 @@ class Codex:
         if self.external_notice:
             self.external_notice(method, params)
 
+    @property
+    def supported_settings(self):
+        return [
+            {
+                "model": code,
+                "efforts": sorted(
+                    item["reasoningEffort"] for item in model["supportedReasoningEfforts"]
+                ),
+            }
+            for code, model in sorted(self.models.items())
+        ]
+
     @classmethod
     async def start(
         cls, workspace, *, command=None, env=None, on_notification=None, on_request=None

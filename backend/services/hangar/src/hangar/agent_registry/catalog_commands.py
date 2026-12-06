@@ -6,6 +6,7 @@ from wingman_wire.errors import ApiError
 
 from hangar.agent_registry.catalog import TABLES, Catalog
 from hangar.agent_registry.catalog_models import GroupDefinition, HarnessDefinition
+from hangar.coding_agent_connector.runtime import CONNECTOR_IDS
 
 
 async def insert(connection, table, values):
@@ -64,7 +65,7 @@ async def validate(connection, collection, values):
             "SELECT id FROM hangar.coding_tool WHERE code=%s", (values.connector,)
         )
     ).fetchone()
-    if not tool or tool["id"] != 1:
+    if not tool or tool["id"] not in CONNECTOR_IDS.values():
         raise ApiError(
             422,
             "connector_unavailable",

@@ -11,7 +11,7 @@ from wingman_wire.settings import Settings
 
 from hangar.agent_harness.runtime import AgentHarness
 from hangar.agent_registry import api as catalog_api
-from hangar.agent_registry import instance_api, node_api
+from hangar.agent_registry import connector_api, instance_api, node_api
 from hangar.agent_registry.instance_commands import InstanceCommands
 from hangar.agent_registry.node_commands import NodeCommands
 from hangar.agent_registry.node_observer import NodeObserver
@@ -34,6 +34,7 @@ def configure(app):
     conversation_api.configure(app)
     memory_api.configure(app)
     chat_api.configure(app)
+    connector_api.configure(app)
 
 
 @asynccontextmanager

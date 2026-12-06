@@ -92,6 +92,15 @@ Agents can emit text or stored files through `POST /chat/outbox` with an
 Supply `source_message_id` for a direct reply; omit it for a follow-up routed at
 send time. The generated OpenAPI describes the exact request and response.
 
+OpenCode remains the default coding tool. To use an installed Codex app-server,
+call `POST /coding-tools/codex/probes` on the hosting Hangar node with an actor
+and `Idempotency-Key`. This records its actual model and effort catalog without
+creating an agent or running a model. Clone a compatible harness with
+`connector = "codex"` and defaults from that catalog, then spawn using its ID.
+Hangar retains the native thread ID across restarts and supplies the saved
+model and effort on each turn. Coding-tool threads remain separate even when
+different tools happen to return the same reference.
+
 Run integration checks against a disposable PostgreSQL server with a test
 administration role allowed to create databases and roles. Each test creates
 and drops its own uniquely named database.

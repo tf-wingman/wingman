@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 from wingman_wire.errors import ApiError
 from wingman_wire.models import Actor, WireModel
 
+from hangar.coding_agent_connector.runtime import CONNECTOR_IDS
 from hangar.conversation.record import create as create_conversation
 
 
@@ -115,7 +116,7 @@ async def reserve(connection, request: SpawnRequest, settings):
             "incompatible_definition",
             "This template is incompatible with the selected group or harness",
         )
-    if harness["connector_id"] != 1:
+    if harness["connector_id"] not in CONNECTOR_IDS.values():
         raise ApiError(
             422, "connector_unavailable", "This runtime has not qualified the selected connector"
         )
