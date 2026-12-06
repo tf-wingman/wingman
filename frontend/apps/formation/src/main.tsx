@@ -8,13 +8,14 @@ import {
   RouterProvider,
   ScrollRestoration,
 } from "react-router-dom";
-import { Columns3, FolderOpen } from "lucide-react";
+import { Columns3, FolderOpen, ChartNoAxesColumn } from "lucide-react";
 import { CommanderPage, ConfigPage, ServiceProvider, Shell } from "@wingman/ui";
 import "@wingman/ui/style.css";
 import "./formation.css";
 import { BoardPage } from "./board";
 import { ProjectsPage } from "./projects";
 import { TaskPage } from "./tasks";
+import { ReportsPage } from "./reports";
 
 const router = createBrowserRouter(
   createRoutesFromElements(
@@ -34,6 +35,11 @@ const router = createBrowserRouter(
                 label: "Projects",
                 icon: <FolderOpen size={18} aria-hidden="true" />,
               },
+              {
+                to: "/reports",
+                label: "Reports",
+                icon: <ChartNoAxesColumn size={18} aria-hidden="true" />,
+              },
             ]}
           >
             <Outlet />
@@ -48,6 +54,7 @@ const router = createBrowserRouter(
       <Route path="/projects" element={<ProjectsPage />} />
       <Route path="/projects/:id" element={<ProjectsPage />} />
       <Route path="/tasks/:id" element={<TaskPage />} />
+      <Route path="/reports" element={<ReportsPage />} />
       <Route path="/config" element={<ConfigPage />} />
       <Route
         path="/commander"
