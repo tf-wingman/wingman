@@ -1,4 +1,4 @@
-"""Read-only definition directory; runtime bindings supply later usage counts."""
+"""Cluster definition directory and custom catalog administration."""
 
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -11,6 +11,7 @@ from wingman_wire.models import Page, WireModel
 from wingman_wire.paging import Snapshots
 
 from hangar.agent_registry.catalog import MODELS, Catalog
+from hangar.agent_registry.catalog_api import register as register_commands
 from hangar.agent_registry.seed import seed_catalog
 
 
@@ -58,8 +59,10 @@ def register_collection(app, router, collection):
 
 
 def configure(app):
-    app.state.capabilities.append("catalog_read")
+    app.state.capabilities.extend(["catalog_read", "catalog_write"])
     router = APIRouter(prefix=app.state.settings.api_prefix)
     for collection in MODELS:
         register_collection(app, router, collection)
+        if collection != "templates":
+            register_commands(app, router, collection)
     app.include_router(router)
