@@ -16,13 +16,14 @@ use wingman_terminal::{
 pub enum Screen {
     Settings,
     Review,
+    Drift,
     Targets,
     Choices {
-        index: usize,
+        key: String,
         selected: usize,
     },
     Object {
-        index: usize,
+        key: String,
         buffer: TextArea,
         focus: usize,
     },
@@ -35,8 +36,8 @@ pub enum Action {
     NextTargets,
     PreviousTargets,
     FirstTargets,
-    Edit(usize),
-    Choose(usize, String),
+    Edit(String),
+    Choose(String, String),
     Review,
     Apply,
     Retry,
@@ -46,6 +47,7 @@ pub enum Action {
     ObjectFocus,
     ObjectSave,
     ObjectCancel,
+    Drift,
 }
 
 pub struct Reply {
@@ -67,6 +69,7 @@ pub struct State {
     pub version: Option<Versioned<Config>>,
     pub draft: BTreeMap<String, Value>,
     pub selected: usize,
+    pub edit_key: Option<String>,
     pub screen: Screen,
     pub reader: Reader,
     pub loading: bool,
@@ -87,6 +90,7 @@ impl Default for State {
             version: None,
             draft: BTreeMap::new(),
             selected: 0,
+            edit_key: None,
             screen: Screen::Settings,
             reader: Reader::default(),
             loading: false,
@@ -124,7 +128,10 @@ impl State {
     }
 
     pub fn locked(&self) -> bool {
-        !self.draft.is_empty() || self.saving || self.accepted.is_some()
+        !self.draft.is_empty()
+            || self.saving
+            || self.accepted.is_some()
+            || matches!(self.screen, Screen::Object { .. })
     }
     pub fn awaiting_readback(&self) -> bool {
         self.accepted.is_some()
@@ -145,6 +152,7 @@ impl State {
         self.version = None;
         self.draft.clear();
         self.selected = 0;
+        self.edit_key = None;
         self.screen = Screen::Settings;
         self.reader = Reader::default();
         self.saving = false;
@@ -278,6 +286,36 @@ impl State {
 
     pub fn setting(&self, index: usize) -> Option<&Setting> {
         self.version.as_ref()?.data.settings.get(index)
+    }
+
+    pub fn setting_key(&self, key: &str) -> Option<&Setting> {
+        self.version
+            .as_ref()?
+            .data
+            .settings
+            .iter()
+            .find(|setting| setting.key == key)
+    }
+
+    pub fn set_key(&mut self, key: &str, text: &str) -> Result<()> {
+        let index = self
+            .version
+            .as_ref()
+            .and_then(|version| {
+                version
+                    .data
+                    .settings
+                    .iter()
+                    .position(|setting| setting.key == key)
+            })
+            .ok_or_else(|| anyhow::anyhow!("This setting is no longer available"))?;
+        self.set(index, text)
+    }
+
+    pub fn value_key(&self, key: &str) -> String {
+        self.setting_key(key)
+            .map(|setting| display(self.draft.get(key).unwrap_or_else(|| setting.desired())))
+            .unwrap_or_default()
     }
 
     pub fn value(&self, index: usize) -> String {
@@ -522,6 +560,18 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn field_edits_follow_setting_keys_when_a_fresh_response_reorders_fields() {
+        let mut state = observed();
+        state.version.as_mut().unwrap().data.settings.swap(0, 1);
+        state.set_key("heartbeat_interval", "13").unwrap();
+        assert_eq!(
+            state.draft,
+            BTreeMap::from([("heartbeat_interval".into(), json!(13))])
+        );
+        assert!(!state.draft.contains_key("commander_handles"));
     }
 
     #[test]
