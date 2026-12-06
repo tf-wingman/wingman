@@ -33,7 +33,12 @@ function HandleDrift({ value }: { value: unknown }) {
                 : "No node mappings observed."}
             {!!drift.unknown_nodes.length && " Some nodes are unknown."}
           </p>
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Per-node handle observations"
+          >
             <table>
               <caption className="sr-only">
                 Per-node handle observations
