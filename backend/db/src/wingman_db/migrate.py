@@ -63,6 +63,7 @@ def grant_service_role(dsn: str, schema: str, role: str) -> None:
     if schema not in SCHEMAS:
         raise ValueError("Unknown service schema")
     with psycopg.connect(dsn) as connection:
+        connection.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK,))
         connection.execute(
             sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
                 sql.Identifier(schema), sql.Identifier(role)
@@ -109,13 +110,23 @@ def grant_service_role(dsn: str, schema: str, role: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Install or migrate the Wingman database")
-    parser.add_argument("operation", choices=("install", "migrate"))
+    parser = argparse.ArgumentParser(description="Deploy the Wingman database and service grants")
+    parser.add_argument("operation", choices=("install", "migrate", "grant"))
     parser.add_argument("--dsn-env", default="WINGMAN_DATABASE_URL")
+    parser.add_argument("--schema", choices=SCHEMAS)
+    parser.add_argument("--role")
     args = parser.parse_args()
+    if args.operation == "grant" and (not args.schema or not args.role):
+        parser.error("grant requires --schema and --role for an existing runtime role")
+    if args.operation != "grant" and (args.schema or args.role):
+        parser.error("--schema and --role apply only to grant")
     dsn = os.environ.get(args.dsn_env)
     if not dsn:
         parser.error(f"Environment variable {args.dsn_env} is unset")
+    if args.operation == "grant":
+        grant_service_role(dsn, args.schema, args.role)
+        print(f"Applied {args.schema} runtime grants")
+        return
     for revision in migrate(dsn, install=args.operation == "install"):
         print(revision)
 

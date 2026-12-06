@@ -34,9 +34,20 @@ OpenAPI and Swagger are at its `/openapi.json` and `/docs` paths.
 Liveness and readiness use `<path_prefix>/health/live` and `/health/ready`.
 
 Each runtime role needs USAGE on its schema and DML on its owned tables.
-`wingman_db.migrate.grant_service_role` applies these grants and default
-privileges for future migrations. Cross-service SELECT grants are added only
-for named projections as those projections are implemented.
+Create the roles through your PostgreSQL deployment tooling, then apply grants
+using the deployment connection in `WINGMAN_DATABASE_URL`:
+
+```sh
+uv run wingman-db grant --schema hangar --role hangar_runtime
+uv run wingman-db grant --schema formation --role formation_runtime
+uv run wingman-db grant --schema file_store --role file_store_runtime
+```
+
+Repeat these commands after each migration, before starting the upgraded services.
+They are idempotent and grant cross-service SELECT only on named projections.
+Default privileges cover future tables in the role's own schema; newly introduced
+cross-service views require reapplying these grants. The commands grant privileges
+to existing roles and do not create roles or configure their credentials.
 
 Run integration checks against a disposable PostgreSQL server with a test
 administration role allowed to create databases and roles. Each test creates
