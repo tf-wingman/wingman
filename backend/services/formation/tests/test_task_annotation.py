@@ -155,3 +155,141 @@ def test_answers_and_corrections_refer_to_existing_entries_of_the_same_task(
     assert missing.status_code == 409
     unlinked = annotate(client, task_id, key="unlinked", kind="correction")
     assert unlinked.status_code == 422
+
+
+def test_updates_cross_the_socket_in_order_and_completion_waits_for_delivery(
+    formation_client, project_agents, accepted_task, hosting_database, database
+):
+    import time
+    from datetime import UTC, datetime
+
+    from test_runtime_websocket import registration, wait_detail
+
+    client, agents, task_id = formation_client, project_agents, UUID(accepted_task["task_id"])
+    path = f"/api/v1/runtime/nodes/{agents.settings.node_id}/connection"
+    with client.websocket_connect(path) as socket:
+        socket.send_json(registration(agents))
+        assert socket.receive_json()["type"] == "registered"
+        initial = Dispatch.model_validate(socket.receive_json())
+        socket.send_json(
+            {
+                "type": "delivery",
+                "dispatch_id": str(initial.dispatch_id),
+                "agent_id": str(initial.agent_id),
+                "state": "started",
+                "observed_at": datetime.now(UTC).isoformat(),
+            }
+        )
+        wait_detail(client, f"/api/v1/tasks/{task_id}", "status", "in_progress")
+        for number in (1, 2):
+            assert (
+                annotate(
+                    client, task_id, key=f"input-{number}", comment=f"Input {number}"
+                ).status_code
+                == 201
+            )
+        first = Dispatch.model_validate(socket.receive_json())
+        assert first.operation == "update" and first.payload.comment == "Input 1"
+        with psycopg.connect(database) as connection:
+            assert connection.execute(
+                "SELECT first_sent_at FROM formation.dispatch WHERE operation='update' AND id<>%s",
+                (first.dispatch_id,),
+            ).fetchone() == (None,)
+        waiting = finish(client, hosting_database, initial, "done")
+        assert waiting.status_code == 409 and waiting.json()["code"] == "updates_pending"
+        socket.send_json(
+            {
+                "type": "delivery",
+                "dispatch_id": str(first.dispatch_id),
+                "agent_id": str(first.agent_id),
+                "state": "delivered",
+                "observed_at": datetime.now(UTC).isoformat(),
+            }
+        )
+        second = Dispatch.model_validate(socket.receive_json())
+        assert second.operation == "update" and second.payload.comment == "Input 2"
+        assert second.source_sequence > first.source_sequence
+        socket.send_json(
+            {
+                "type": "delivery",
+                "dispatch_id": str(second.dispatch_id),
+                "agent_id": str(second.agent_id),
+                "state": "delivered",
+                "observed_at": datetime.now(UTC).isoformat(),
+            }
+        )
+        for _ in range(150):
+            with psycopg.connect(database) as connection:
+                pending = connection.execute(
+                    "SELECT count(*) FROM formation.dispatch "
+                    "WHERE operation='update' AND state_id<>4"
+                ).fetchone()[0]
+            if not pending:
+                break
+            time.sleep(0.01)
+        assert pending == 0
+        completed = finish(client, hosting_database, initial, "done")
+        assert completed.status_code == 201 and completed.json()["status"] == "done"
+
+
+def test_update_that_misses_a_finished_turn_continues_the_same_phase_with_current_scope(
+    formation_client, project_agents, accepted_task, hosting_database, database
+):
+    from datetime import UTC, datetime
+
+    from formation.task.execution import delivery
+    from wingman_wire.protocol import Delivery
+
+    client, agents, task_id = formation_client, project_agents, UUID(accepted_task["task_id"])
+    initial = active(database, task_id)
+    start(client, agents.settings.node_id, initial)
+    changed = {"description": "Use the latest signed ledger, not the old draft."}
+    response = annotate(
+        client,
+        task_id,
+        key="amend",
+        kind="scope_amendment",
+        actor={"kind": "agent", "id": str(agents.manager)},
+        amendment=changed,
+    )
+    assert response.status_code == 201
+    stale = finish(client, hosting_database, initial, "done")
+    assert stale.status_code == 409 and stale.json()["code"] == "updates_pending"
+    with psycopg.connect(database) as connection:
+        update = Dispatch.model_validate(
+            connection.execute(
+                "SELECT body FROM formation.dispatch WHERE operation='update'"
+            ).fetchone()[0]
+        )
+    client.portal.call(
+        delivery,
+        client.app.state.database,
+        agents.settings.node_id,
+        Delivery(
+            type="delivery",
+            dispatch_id=update.dispatch_id,
+            agent_id=update.agent_id,
+            state="rejected",
+            reason="target_finished",
+            observed_at=datetime.now(UTC),
+        ),
+    )
+    continued = active(database, task_id)
+    assert continued.dispatch_id != initial.dispatch_id and continued.operation == "resume"
+    assert continued.agent_id == initial.agent_id and continued.role == "assignee"
+    assert continued.payload.description == changed["description"]
+    assert any(entry.amendment for entry in continued.history)
+    stale = finish(client, hosting_database, initial, "done")
+    assert stale.status_code == 409 and stale.json()["code"] == "execution_mismatch"
+    assert client.get(f"/api/v1/tasks/{task_id}").json()["status"] == "in_progress"
+    start(client, agents.settings.node_id, continued)
+    assert finish(client, hosting_database, continued, "done").status_code == 201
+    history = client.get(f"/api/v1/tasks/{task_id}/history").json()["items"]
+    assert [entry["kind"] for entry in history] == [
+        "created",
+        "started",
+        "scope_amendment",
+        "progress",
+        "started",
+        "done",
+    ]

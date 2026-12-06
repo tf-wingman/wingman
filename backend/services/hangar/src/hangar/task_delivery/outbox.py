@@ -71,6 +71,9 @@ class TaskOutbox:
                 )
                 if response.status_code == 409:
                     rejection = response.json()
+                    if isinstance(rejection, dict) and rejection.get("code") == "updates_pending":
+                        await self.condition(row["id"], "waiting_for_updates", status=409)
+                        return None
                     async with self.database.transaction() as connection:
                         assignment = await (
                             await connection.execute(

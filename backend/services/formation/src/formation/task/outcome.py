@@ -79,6 +79,17 @@ async def append_outcome(database, settings, task_id, request: Outcome, key):
                 409, "execution_mismatch", "Outcome does not belong to the assigned worker"
             )
         transition = decide(task, active, request)
+        pending = await (
+            await connection.execute(
+                "SELECT id FROM formation.dispatch WHERE target_start_dispatch_id=%s "
+                "AND state_id NOT IN (4,7) LIMIT 1",
+                (request.start_dispatch_id,),
+            )
+        ).fetchone()
+        if pending:
+            raise ApiError(
+                409, "updates_pending", "Accepted input must be delivered before this outcome"
+            )
         status_id = transition.status_id
         kind_id = {
             "submitted": 3,

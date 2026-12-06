@@ -4,6 +4,7 @@ from psycopg.types.json import Jsonb
 from wingman_wire.errors import ApiError
 from wingman_wire.protocol import Delivery
 
+from formation.scheduling_dispatch import updates
 from formation.task.lifecycle import WORKING_STATUS
 
 
@@ -41,6 +42,9 @@ async def delivery(database, node_id, report: Delivery, generation=None):
             )
         if row["state_id"] == 7:
             return  # A stop fence cannot be undone by a late acceptance or start report.
+        if row["operation"] == "update":
+            await updates.delivery(connection, row, report)
+            return
         state = report.state
         if state == "delivered":
             raise ApiError(

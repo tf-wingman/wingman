@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from wingman_wire.errors import ApiError
 from wingman_wire.protocol import FRAME_ADAPTER, Delivery, Register, Stopped
 
-from formation.scheduling_dispatch import backlog, registry, stops
+from formation.scheduling_dispatch import backlog, registry, stops, updates
 from formation.task.execution import delivery
 from formation.task.stopping import expire
 
@@ -96,6 +96,8 @@ class DispatchHub:
             peers = {node_id: peer.generation for node_id, peer in self.peers.items()}
             control = await stops.ready(self.database, peers)
             await asyncio.gather(*(self._send(*item) for item in control))
+            steering = await updates.ready(self.database, peers)
+            await asyncio.gather(*(self._send(*item) for item in steering))
             outgoing = await backlog.ready(
                 self.database,
                 peers,
