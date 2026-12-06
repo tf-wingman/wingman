@@ -8,6 +8,7 @@ npm run typecheck
 npm run lint
 npm run build --workspace @wingman/file-store-web
 npm run build --workspace @wingman/hangar-web
+npm run build --workspace @wingman/formation-web
 ```
 
 File Store produces an independent static bundle in `apps/file-store/dist`.
@@ -48,7 +49,7 @@ verified membership changes, custom group and harness catalogs, Conversation
 search and transcript paging, node-targeted Config with handle drift, and
 Commander token totals with independent measurement coverage.
 
-`npm test` runs the File Store suite followed by Hangar's browser fixtures.
+`npm test` runs the File Store suite, Hangar's fixtures, then Formation's fixtures.
 Use `npm run test:file-store` or `npm run test:hangar` to run one client alone.
 Hangar's fixtures cover 60 nodes, offline/ended instances, membership and catalog
 conflicts, exact-command retries, transcript anchors, incoming entries, Config
@@ -66,3 +67,11 @@ and opens historical records. Model turns use GPT 6.1 Terra at low effort.
 Disposable databases, processes and owned coding threads are cleaned up.
 Evidence stays under `/srv/build/wingman-implementation/hangar-web-live-*`.
 This local namespace proof does not claim a deployment across physical computers.
+
+Formation's independent bundle is `apps/formation/dist`, with its own runtime
+`config.js`, endpoint and theme preferences. `npm run test:formation` currently
+checks the six-lane board, snapshot paging, combined assignment filters,
+project browsing, current Task detail and six-theme accessibility. Historical
+Task inspection, Reports and Formation-specific operator qualification remain
+in progress. The fixture tests serve only Formation under `/formation-console/`
+and do not claim live backend or physical remote-node qualification.
