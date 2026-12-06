@@ -318,7 +318,7 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         });
     let text = format!(
         "{}\n{}\n\nSHA-256\n{}\n\n{} bytes · {}\nStored UTC: {}\n\nNames ({})\n{}\n\nPreview\n{}",
-        inert(&file.display_name),
+        inert(app.active_alias.as_deref().unwrap_or(&file.display_name)),
         inert(&file.availability),
         file.hash,
         file.bytes,
@@ -328,6 +328,7 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         aliases,
         preview
     );
+    let content_area = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(2));
     frame.render_widget(
         Paragraph::new(text)
             .style(palette.base())
@@ -342,7 +343,44 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
             )
             .wrap(Wrap { trim: false })
             .scroll((app.detail_scroll, 0)),
-        area,
+        content_area,
+    );
+    let y = area.y + area.height.saturating_sub(2);
+    if let Some(names) = &app.aliases
+        && !names.items.is_empty()
+    {
+        let index = app
+            .active_alias
+            .as_ref()
+            .and_then(|name| names.items.iter().position(|alias| alias.filename == *name))
+            .map_or(0, |index| (index + 1) % names.items.len());
+        let name = names.items[index].filename.clone();
+        button(
+            frame,
+            app,
+            Rect::new(area.x, y, area.width, 1),
+            "[a Choose next attachment name]",
+            Action::Alias(name),
+            palette,
+        );
+    }
+    let widths = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(Rect::new(area.x, y + 1, area.width, 1));
+    button(
+        frame,
+        app,
+        widths[0],
+        "[n More names]",
+        Action::MoreNames,
+        palette,
+    );
+    button(
+        frame,
+        app,
+        widths[1],
+        "[b First names]",
+        Action::FirstNames,
+        palette,
     );
 }
 

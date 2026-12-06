@@ -46,6 +46,9 @@ pub enum Action {
     DrillDown(usize),
     ConfigEdit,
     ConfigApply,
+    MoreNames,
+    FirstNames,
+    Alias(String),
     Edit(FormAction),
 }
 
@@ -92,6 +95,7 @@ pub struct App {
     pub inspector: bool,
     pub preview: Option<Preview>,
     pub aliases: Option<Page<Alias>>,
+    pub active_alias: Option<String>,
     pub detail_scroll: u16,
     pub detail_focus: bool,
     pub hits: Vec<HitTarget<Action>>,
@@ -116,6 +120,8 @@ pub struct App {
     pages: PageCache<Page<StoredFile>>,
     catalog_generation: u64,
     detail_generation: u64,
+    names_generation: u64,
+    names_read: Option<JoinHandle<()>>,
     connection_generation: u64,
     catalog_read: Option<JoinHandle<()>>,
     detail_reads: Vec<JoinHandle<()>>,
@@ -160,6 +166,7 @@ impl App {
             inspector: false,
             preview: None,
             aliases: None,
+            active_alias: None,
             detail_scroll: 0,
             detail_focus: false,
             hits: vec![],
@@ -184,6 +191,8 @@ impl App {
             pages: PageCache::new(4),
             catalog_generation: 0,
             detail_generation: 0,
+            names_generation: 0,
+            names_read: None,
             connection_generation: 0,
             catalog_read: None,
             detail_reads: vec![],
@@ -318,6 +327,10 @@ impl App {
                     read.abort();
                 }
                 self.detail_generation += 1;
+                self.names_generation += 1;
+                if let Some(read) = self.names_read.take() {
+                    read.abort();
+                }
                 self.pages.clear();
                 self.files = None;
                 self.aliases = None;
@@ -393,6 +406,12 @@ impl App {
     }
 
     pub fn open_selection(&mut self) {
+        self.pointer.clear();
+        self.active_alias = None;
+        self.names_generation += 1;
+        if let Some(read) = self.names_read.take() {
+            read.abort();
+        }
         self.detail_generation += 1;
         for read in self.detail_reads.drain(..) {
             read.abort();
@@ -409,15 +428,7 @@ impl App {
         let hash = row.hash.clone();
         let media = row.media_type.clone();
         let generation = self.detail_generation;
-        let sender = self.sender.clone();
-        let aliases_client = client.clone();
-        let alias_hash = hash.clone();
-        self.detail_reads.push(tokio::spawn(async move {
-            let result = aliases_client
-                .get(&format!("files/{alias_hash}/names?limit=50"))
-                .await;
-            let _ = sender.send(Message::Names(generation, result)).await;
-        }));
+        self.load_names(None);
         if media == "text/plain" {
             let sender = self.sender.clone();
             self.detail_reads.push(tokio::spawn(async move {
@@ -425,6 +436,30 @@ impl App {
                 let _ = sender.send(Message::Preview(generation, result)).await;
             }));
         }
+    }
+
+    fn load_names(&mut self, cursor: Option<&str>) {
+        self.names_generation += 1;
+        if let Some(read) = self.names_read.take() {
+            read.abort();
+        }
+        let (Some(client), Some(file)) = (self.client.clone(), self.current()) else {
+            return;
+        };
+        let mut path = format!("files/{}/names?limit=50", file.hash);
+        if let Some(cursor) = cursor {
+            let encoded: String = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("cursor", cursor)
+                .finish();
+            path.push('&');
+            path.push_str(&encoded);
+        }
+        let generation = self.names_generation;
+        let sender = self.sender.clone();
+        self.names_read = Some(tokio::spawn(async move {
+            let result = client.get(&path).await;
+            let _ = sender.send(Message::Names(generation, result)).await;
+        }));
     }
 
     pub fn receive(&mut self, message: Message) {
@@ -511,9 +546,13 @@ impl App {
                     }
                 }
             }
-            Message::Names(generation, result) if generation == self.detail_generation => {
+            Message::Names(generation, result) if generation == self.names_generation => {
+                self.pointer.clear();
                 match result {
-                    Ok(page) => self.aliases = Some(page),
+                    Ok(page) => {
+                        self.active_alias = None;
+                        self.aliases = Some(page);
+                    }
                     Err(error) => self.error = Some(format!("Names failed: {error:#}")),
                 }
             }
@@ -530,6 +569,17 @@ impl App {
 
     pub fn action(&mut self, action: Action) {
         match action {
+            Action::Alias(name) => self.active_alias = Some(name),
+            Action::MoreNames => {
+                if let Some(cursor) = self
+                    .aliases
+                    .as_ref()
+                    .and_then(|page| page.next_cursor.clone())
+                {
+                    self.load_names(Some(&cursor));
+                }
+            }
+            Action::FirstNames => self.load_names(None),
             Action::ConfigEdit => {
                 if self.config.pending.is_some() {
                     self.error = Some("Retry the pending Config command before editing.".into());
@@ -570,7 +620,10 @@ impl App {
                 if self.meta.is_none() || self.transfer.is_some() {
                     self.error = Some("Connect first and finish any active transfer.".into());
                 } else if let Some(file) = self.current() {
-                    let filename = crate::model::download_name(&file.display_name, &file.hash);
+                    let filename = crate::model::download_name(
+                        self.active_alias.as_deref().unwrap_or(&file.display_name),
+                        &file.hash,
+                    );
                     let destination = self.download_directory.join(&filename);
                     self.download_request = Some(DownloadRequest {
                         hash: file.hash.clone(),
@@ -834,6 +887,7 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return;
         }
+        self.pointer.clear();
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         if let Some(form) = &mut self.form {
             if let Some(action) = form.key(key) {
@@ -873,6 +927,22 @@ impl App {
             KeyCode::Char('e') if self.section == 3 => self.action(Action::Connection),
             KeyCode::Char('e') if self.section == 1 => self.action(Action::ConfigEdit),
             KeyCode::Char('a') if self.section == 1 => self.action(Action::ConfigApply),
+            KeyCode::Char('a') if self.section == 0 && self.inspector => {
+                if let Some(names) = &self.aliases
+                    && !names.items.is_empty()
+                {
+                    let index = self
+                        .active_alias
+                        .as_ref()
+                        .and_then(|active| {
+                            names.items.iter().position(|item| item.filename == *active)
+                        })
+                        .map_or(0, |index| (index + 1) % names.items.len());
+                    self.action(Action::Alias(names.items[index].filename.clone()));
+                }
+            }
+            KeyCode::Char('n') if self.inspector => self.action(Action::MoreNames),
+            KeyCode::Char('b') if self.inspector => self.action(Action::FirstNames),
             KeyCode::Char('s') if self.section == 3 => self.action(Action::SaveConnection),
             KeyCode::Char('d') if self.section == 0 => self.action(Action::Download),
             KeyCode::Char('x') => self.action(Action::CancelTransfer),
@@ -908,6 +978,9 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        if let Some(read) = self.names_read.take() {
+            read.abort();
+        }
         if let Some(read) = self.commander_read.take() {
             read.abort();
         }
