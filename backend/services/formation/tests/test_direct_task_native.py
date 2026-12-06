@@ -33,9 +33,11 @@ def port():
         return listener.getsockname()[1]
 
 
-@pytest.mark.parametrize("scenario", ["normal", "disconnect", "stop"])
+@pytest.mark.parametrize("scenario", ["normal", "disconnect", "stop", "steer"])
 def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario):
     disconnect, stop = scenario == "disconnect", scenario == "stop"
+    steer = scenario == "steer"
+    expected_marker = "STEERED_TASK_READY_992" if steer else "DIRECT_TASK_READY_542"
     certificate, key = tmp_path / "certificate.pem", tmp_path / "key.pem"
     subprocess.run(
         [
@@ -189,7 +191,7 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
             "Do not read or change any other file. Verify its contents. "
             "Return a successful task outcome with comment DIRECT_TASK_READY_542."
         )
-        if stop:
+        if stop or steer:
             description = (
                 "First use a shell tool to run python -c 'import time; time.sleep(10)'. "
                 "Wait for that tool to finish before doing the file work. " + description
@@ -248,6 +250,34 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
                 },
             )
             assert continued.status_code == 201, continued.text
+        if steer:
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                detail = formation_client.get(route).json()
+                if detail["status"] == "in_progress":
+                    break
+                time.sleep(0.05)
+            assert detail["status"] == "in_progress", detail
+            amended = formation_client.post(
+                route + "/entries",
+                headers={"Idempotency-Key": "scope-amendment"},
+                json={
+                    "actor": {"kind": "agent", "id": manager["id"]},
+                    "kind": "scope_amendment",
+                    "payload": {
+                        "comment": "Replace the receipt marker and final task-comment "
+                        f"requirement with {expected_marker}. Continue the same work.",
+                        "attachments": [],
+                    },
+                    "amendment": {
+                        "description": f"Create receipt.txt containing exactly {expected_marker} "
+                        "and a newline using a file editing tool. Verify its contents. "
+                        f"Return a successful task outcome with comment {expected_marker}. "
+                        "Do not read or change any other file."
+                    },
+                },
+            )
+            assert amended.status_code == 201, amended.text
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             detail = formation_client.get(route).json()
@@ -255,7 +285,7 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
                 break
             time.sleep(0.1)
         assert detail["status"] == "done", detail
-        assert (workspace / "receipt.txt").read_bytes() == b"DIRECT_TASK_READY_542\n"
+        assert (workspace / "receipt.txt").read_bytes() == (expected_marker + "\n").encode()
         history = formation_client.get(route + "/history").json()["items"]
         kinds = (
             ["created", "started", "stopped", "resumed", "started", "done"]
@@ -266,9 +296,11 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
                 "done",
             ]
         )
+        if steer:
+            kinds = ["created", "started", "scope_amendment", "done"]
         assert [entry["kind"] for entry in history] == kinds
         assert [entry["sequence"] for entry in history] == list(range(1, len(kinds) + 1))
-        assert history[-1]["payload"]["comment"] == "DIRECT_TASK_READY_542"
+        assert history[-1]["payload"]["comment"] == expected_marker
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             with psycopg.connect(database) as connection:
@@ -283,9 +315,9 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
             "conversations/" + drone["conversation_id"] + "/entries"
         ).json()["items"]
         assert (
-            len(transcript) == (4 if stop else 2)
+            len(transcript) == (4 if stop else 3 if steer else 2)
             and transcript[0]["kind"] == "input"
-            and transcript[1]["kind"] == "result"
+            and transcript[1]["kind"] == ("input" if steer else "result")
         )
         assert json.loads(transcript[-1]["text"])["kind"] == "done"
         assert transcript[-1]["task_ref"]["entry_id"] == history[-1]["id"]
@@ -295,7 +327,7 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
                 expected_turns,
             )
             assert connection.execute("SELECT count(*) FROM hangar.task_delivery").fetchone() == (
-                expected_turns,
+                expected_turns + int(steer),
             )
             assert connection.execute(
                 "SELECT count(*) FROM hangar.conversation_entry_in_task_entry"
@@ -312,7 +344,7 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
         )
         native = json.loads(exported.stdout)
         message_types = [message["type"] for message in native["messages"]]
-        assert message_types.count("user") == (2 if stop else 1), message_types
+        assert message_types.count("user") == (2 if stop or steer else 1), message_types
     finally:
         for client in clients:
             client.close()

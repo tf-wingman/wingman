@@ -17,6 +17,7 @@ from hangar.task_delivery.admission import accept_start
 from hangar.task_delivery.outbox import TaskOutbox
 from hangar.task_delivery.state import STATE, refresh
 from hangar.task_delivery.stopping import StopController
+from hangar.task_delivery.updates import UpdateController
 
 
 class FormationConnection:
@@ -27,6 +28,7 @@ class FormationConnection:
         self.registry_changed = registry_changed
         self.outbox = TaskOutbox(database, settings)
         self.stops = StopController(database, settings, harness)
+        self.updates = UpdateController(database, settings, harness)
         self.wake = asyncio.Event()
         self.registered = asyncio.Event()
         self.socket = None
@@ -91,13 +93,21 @@ class FormationConnection:
 
     async def dispatch(self, frame):
         try:
-            stored = await accept_start(self.database, self.settings, frame)
+            stored = (
+                await self.updates.accept(frame)
+                if frame.operation == "update"
+                else (await accept_start(self.database, self.settings, frame))
+            )
         except ApiError as error:
             self.last_error = error.body.code
             if error.status != 503:
                 await self.socket.close(code=1008, reason=error.body.code)
             return
-        reports = await refresh(self.database, self.settings.node_id)
+        reports = (
+            await self.updates.reports()
+            if frame.operation == "update"
+            else (await refresh(self.database, self.settings.node_id))
+        )
         current = next(
             (report for report in reports if report.dispatch_id == frame.dispatch_id), None
         )
@@ -114,7 +124,10 @@ class FormationConnection:
             )
         await self.report(current, force=True)
         if current.state in ("accepted", "started"):
-            self.harness.start(frame.dispatch_id)
+            if frame.operation == "update":
+                self.updates.start(frame.dispatch_id)
+            else:
+                self.harness.start(frame.dispatch_id)
         self.wake.set()
 
     async def report_stop(self, frame, *, force=False):
@@ -160,6 +173,7 @@ class FormationConnection:
             self.wake.clear()
             self.harness.changed.clear()
             self.stops.changed.clear()
+            self.updates.changed.clear()
             if (
                 self.registry_changed.is_set()
                 or monotonic() - registration_at >= self.settings.heartbeat_interval
@@ -174,7 +188,10 @@ class FormationConnection:
             }
             for frame in stopped:
                 await self.report_stop(frame)
-            reports = await refresh(self.database, self.settings.node_id)
+            reports = [
+                *await self.updates.reports(),
+                *await refresh(self.database, self.settings.node_id),
+            ]
             live = {frame.dispatch_id for frame in reports}
             self.sent = {key: value for key, value in self.sent.items() if key in live}
             for frame in reports:
@@ -189,6 +206,7 @@ class FormationConnection:
                     self.harness.changed,
                     self.registry_changed,
                     self.stops.changed,
+                    self.updates.changed,
                 ]
             ]
             try:
@@ -246,3 +264,4 @@ class FormationConnection:
 
     async def close(self):
         await self.stops.close()
+        await self.updates.close()
