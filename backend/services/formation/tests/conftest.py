@@ -103,3 +103,29 @@ def formation_client(project_agents, tmp_path):
     config.write_text(tomlkit.dumps(settings.model_dump(mode="json", exclude_none=True)))
     with TestClient(create_app(settings, config)) as client:
         yield client
+
+
+@pytest.fixture
+def accepted_task(formation_client, project_agents):
+    client, agents = formation_client, project_agents
+    response = client.post(
+        "/api/v1/projects", json=agents.payload, headers={"Idempotency-Key": "project"}
+    )
+    assert response.status_code == 201, response.text
+    payload = {
+        "actor": {"kind": "agent", "id": str(agents.manager)},
+        "project_id": str(agents.project_id),
+        "creator_id": str(agents.manager),
+        "assignee_id": str(agents.drone),
+        "tester_id": None,
+        "fixer_id": None,
+        "related_task_ids": [],
+        "payload": {
+            "title": "Reconcile",
+            "description": "Review the opening balance.",
+            "attachments": [],
+        },
+    }
+    response = client.post("/api/v1/tasks", json=payload, headers={"Idempotency-Key": "task"})
+    assert response.status_code == 201, response.text
+    return response.json()

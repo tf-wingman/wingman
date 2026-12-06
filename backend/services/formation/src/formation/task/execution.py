@@ -1,0 +1,78 @@
+"""Only persisted connector start evidence advances a Task into its working phase."""
+
+from psycopg.types.json import Jsonb
+from wingman_wire.errors import ApiError
+from wingman_wire.protocol import Delivery
+
+
+async def delivery(database, node_id, report: Delivery):
+    async with database.transaction() as connection:
+        row = await (
+            await connection.execute(
+                "SELECT d.*,t.status_id AS task_status,t.active_dispatch_id,t.latest_sequence "
+                "FROM formation.dispatch d JOIN formation.task t ON t.id=d.task_id "
+                "WHERE d.id=%s AND d.node_id=%s AND d.agent_id=%s FOR UPDATE OF t,d",
+                (report.dispatch_id, node_id, report.agent_id),
+            )
+        ).fetchone()
+        if not row:
+            raise ApiError(
+                409, "dispatch_target_mismatch", "Delivery does not match the hosted dispatch"
+            )
+        state = report.state
+        if state == "delivered":
+            raise ApiError(
+                409, "invalid_delivery_state", "A turn start must be confirmed as started"
+            )
+        if row["state_id"] == 3:
+            # A later acceptance or uncertain report cannot replace start evidence.
+            return
+        state_id = {"accepted": 2, "started": 3, "uncertain": 5, "rejected": 6}[state]
+        if row["state_id"] in (5, 6) and state == "accepted":
+            return
+        await connection.execute(
+            "UPDATE formation.dispatch SET state_id=%s,"
+            "accepted_at=CASE WHEN %s IN ('accepted','started') "
+            "THEN COALESCE(accepted_at,clock_timestamp()) ELSE accepted_at END,"
+            "started_at=CASE WHEN %s='started' "
+            "THEN COALESCE(started_at,clock_timestamp()) ELSE started_at END,"
+            "conversation_entry_id=COALESCE(conversation_entry_id,%s),"
+            "provider_turn_ref=COALESCE(provider_turn_ref,%s),reason=%s,"
+            "updated_at=clock_timestamp() "
+            "WHERE id=%s",
+            (
+                state_id,
+                state,
+                state,
+                report.conversation_entry_id,
+                report.provider_turn_ref,
+                report.reason,
+                report.dispatch_id,
+            ),
+        )
+        if (
+            state != "started"
+            or row["active_dispatch_id"] != report.dispatch_id
+            or row["task_status"] != 1
+        ):
+            return
+        if row["role_id"] != 1:
+            raise ApiError(409, "invalid_initial_role", "The initial work belongs to the Assignee")
+        sequence = row["latest_sequence"] + 1
+        await connection.execute(
+            "INSERT INTO formation.task_entry "
+            "(task_id,sequence,kind_id,actor_kind_id,role_id,from_status_id,to_status_id,"
+            "start_dispatch_id,payload) "
+            "VALUES (%s,%s,2,3,1,1,2,%s,%s)",
+            (
+                row["task_id"],
+                sequence,
+                report.dispatch_id,
+                Jsonb({"comment": "The Assignee started initial work.", "attachments": []}),
+            ),
+        )
+        await connection.execute(
+            "UPDATE formation.task SET status_id=2,latest_sequence=%s,"
+            "updated_at=clock_timestamp() WHERE id=%s",
+            (sequence, row["task_id"]),
+        )

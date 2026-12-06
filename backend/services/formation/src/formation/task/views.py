@@ -6,11 +6,13 @@ from wingman_wire.errors import ApiError
 async def detail(connection, task_id):
     task = await (
         await connection.execute(
-            "SELECT t.*,p.name AS project_name,s.code AS status,d.code AS dispatch_state "
+            "SELECT t.*,p.name AS project_name,s.code AS status,d.code AS dispatch_state,"
+            "r.code AS active_role "
             "FROM formation.task t JOIN formation.project p ON p.id=t.project_id "
             "JOIN formation.task_status s ON s.id=t.status_id "
             "LEFT JOIN formation.dispatch x ON x.id=t.active_dispatch_id "
-            "LEFT JOIN formation.dispatch_state d ON d.id=x.state_id WHERE t.id=%s",
+            "LEFT JOIN formation.dispatch_state d ON d.id=x.state_id "
+            "LEFT JOIN formation.worker_role r ON r.id=x.role_id WHERE t.id=%s",
             (task_id,),
         )
     ).fetchone()
@@ -60,7 +62,7 @@ async def detail(connection, task_id):
         "effective_payload": task["effective_payload"],
         "roles": roles,
         "status": task["status"],
-        "active_role": None,
+        "active_role": task["active_role"] if task["status_id"] in (2, 4, 6) else None,
         "prior_phase": None,
         "pause": None,
         "stop": None,
