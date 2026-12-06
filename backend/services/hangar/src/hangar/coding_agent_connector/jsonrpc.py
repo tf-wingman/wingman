@@ -175,6 +175,9 @@ class JsonRpcProcess:
             task.cancel()
         await asyncio.gather(self._reader, *self._callbacks, return_exceptions=True)
 
+    async def wait_closed(self):
+        await asyncio.shield(self._reader)
+
     async def __aenter__(self):
         return self
 

@@ -1,0 +1,230 @@
+"""Codex app-server threads implement the same hosting and turn contract as ACP."""
+
+import asyncio
+from pathlib import Path
+
+from hangar.coding_agent_connector.codex_turn import ActiveTurn
+from hangar.coding_agent_connector.jsonrpc import (
+    JsonRpcProcess,
+    ProcessClosed,
+    RemoteError,
+    RequestTimeout,
+)
+from hangar.coding_agent_connector.types import (
+    Session,
+    SteeringResult,
+    ThreadMissing,
+    TurnNotActive,
+    UnsupportedSetting,
+)
+
+
+class Codex:
+    def __init__(self, rpc, models, hello):
+        self.rpc, self.models = rpc, {item["model"]: item for item in models}
+        self.sessions, self.turns = {}, {}
+        self.info = {
+            "agentInfo": {"name": "Codex app-server", "version": hello.get("userAgent")},
+            "agentCapabilities": {"sessionCapabilities": {"resume": {}}},
+            "_meta": {"steering": {"supported": True}},
+        }
+        self.external_notice = rpc.on_notification
+        rpc.on_notification = self.observe
+
+    def observe(self, method, params):
+        turn = self.turns.get(params.get("threadId"))
+        if turn:
+            turn.observe(method, params)
+        if self.external_notice:
+            self.external_notice(method, params)
+
+    @classmethod
+    async def start(
+        cls, workspace, *, command=None, env=None, on_notification=None, on_request=None
+    ):
+        rpc = await JsonRpcProcess.start(
+            command or ["codex", "app-server", "--stdio"],
+            cwd=workspace,
+            env=env,
+            protocol="codex",
+            on_notification=on_notification,
+            on_request=on_request,
+        )
+        try:
+            hello = await rpc.call(
+                "initialize", {"clientInfo": {"name": "wingman-hangar", "version": "0.1.0"}}
+            )
+            await rpc.notify("initialized", {})
+            models, cursor = [], None
+            while True:
+                page = await rpc.call("model/list", {"limit": 100, "cursor": cursor})
+                models.extend(page["data"])
+                cursor = page.get("nextCursor")
+                if not cursor:
+                    return cls(rpc, models, hello)
+        except BaseException:
+            await rpc.close()
+            raise
+
+    async def session_call(self, method, params):
+        try:
+            return await self.rpc.call(method, params)
+        except RemoteError as error:
+            thread_id = params.get("threadId")
+            if (
+                thread_id
+                and error.code == -32600
+                and str(error) == f"no rollout found for thread id {thread_id}"
+            ):
+                raise ThreadMissing(thread_id) from error
+            raise
+
+    def session(self, response, workspace):
+        thread = response["thread"]
+        if Path(response["cwd"]).resolve(strict=True) != workspace:
+            raise ValueError("The saved provider thread belongs to another workspace")
+        model = response["model"]
+        offered = self.models.get(model, {})
+        session = Session(
+            thread["id"],
+            workspace,
+            [
+                {
+                    "id": "model",
+                    "currentValue": model,
+                    "options": [{"value": code} for code in self.models],
+                },
+                {
+                    "id": "effort",
+                    "currentValue": response.get("reasoningEffort"),
+                    "options": [
+                        {"value": effort["reasoningEffort"]}
+                        for effort in offered.get("supportedReasoningEfforts", [])
+                    ],
+                },
+            ],
+        )
+        self.sessions[session.thread_id] = session
+        return session
+
+    async def create_thread(self, workspace):
+        workspace = workspace.resolve(strict=True)
+        if not workspace.is_dir():
+            raise ValueError("The agent workspace must be a directory")
+        response = await self.rpc.call("thread/start", {"cwd": str(workspace), "ephemeral": False})
+        # Naming materializes the otherwise empty rollout without injecting a user turn.
+        await self.rpc.call(
+            "thread/name/set", {"threadId": response["thread"]["id"], "name": "Wingman agent"}
+        )
+        return self.session(response, workspace)
+
+    async def resume_thread(self, thread_id, workspace):
+        response = await self.session_call("thread/resume", {"threadId": thread_id})
+        if response["thread"]["id"] != thread_id:
+            raise ValueError("Codex resumed another thread")
+        return self.session(response, workspace.resolve(strict=True))
+
+    async def settings(self, session, *, model, effort):
+        model, effort = model or session.value("model"), effort or session.value("effort")
+        if model not in self.models:
+            raise UnsupportedSetting("model", "The installed Codex does not offer this model")
+        offered = {
+            item["reasoningEffort"] for item in self.models[model]["supportedReasoningEfforts"]
+        }
+        if effort not in offered:
+            raise UnsupportedSetting("effort", "The installed Codex does not offer this effort")
+        try:
+            response = await self.session_call(
+                "thread/read", {"threadId": session.thread_id, "includeTurns": False}
+            )
+        except RemoteError as error:
+            if error.code != -32600 or str(error) != f"thread not loaded: {session.thread_id}":
+                raise
+            response = await self.session_call("thread/resume", {"threadId": session.thread_id})
+        thread = response["thread"]
+        if thread["id"] != session.thread_id:
+            raise ValueError("Codex changed thread identity")
+        # Loaded Codex threads ignore resume-time overrides. The app-server's supported
+        # setting operation is a model/effort override on the next turn/start. Validate
+        # it against its catalog now; Hangar pins these same values on every native turn.
+        updated = self.session(
+            {"thread": thread, "cwd": thread["cwd"], "model": model, "reasoningEffort": effort},
+            session.workspace,
+        )
+        session.config_options = updated.config_options
+        effective = {"model": session.value("model"), "effort": session.value("effort")}
+        return effective
+
+    async def run_turn(self, session, prompt, dispatch_id, *, timeout=None, on_started=None):
+        if session.thread_id in self.turns:
+            raise RuntimeError("The thread already has active or uncertain work")
+        turn = ActiveTurn(dispatch_id, asyncio.get_running_loop().create_future(), on_started)
+        self.turns[session.thread_id] = turn
+        closed = asyncio.create_task(self.rpc.wait_closed())
+        try:
+            async with asyncio.timeout(timeout):
+                response = await self.rpc.call(
+                    "turn/start",
+                    {
+                        "threadId": session.thread_id,
+                        "input": prompt,
+                        "clientUserMessageId": dispatch_id,
+                        "model": session.value("model"),
+                        "effort": session.value("effort"),
+                    },
+                    timeout=timeout,
+                )
+                turn.start(response["turn"]["id"])
+                await asyncio.wait({turn.completed, closed}, return_when=asyncio.FIRST_COMPLETED)
+                if not turn.completed.done():
+                    raise ProcessClosed("Codex disconnected before its turn outcome")
+                result = turn.result(turn.completed.result())
+        except (TimeoutError, ProcessClosed, asyncio.CancelledError) as error:
+            turn.uncertain = True
+            if isinstance(error, TimeoutError):
+                raise RequestTimeout("Codex turn outcome was not confirmed") from error
+            raise
+        except BaseException:
+            self.turns.pop(session.thread_id, None)
+            raise
+        else:
+            self.turns.pop(session.thread_id, None)
+            return result
+        finally:
+            closed.cancel()
+            await asyncio.gather(closed, return_exceptions=True)
+
+    def target(self, session, dispatch_id):
+        turn = self.turns.get(session.thread_id)
+        if not turn or turn.dispatch_id != dispatch_id or not turn.turn_id:
+            raise TurnNotActive("The control does not target a confirmed active turn")
+        return turn
+
+    async def steer(self, session, prompt, dispatch_id):
+        turn = self.target(session, dispatch_id)
+        if turn.completed.done():
+            return SteeringResult("target_finished")
+        response = await self.session_call(
+            "turn/steer",
+            {
+                "threadId": session.thread_id,
+                "expectedTurnId": turn.turn_id,
+                "input": prompt,
+            },
+        )
+        return SteeringResult(
+            "delivered" if response.get("turnId") == turn.turn_id else "uncertain"
+        )
+
+    async def interrupt(self, session, dispatch_id):
+        turn = self.target(session, dispatch_id)
+        await self.session_call(
+            "turn/interrupt", {"threadId": session.thread_id, "turnId": turn.turn_id}
+        )
+
+    async def detach(self, session):
+        await self.session_call("thread/unsubscribe", {"threadId": session.thread_id})
+        self.sessions.pop(session.thread_id, None)
+
+    async def close(self):
+        await self.rpc.close()
