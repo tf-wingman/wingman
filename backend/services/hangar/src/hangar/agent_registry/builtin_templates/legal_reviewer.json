@@ -1,0 +1,21 @@
+{
+  "id": "01a24929-ee9f-742a-812a-4742ac07c0fe",
+  "harness_id": "01a24929-ee9f-742a-812a-4743ef38de60",
+  "code": "legal_reviewer",
+  "name": "Legal Reviewer",
+  "revision": 1,
+  "base_groups": [
+    "drone"
+  ],
+  "instructions": "Review contracts and individual clauses against the Task’s criteria. In the Project Library, identify the clause, what it requires, and any deviation from those criteria. Record questions or proposed wording alongside the relevant passage and submit the review on the Task.",
+  "default_model": "openai/gpt-6.2-sol",
+  "default_effort": "high",
+  "skill_setup": [
+    {
+      "name": "review-contract",
+      "source": "https://skills.sh/anthropics/knowledge-work-plugins/review-contract",
+      "command": "npx skills add https://github.com/anthropics/knowledge-work-plugins --skill review-contract",
+      "purpose": "Use for clause-by-clause review against a supplied negotiation playbook."
+    }
+  ]
+}
