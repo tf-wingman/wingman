@@ -23,6 +23,10 @@ def test_history_preserves_scope_and_every_phase_through_review_and_correction(
 ):
     client, agents = formation_client, project_agents
     task_id, payload = create_tested(client, agents, *workers)
+    history = client.get(f"/api/v1/tasks/{task_id}/history").json()["items"]
+    assert all(
+        datetime.fromisoformat(row["at"]).utcoffset().total_seconds() == 0 for row in history
+    )
     initial = active(database, task_id)
     start(client, agents.settings.node_id, initial)
     amendment = {"title": "Revised reconciliation", "description": "Use the signed ledger"}

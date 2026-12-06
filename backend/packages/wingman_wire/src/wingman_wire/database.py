@@ -26,6 +26,12 @@ def fingerprint(value) -> str:
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
+async def utc_session(connection):
+    # Public structured timestamps use UTC, independent of the operator's server timezone.
+    await connection.execute("SET TIME ZONE 'UTC'")
+    await connection.commit()
+
+
 class Database:
     def __init__(self, settings: Settings):
         self.schema = settings.service
@@ -34,6 +40,7 @@ class Database:
             min_size=settings.database.pool_min,
             max_size=settings.database.pool_max,
             kwargs={"row_factory": dict_row},
+            configure=utc_session,
             open=False,
         )
 

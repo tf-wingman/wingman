@@ -117,6 +117,10 @@ def test_transcript_pages_around_before_after_and_late_task_link(transcript):
     with TestClient(app) as client:
         latest = client.get(route, params={"limit": 4})
         assert sequences(latest) == [9, 10, 11, 12]
+        assert all(
+            datetime.fromisoformat(row["at"]).utcoffset().total_seconds() == 0
+            for row in latest.json()["items"]
+        )
         snapshot = latest.json()["snapshot"]
         middle = client.get(route, params={"limit": 4, "cursor": latest.json()["previous_cursor"]})
         assert sequences(middle) == [5, 6, 7, 8]
