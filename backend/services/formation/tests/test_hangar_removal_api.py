@@ -76,13 +76,6 @@ def test_supervisor_reconciles_a_lost_commit_reply_without_an_api_retry(
             row = client.portal.call(controller.process.read, case.operation_id)
             if row["state_id"] == 5:
                 break
-            if row["state_id"] == 4 and transport.lost:
-                with psycopg.connect(database) as connection:
-                    connection.execute(
-                        "UPDATE hangar.node_retirement SET "
-                        "last_attempt_at=clock_timestamp()-interval '3 seconds' WHERE id=%s",
-                        (case.operation_id,),
-                    )
             time.sleep(0.02)
         assert row["state_id"] == 5 and transport.lost
         assert row["response_status"] == 200
