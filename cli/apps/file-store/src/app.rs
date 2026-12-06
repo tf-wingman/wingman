@@ -18,6 +18,7 @@ use tokio::task::JoinHandle;
 use wingman_terminal::api::{ApiFailure, Meta, Page, ServiceClient};
 use wingman_terminal::cache::PageCache;
 use wingman_terminal::form::{Form, FormAction};
+use wingman_terminal::operator::Commander;
 use wingman_terminal::profile::{self, ConnectionSettings, Service};
 use wingman_terminal::shell::{HitTarget, Pointer};
 use wingman_terminal::terminal::TerminalSession;
@@ -41,6 +42,7 @@ pub enum Action {
     SaveConnection,
     Download,
     CancelTransfer,
+    DrillDown(usize),
     Edit(FormAction),
 }
 
@@ -51,6 +53,7 @@ pub enum Message {
     Preview(u64, Result<Preview>),
     Downloaded(Result<Outcome>),
     Progress(Progress),
+    Commander(u64, Result<Commander>),
 }
 
 #[derive(Clone, Copy)]
@@ -89,6 +92,10 @@ pub struct App {
     pub form_kind: FormKind,
     pub transfer: Option<Transfer>,
     pub download_directory: PathBuf,
+    pub commander: Option<Commander>,
+    pub metric_selection: usize,
+    commander_read: Option<JoinHandle<()>>,
+    commander_generation: u64,
     download_request: Option<DownloadRequest>,
     quit_after_transfer: bool,
     cursor: Option<String>,
@@ -151,6 +158,10 @@ impl App {
             form_kind: FormKind::Filters,
             transfer: None,
             download_directory: std::env::current_dir()?,
+            commander: None,
+            metric_selection: 0,
+            commander_read: None,
+            commander_generation: 0,
             download_request: None,
             quit_after_transfer: false,
             cursor: None,
@@ -282,6 +293,11 @@ impl App {
                 self.history.clear();
                 self.inspector = false;
                 self.meta = None;
+                self.commander = None;
+                self.commander_generation += 1;
+                if let Some(read) = self.commander_read.take() {
+                    read.abort();
+                }
                 self.client = None;
                 self.settings = settings;
                 self.connect();
@@ -301,6 +317,19 @@ impl App {
         let Some(client) = self.client.clone() else {
             return;
         };
+        if self.section == 2 {
+            self.commander_generation += 1;
+            if let Some(read) = self.commander_read.take() {
+                read.abort();
+            }
+            let sender = self.sender.clone();
+            let generation = self.commander_generation;
+            self.commander_read = Some(tokio::spawn(async move {
+                let result = client.get("commander").await;
+                let _ = sender.send(Message::Commander(generation, result)).await;
+            }));
+            return;
+        }
         self.catalog_generation += 1;
         if let Some(read) = self.catalog_read.take() {
             read.abort();
@@ -362,6 +391,18 @@ impl App {
 
     pub fn receive(&mut self, message: Message) {
         match message {
+            Message::Commander(generation, result) if generation == self.commander_generation => {
+                match result {
+                    Ok(commander) => {
+                        self.status = format!("Commander · as of {}", commander.as_of);
+                        self.commander = Some(commander);
+                        self.error = None;
+                    }
+                    Err(error) => {
+                        self.error = Some(format!("Commander failed: {error:#}. Press r to retry."))
+                    }
+                }
+            }
             Message::Progress(progress) => {
                 if let Some(transfer) = &mut self.transfer {
                     transfer.progress = progress;
@@ -445,6 +486,23 @@ impl App {
 
     pub fn action(&mut self, action: Action) {
         match action {
+            Action::DrillDown(index) => {
+                if let Some(metric) = self.commander.as_ref().and_then(|view| {
+                    view.metrics
+                        .iter()
+                        .chain(view.daily.iter().flat_map(|day| day.metrics.iter()))
+                        .nth(index)
+                }) && let Some(drill_down) = &metric.drill_down
+                {
+                    self.filters = Filters(drill_down.query.clone());
+                    self.cursor = None;
+                    self.history.clear();
+                    self.pages.clear();
+                    self.inspector = false;
+                    self.section = 0;
+                    self.refresh(false);
+                }
+            }
             Action::Download => {
                 if self.meta.is_none() || self.transfer.is_some() {
                     self.error = Some("Connect first and finish any active transfer.".into());
@@ -564,6 +622,7 @@ impl App {
                 self.section = section;
                 self.navigation = false;
                 self.help = false;
+                self.refresh(false);
             }
             Action::Select(hash) => {
                 if let Some(index) = self
@@ -623,6 +682,18 @@ impl App {
     }
 
     pub fn move_selection(&mut self, delta: isize) {
+        if self.section == 2 {
+            let count = self
+                .commander
+                .as_ref()
+                .map_or(0, |view| view.metrics.len() + view.daily.len());
+            self.metric_selection = self
+                .metric_selection
+                .saturating_add_signed(delta)
+                .min(count.saturating_sub(1));
+            self.dirty = true;
+            return;
+        }
         if self.detail_focus {
             self.detail_scroll = self
                 .detail_scroll
@@ -664,7 +735,8 @@ impl App {
             match key.code {
                 KeyCode::Down | KeyCode::Char('j') => self.section = (self.section + 1) % 4,
                 KeyCode::Up | KeyCode::Char('k') => self.section = (self.section + 3) % 4,
-                KeyCode::Enter | KeyCode::Esc => self.navigation = false,
+                KeyCode::Enter => self.action(Action::Navigate(self.section)),
+                KeyCode::Esc => self.navigation = false,
                 _ => {}
             }
             self.dirty = true;
@@ -697,6 +769,9 @@ impl App {
                 self.open_selection();
             }
             KeyCode::Enter if self.section == 0 => self.action(Action::Open),
+            KeyCode::Enter if self.section == 2 => {
+                self.action(Action::DrillDown(self.metric_selection))
+            }
             KeyCode::Tab | KeyCode::BackTab => {
                 self.detail_focus = self.inspector && !self.detail_focus
             }
@@ -709,6 +784,12 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        if let Some(read) = self.commander_read.take() {
+            read.abort();
+        }
+        if let Some(transfer) = &self.transfer {
+            transfer.cancellation.cancel();
+        }
         if let Some(read) = self.catalog_read.take() {
             read.abort();
         }

@@ -63,6 +63,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     });
     match app.section {
         0 => files(frame, app, areas.body, palette),
+        2 => commander(frame, app, areas.body, palette),
         3 => frame.render_widget(Paragraph::new(format!("Connection\n\nProfile: {}\nEndpoint: {}\nCA: {}\nTheme: {}\n\nPress e to edit, s to save, r to retry. Press m for navigation.", inert(&app.profile_name), inert(app.settings.url.as_deref().unwrap_or("Not set")), inert(&app.settings.ca_file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "Host trust".into())), app.settings.theme)).style(palette.base()).wrap(Wrap { trim: false }), areas.body),
         _ => frame.render_widget(Paragraph::new("This operator surface is being connected.").style(palette.base()), areas.body),
     }
@@ -341,6 +342,81 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
             .wrap(Wrap { trim: false })
             .scroll((app.detail_scroll, 0)),
         area,
+    );
+}
+
+fn commander(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
+    let Some(view) = &app.commander else {
+        frame.render_widget(
+            Paragraph::new("Loading Commander… Press r to retry.").style(palette.base()),
+            area,
+        );
+        return;
+    };
+    let mut labels: Vec<String> = view
+        .metrics
+        .iter()
+        .map(|metric| {
+            format!(
+                "{}  {} {} [{}]",
+                metric.code.replace('_', " "),
+                metric
+                    .value
+                    .map(|value| format!("{value:.0}"))
+                    .unwrap_or_else(|| "unknown".into()),
+                metric.unit,
+                metric.state
+            )
+        })
+        .collect();
+    let maximum = view
+        .daily
+        .iter()
+        .filter_map(|day| day.metrics.first()?.value)
+        .fold(1.0, f64::max);
+    for day in &view.daily {
+        let value = day
+            .metrics
+            .first()
+            .and_then(|metric| metric.value)
+            .unwrap_or(0.0);
+        labels.push(format!(
+            "{}  {:>6.0} {}",
+            day.date,
+            value,
+            "▇".repeat(((value / maximum) * 16.0) as usize)
+        ));
+    }
+    let visible = area.height.saturating_sub(2) as usize;
+    let start = app
+        .metric_selection
+        .saturating_sub(visible.saturating_sub(1));
+    for (index, _) in labels.iter().enumerate().skip(start).take(visible) {
+        app.hits.push(HitTarget {
+            area: Rect::new(
+                area.x + 1,
+                area.y + 1 + (index - start) as u16,
+                area.width.saturating_sub(2),
+                1,
+            ),
+            action: Action::DrillDown(index),
+        });
+    }
+    let list = List::new(
+        labels
+            .iter()
+            .skip(start)
+            .take(visible)
+            .map(|label| ListItem::new(cell(label, area.width.saturating_sub(4).into()))),
+    )
+    .block(Block::bordered().title("Commander · Enter opens matching Files"))
+    .style(palette.base())
+    .highlight_style(palette.selected())
+    .highlight_symbol("› ");
+    frame.render_stateful_widget(
+        list,
+        area,
+        &mut ListState::default().with_selected(Some(app.metric_selection - start)),
     );
 }
 
