@@ -2066,3 +2066,12 @@ CREATE TRIGGER task_replacement_no_delete BEFORE DELETE ON formation.task_replac
 
 
 INSERT INTO formation.schema_revision (revision) VALUES (15);
+
+
+
+-- Task admission checks durable safety evidence without scanning unrelated deliveries
+
+CREATE INDEX task_delivery_task_idx ON hangar.task_delivery (task_id, dispatch_id);
+
+
+INSERT INTO hangar.schema_revision (revision) VALUES (20);
