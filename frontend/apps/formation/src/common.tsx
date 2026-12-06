@@ -11,12 +11,16 @@ export function Observed({ at }: { at: string }) {
   return <time dateTime={at}>{new Date(at).toLocaleString()}</time>;
 }
 
-export function useDirectory<T>(resource: string, fields: string[] = []) {
+export function useDirectory<T>(
+  resource: string,
+  fields: string[] = [],
+  fixed: Record<string, string> = {},
+) {
   const [search, setSearch] = useSearchParams();
   const { api } = useConnection();
   const cache = useQueryClient();
   const location = useLocation();
-  const query = new URLSearchParams({ limit: "50" });
+  const query = new URLSearchParams({ limit: "50", ...fixed });
   for (const key of [...fields, "cursor"]) {
     const value = search.get(key);
     if (value) query.set(key, value);
@@ -25,6 +29,7 @@ export function useDirectory<T>(resource: string, fields: string[] = []) {
   const previous: (string | null)[] = location.state?.previousCursors || [];
   function move(cursor: string | null, history: (string | null)[]) {
     const next = new URLSearchParams(search);
+    for (const [key, value] of Object.entries(fixed)) next.set(key, value);
     if (cursor) next.set("cursor", cursor);
     else next.delete("cursor");
     setSearch(next, { state: { previousCursors: history } });
