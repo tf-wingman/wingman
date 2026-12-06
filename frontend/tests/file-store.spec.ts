@@ -465,3 +465,37 @@ test("narrow detail navigation returns to the catalog scroll position", async ({
     .poll(() => page.evaluate(() => window.scrollY))
     .toBeGreaterThan(position - 5);
 });
+
+test("raster and active-content previews preserve their format boundaries", async ({
+  page,
+}) => {
+  await page.goto("config");
+  const cap = page.getByLabel("Preview limit (bytes)");
+  await expect(cap).toBeVisible();
+  if ((await cap.inputValue()) !== "65536") {
+    await cap.fill("65536");
+    await page.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Configuration applied" }),
+    ).toBeVisible();
+  }
+  await page.goto("files?name=reference.png");
+  await page.getByRole("link", { name: "reference.png", exact: true }).click();
+  const raster = page.getByRole("img", { name: "Preview of reference.png" });
+  await expect(raster).toBeVisible();
+  expect(
+    await raster.evaluate(
+      (element) => (element as HTMLImageElement).naturalWidth,
+    ),
+  ).toBe(48);
+  await page.goto("files?name=active.html");
+  await page.getByRole("link", { name: "active.html", exact: true }).click();
+  await expect(
+    page.getByText("Preview unavailable for this format.", { exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => "executed" in window)).toBeFalsy();
+  await expect(
+    page.getByRole("button", { name: "Download original", exact: true }),
+  ).toBeEnabled();
+});
