@@ -11,6 +11,7 @@ from wingman_wire.paging import Snapshots
 
 from formation.task.create import TaskCreate, create
 from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
+from formation.task.outcome import Appended, Outcome, append_outcome
 from formation.task.views import detail, history
 
 
@@ -29,6 +30,18 @@ def configure(app):
     ):
         status, result = await create(app.state.database, app.state.settings, body, key)
         return representation(request, TaskCreated.model_validate(result), status=status)
+
+    @router.post("/tasks/{task_id}/entries", response_model=Appended, status_code=201)
+    async def post_entry(
+        task_id: UUID,
+        body: Outcome,
+        request: Request,
+        key: Annotated[str, Header(alias="Idempotency-Key")],
+    ):
+        status, result = await append_outcome(
+            app.state.database, app.state.settings, task_id, body, key
+        )
+        return representation(request, Appended.model_validate(result), status=status)
 
     @router.get("/tasks/{task_id}", response_model=TaskDetail)
     async def get_task(task_id: UUID, request: Request):
