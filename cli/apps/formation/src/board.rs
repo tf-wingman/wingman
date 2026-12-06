@@ -195,7 +195,13 @@ impl State {
             self.origin = client.base.to_string();
         }
         let path = match &read {
-            Read::Capture => query_path("board", &self.filters, None, None, 25),
+            Read::Capture => query_path(
+                "board",
+                &self.filters,
+                self.filters.get("snapshot").map(String::as_str),
+                None,
+                25,
+            ),
             Read::Lane { lane, cursor, .. } => {
                 let Some(board) = &self.board else {
                     return;
@@ -259,6 +265,13 @@ impl State {
     fn install(&mut self, read: Read, data: Data) -> Result<()> {
         match (read, data) {
             (Read::Capture, Data::Capture(board)) => {
+                if self
+                    .filters
+                    .get("snapshot")
+                    .is_some_and(|id| *id != board.snapshot)
+                {
+                    bail!("The board does not match the requested drill-down snapshot");
+                }
                 let mut codes = BTreeSet::new();
                 let mut ids = BTreeSet::new();
                 for lane in &board.lanes {
@@ -375,6 +388,36 @@ mod tests {
             path: state.pending.as_ref().unwrap().0.clone(),
             result: data,
         }
+    }
+    #[tokio::test]
+    async fn report_drilldown_requests_and_requires_its_captured_snapshot() {
+        let (sender, _) = mpsc::channel(8);
+        let mut state = State::default();
+        let expected = board();
+        state
+            .filters
+            .insert("snapshot".into(), expected.snapshot.clone());
+        state.fresh(client("https://formation.example/api/v1"), sender.clone());
+        let path = &state.pending.as_ref().unwrap().0;
+        let url = url::Url::parse(&format!("https://formation.example/{path}")).unwrap();
+        assert!(
+            url.query_pairs()
+                .any(|(key, value)| key == "snapshot" && value == expected.snapshot)
+        );
+        let mut wrong = expected.clone();
+        wrong.snapshot = "a newer snapshot".into();
+        state.accept(reply(&state, Ok(Data::Capture(Box::new(wrong)))));
+        assert!(state.board.is_none());
+        assert!(
+            state
+                .error
+                .as_ref()
+                .unwrap()
+                .contains("drill-down snapshot")
+        );
+        state.fresh(client("https://formation.example/api/v1"), sender);
+        state.accept(reply(&state, Ok(Data::Capture(Box::new(expected.clone())))));
+        assert_eq!(state.board.as_ref().unwrap().snapshot, expected.snapshot);
     }
     #[tokio::test]
     async fn previous_project_and_endpoint_responses_cannot_replace_the_current_board() {
