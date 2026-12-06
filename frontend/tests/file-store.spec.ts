@@ -318,3 +318,37 @@ test("Config replays the same command after its committed response is lost", asy
     await proxy.dispose();
   }
 });
+
+test("empty collections and failed initial reads have distinct states", async ({
+  page,
+}) => {
+  await page.route(`${api}/files*`, async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/files")) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          as_of: new Date().toISOString(),
+          snapshot: "019535d9-3df7-79fb-b466-fa907fa17f9e",
+        },
+      });
+    }
+    return route.continue();
+  });
+  await page.goto("files?sort=bytes");
+  await expect(
+    page.getByText("No stored files.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Clear filters" }),
+  ).not.toBeVisible();
+  await page.goto("files?name=missing");
+  await expect(
+    page.getByText("No files match these filters.", { exact: true }),
+  ).toBeVisible();
+  await page.unroute(`${api}/files*`);
+  await page.route(`${api}/files*`, (route) => route.abort("failed"));
+  await page.goto("files");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByLabel("Loading files")).not.toBeVisible();
+});

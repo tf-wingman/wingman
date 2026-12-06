@@ -290,6 +290,14 @@ export function FilesPage() {
   const previous: (string | null)[] = location.state?.previousCursors || [];
   const filterKey = new URLSearchParams(query);
   filterKey.delete("cursor");
+  const hasFilters = [
+    "name",
+    "hash_prefix",
+    "media_type",
+    "availability",
+    "stored_from",
+    "stored_until",
+  ].some((key) => !!query.get(key));
 
   function apply(values: FormData) {
     const next = new URLSearchParams();
@@ -321,15 +329,17 @@ export function FilesPage() {
             observedAt={result.dataUpdatedAt}
           />
           {!result.data ? (
-            <div className="skeleton" aria-label="Loading files" />
+            result.isLoading && (
+              <div className="skeleton" aria-label="Loading files" />
+            )
           ) : !result.data.items.length ? (
             <div className="table-wrap empty">
               <p>
-                {query.size
+                {hasFilters
                   ? "No files match these filters."
                   : "No stored files."}
               </p>
-              {!!query.size && <Link to="/files">Clear filters</Link>}
+              {hasFilters && <Link to="/files">Clear filters</Link>}
             </div>
           ) : (
             <>
