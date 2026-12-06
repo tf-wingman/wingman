@@ -204,6 +204,7 @@ async def test_directory_usage_counts_only_non_ended_instances(
     with psycopg.connect(database) as connection:
         first = insert_instance(connection, instance_schema, 4)
         insert_instance(connection, instance_schema, 4)
+        coordinator = insert_instance(connection, instance_schema, 2)
     settings = Settings(
         service="hangar",
         deployment_id=uuid4(),
@@ -220,8 +221,10 @@ async def test_directory_usage_counts_only_non_ended_instances(
         groups = await Catalog().read(connection, "groups")
         profiles = await Catalog().read(connection, "harnesses")
         assert next(group for group in groups if group["base_group"] == "drone")["live_usage"] == 2
-        assert sum(profile["live_usage"] for profile in profiles) == 2
-        assert (await directory.read(connection))[0]["instance_count"] == 2
+        assert sum(profile["live_usage"] for profile in profiles) == 3
+        member = (await directory.read(connection))[0]
+        assert member["instance_count"] == 3
+        assert member["coordinator"]["id"] == str(coordinator)
     with psycopg.connect(database) as connection:
         connection.execute(
             "UPDATE hangar.agent_instance SET status_id=6,ended_at=now(),"
@@ -232,8 +235,8 @@ async def test_directory_usage_counts_only_non_ended_instances(
         groups = await Catalog().read(connection, "groups")
         profiles = await Catalog().read(connection, "harnesses")
         assert next(group for group in groups if group["base_group"] == "drone")["live_usage"] == 1
-        assert sum(profile["live_usage"] for profile in profiles) == 1
-        assert (await directory.read(connection))[0]["instance_count"] == 1
+        assert sum(profile["live_usage"] for profile in profiles) == 2
+        assert (await directory.read(connection))[0]["instance_count"] == 2
 
 
 async def test_conversation_append_serializes_concurrent_inputs_and_rolls_back_head(

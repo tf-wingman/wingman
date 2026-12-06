@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from wingman_wire.errors import ApiError
-from wingman_wire.models import Blocker, Page, WireModel
+from wingman_wire.models import Blocker, Page, Reference, WireModel
 
 
 class SSHAddress(WireModel):
@@ -27,6 +27,7 @@ class NodeView(WireModel):
     revision: int
     retired_at: datetime | None
     blockers: list[Blocker]
+    coordinator: Reference | None = None
 
 
 class NodePage(Page[NodeView]):
@@ -111,6 +112,9 @@ class NodeDirectory:
                 "SELECT n.*,r.code AS role,c.membership_revision,o.observed_at,"
                 "(SELECT count(*) FROM hangar.agent_instance i "
                 "WHERE i.node_id=n.id AND i.ended_at IS NULL) AS instance_count,"
+                "(SELECT jsonb_build_object('id',i.id,'label',i.label) "
+                "FROM hangar.agent_instance i WHERE i.node_id=n.id "
+                "AND i.base_group_id=2 AND i.ended_at IS NULL) AS coordinator,"
                 "s.code AS reachability FROM hangar.node n "
                 "JOIN hangar.cluster c ON c.id=n.cluster_id "
                 "JOIN hangar.node_role r ON r.id=n.role_id "
@@ -141,7 +145,8 @@ class NodeDirectory:
                     https_base=row["https_base"],
                     reachability=state,
                     observed_at=row["observed_at"],
-                        instance_count=row["instance_count"],
+                    instance_count=row["instance_count"],
+                    coordinator=row["coordinator"],
                     membership_revision=row["membership_revision"],
                     revision=row["revision"],
                     retired_at=row["deleted_at"],
