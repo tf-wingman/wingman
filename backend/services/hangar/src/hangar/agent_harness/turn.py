@@ -10,6 +10,7 @@ from wingman_wire.models import Attachment, WireModel
 
 from hangar.chat_adapter.inbox import next_ready
 from hangar.conversation.record import EntryDraft, append
+from hangar.shared_memory.prompt import recall_guidance, source_guidance
 from hangar.task_delivery.files import AttachmentCache
 
 
@@ -48,7 +49,7 @@ async def read(connection, request_id, node_id):
     return row
 
 
-def prepare(instance, text, *, source_label="Commander message"):
+def prepare(instance, text, *, source_label="Commander message", additional_instructions=""):
     parts = [
         f"Wingman agent: {instance['label']} ({instance['id']})",
         f"Group: {instance['group_name']}",
@@ -57,6 +58,8 @@ def prepare(instance, text, *, source_label="Commander message"):
     ]
     if instance["harness_instructions"]:
         parts.append("Harness instructions:\n" + instance["harness_instructions"])
+    if additional_instructions:
+        parts.append(additional_instructions)
     parts.append(source_label + ":\n" + text)
     return "\n\n".join(parts)
 
@@ -152,7 +155,15 @@ async def accept_commander_text(
             EntryDraft(
                 kind="input",
                 actor={"kind": "commander"},
-                text=prepare(instance, text),
+                text=prepare(
+                    instance,
+                    text,
+                    additional_instructions=source_guidance(
+                        settings, request.instance_id, request.source_message_id
+                    )
+                    if request.source_message_id
+                    else recall_guidance(settings),
+                ),
                 attachments=request.attachments,
                 source_message_id=request.source_message_id,
             ),

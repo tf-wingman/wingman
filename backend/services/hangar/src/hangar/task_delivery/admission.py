@@ -9,6 +9,7 @@ from wingman_wire.protocol import Dispatch
 
 from hangar.agent_harness.turn import bound_instance, prepare
 from hangar.conversation.record import EntryDraft, append
+from hangar.shared_memory.prompt import recall_guidance
 from hangar.task_delivery.files import AttachmentCache
 from hangar.task_delivery.prompt import attachment_refs, instructions
 
@@ -153,6 +154,7 @@ async def accept_start(database, settings, frame: Dispatch, *, files=None):
                 ca_file=settings.tls.ca_file,
             ),
             source_label="Formation Task",
+            additional_instructions=recall_guidance(settings),
         )
         entry = await append(
             connection,
