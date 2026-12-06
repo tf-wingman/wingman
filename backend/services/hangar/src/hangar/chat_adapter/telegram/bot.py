@@ -57,6 +57,7 @@ def decode(account_id, update):
 class Telegram:
     def __init__(self, token: SecretStr, *, account_id=None, transport=None):
         self.token, self.account_id = token, account_id
+        self.connected = asyncio.Event()
         self.http = httpx.AsyncClient(
             base_url="https://api.telegram.org",
             timeout=40,
@@ -106,6 +107,7 @@ class Telegram:
             updates = await self.call("getUpdates", data=data)
             if not isinstance(updates, list):
                 raise TransportError("platform_invalid_reply", retryable=True)
+            self.connected.set()
             receipts = []
             try:
                 for update in updates:
@@ -170,4 +172,5 @@ class Telegram:
         return sent_id(result)
 
     async def close(self):
+        self.connected.clear()
         await self.http.aclose()

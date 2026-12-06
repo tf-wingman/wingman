@@ -39,6 +39,15 @@ class Gateway(discord.Client):
         super().__init__(intents=intents, max_messages=None)
         self.adapter = adapter
 
+    async def on_ready(self):
+        self.adapter.connected.set()
+
+    async def on_resumed(self):
+        self.adapter.connected.set()
+
+    async def on_disconnect(self):
+        self.adapter.connected.clear()
+
     async def on_message(self, message):
         if incoming := decode(self.adapter.account_id, message):
             if accept := getattr(self.adapter, "accept", None):
@@ -52,6 +61,7 @@ class Discord:
         self, token: SecretStr, *, account_id=None, transport=None, client_factory=Gateway
     ):
         self.token, self.account_id = token, account_id
+        self.connected = asyncio.Event()
         self.messages = asyncio.Queue()
         self.accept = None
         self.client = client_factory(self)
@@ -185,4 +195,5 @@ class Discord:
         return await self.post(dm_id, {}, path=path, filename=filename, request_id=request_id)
 
     async def close(self):
+        self.connected.clear()
         await asyncio.gather(self.client.close(), self.http.aclose(), self.files.aclose())
