@@ -8,6 +8,7 @@ pub mod cache;
 pub mod form;
 pub mod operator;
 pub mod profile;
+pub mod reader;
 pub mod shell;
 pub mod terminal;
 pub mod text;
