@@ -1,7 +1,7 @@
 //! Hangar input stays local while versioned HTTPS reads run in cancellable jobs.
 
 use crate::directory::{Collection, Directory};
-use crate::model::Record;
+use crate::model::{Conversation, Record};
 use crate::{directory, transcript, view};
 use anyhow::{Result, bail};
 use crossterm::event::{
@@ -85,6 +85,7 @@ pub struct App {
     pub detail_reader: Reader,
     pub transcript: transcript::Transcript,
     pub reading: bool,
+    pub search_hits: Option<(Conversation, usize)>,
     pub form: Option<Form>,
     pub form_kind: FormKind,
     pub status: String,
@@ -155,6 +156,7 @@ impl App {
             detail_reader: Reader::default(),
             transcript: Default::default(),
             reading: false,
+            search_hits: None,
             form: None,
             form_kind: FormKind::Connection,
             status: "Connecting…".into(),
@@ -213,6 +215,7 @@ impl App {
             self.detail = None;
             self.reading = false;
             self.transcript.reset();
+            self.search_hits = None;
             self.config = None;
             self.commander = None;
             self.meta = None;
@@ -460,6 +463,11 @@ impl App {
             return;
         };
         if let Record::Conversation(conversation) = &record {
+            if conversation.matching_anchors.len() > 1 {
+                self.search_hits = Some((conversation.clone(), 0));
+                self.keyboard_focus = None;
+                return;
+            }
             self.action(Action::Conversation(
                 conversation.id.clone(),
                 conversation
@@ -494,6 +502,7 @@ impl App {
                     if let Some(job) = self.operator_job.take() {
                         job.abort();
                     }
+                    self.search_hits = None;
                     self.section = index.min(7);
                     self.navigation = false;
                     self.keyboard_focus = None;
@@ -516,7 +525,11 @@ impl App {
                         }
                     }
                 }
-                Action::Open => self.open_current(),
+                Action::Open => {
+                    if !self.reading {
+                        self.open_current();
+                    }
+                }
                 Action::Back => {
                     if self.form.is_some() {
                         self.form = None;
@@ -524,6 +537,8 @@ impl App {
                             self.form_kind = kind;
                             self.form = Some(form);
                         }
+                    } else if self.search_hits.is_some() {
+                        self.search_hits = None;
                     } else if self.palette.is_some() {
                         self.palette = None;
                     } else if self.help {
@@ -541,11 +556,20 @@ impl App {
                         return Ok(());
                     };
                     if self.reading {
-                        self.transcript.page(
-                            action == Action::Next,
-                            client,
-                            self.transcript_sender.clone(),
-                        );
+                        if action == Action::First {
+                            self.transcript.load(
+                                transcript::WindowAnchor::Around(1),
+                                transcript::Selection::First,
+                                client,
+                                self.transcript_sender.clone(),
+                            );
+                        } else {
+                            self.transcript.page(
+                                action == Action::Next,
+                                client,
+                                self.transcript_sender.clone(),
+                            );
+                        }
                     } else if let Some(collection) = self.collection() {
                         let directory = self.directories.get_mut(&collection).unwrap();
                         let moved = match action {
@@ -643,6 +667,7 @@ impl App {
                     self.refresh(false);
                 }
                 Action::Conversation(id, anchor, highest) => {
+                    self.search_hits = None;
                     if let Some(client) = self.client.clone() {
                         self.transcript.open(
                             id,
@@ -736,6 +761,28 @@ impl App {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('?')) {
                 self.action(Action::Back);
             }
+            return;
+        }
+        if let Some((conversation, selected)) = &mut self.search_hits {
+            match key.code {
+                KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
+                    *selected = selected.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
+                    *selected = (*selected + 1).min(conversation.matching_anchors.len() - 1);
+                }
+                KeyCode::Enter => {
+                    let action = Action::Conversation(
+                        conversation.id.clone(),
+                        Some(conversation.matching_anchors[*selected].sequence),
+                        Some(conversation.latest_sequence),
+                    );
+                    self.action(action);
+                }
+                KeyCode::Esc => self.action(Action::Back),
+                _ => {}
+            }
+            self.dirty = true;
             return;
         }
         if let Some(index) = self.palette {
@@ -908,7 +955,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
             event = events.next() => match event {
                 Some(Ok(Event::Key(key))) if key.code == KeyCode::Char('z') && key.modifiers.contains(KeyModifiers::CONTROL) => { terminal.suspend_process()?; app.dirty = true; },
                 Some(Ok(Event::Key(key))) => app.key(key),
-                Some(Ok(Event::Resize(_, _))) => { app.pointer.clear(); app.dirty = true; },
+                Some(Ok(Event::Resize(_, _))) => { terminal.screen.clear()?; app.pointer.clear(); app.dirty = true; },
                 Some(Ok(Event::Paste(text))) => if let Some(form) = &mut app.form { form.paste(&text); app.dirty = true; },
                 Some(Ok(Event::Mouse(event))) if app.settings.mouse => {
                     let position = Position::new(event.column, event.row);
@@ -920,7 +967,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
                                 && let Some(form) = &mut app.form { form.click(index, usize::from(position.x - target.area.x), target.area.width.into()); }
                             app.action(action);
                         },
-                        MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if app.form.is_none() && app.palette.is_none() && !app.help => {
+                        MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if app.form.is_none() && app.palette.is_none() && !app.help && app.search_hits.is_none() => {
                             if app.detail_area.contains(position) { app.detail_focus = true; }
                             else if app.list_area.contains(position) { app.detail_focus = false; }
                             else { continue; }

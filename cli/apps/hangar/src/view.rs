@@ -218,6 +218,62 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
             });
         }
     }
+    if let Some((conversation, selected)) = &app.search_hits {
+        app.hits.clear();
+        let area = centered(frame.area(), 66, 18);
+        frame.render_widget(Clear, area);
+        let mut state = ListState::default().with_selected(Some(*selected));
+        frame.render_stateful_widget(
+            List::new(conversation.matching_anchors.iter().map(|anchor| {
+                ListItem::new(format!("Entry {} · {}", anchor.sequence, anchor.entry_id))
+            }))
+            .block(Block::bordered().title("Matching entries · Enter open / Esc back"))
+            .style(palette.base())
+            .highlight_style(palette.selected())
+            .highlight_symbol("› "),
+            area,
+            &mut state,
+        );
+        for (index, anchor) in conversation
+            .matching_anchors
+            .iter()
+            .enumerate()
+            .skip(state.offset())
+            .take(area.height.saturating_sub(2).into())
+        {
+            app.hits.push(HitTarget {
+                area: Rect::new(
+                    area.x + 1,
+                    area.y + 1 + (index - state.offset()) as u16,
+                    area.width.saturating_sub(2),
+                    1,
+                ),
+                action: Action::Conversation(
+                    conversation.id.clone(),
+                    Some(anchor.sequence),
+                    Some(conversation.latest_sequence),
+                ),
+            });
+        }
+        app.hits.push(HitTarget {
+            area: Rect::new(
+                area.x + 1,
+                area.y + area.height - 1,
+                area.width.saturating_sub(2),
+                1,
+            ),
+            action: Action::Back,
+        });
+        frame.render_widget(
+            Paragraph::new("[Back to results]").style(palette.base().fg(palette.accent)),
+            Rect::new(
+                area.x + 1,
+                area.y + area.height - 1,
+                area.width.saturating_sub(2),
+                1,
+            ),
+        );
+    }
     if let Some(form) = &app.form {
         let area = centered(frame.area(), 78, (form.fields.len() as u16 * 2 + 5).min(25));
         app.hits = form
@@ -595,8 +651,8 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         app,
         rows[4],
         vec![
-            ("[[ Previous entry]", Action::PreviousEntry),
-            ("[] Next entry]", Action::NextEntry),
+            ("[Previous entry · []", Action::PreviousEntry),
+            ("[Next entry · ]]", Action::NextEntry),
         ],
         palette,
     );

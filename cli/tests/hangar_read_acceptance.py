@@ -65,6 +65,9 @@ class FixtureServer:
         self.major = 1
         self.delay = 0
         self.requests = []
+        self.history = False
+        self.latest = 120
+        self.expired = False
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -102,33 +105,31 @@ class FixtureServer:
                         )
                     ]
                     body = FIXTURE["instances"] | {"items": items}
-                elif path.startswith("conversations/") and path.endswith("/entries"):
-                    sequence = 120
+                elif path == "conversations":
+                    agent = FIXTURE["instances"]["items"][1]
                     body = {
                         "items": [
                             {
-                                "id": "entry-120",
-                                "sequence": sequence,
-                                "kind": "result",
-                                "at": "2026-12-06T03:00:00Z",
-                                "actor": {
-                                    "kind": "agent",
-                                    "id": FIXTURE["instances"]["items"][1]["id"],
-                                },
-                                "actor_label": "Ended reviewer",
-                                "text": (
-                                    "CLI_LITERAL_RESULT\nExact stored text 界 é\n\n"
-                                    "Repeated stored line."
-                                ),
-                                "attachments": [],
-                                "task_ref": None,
+                                "id": agent["conversation_id"],
+                                "agent": {"id": agent["id"], "label": agent["label"]},
+                                "node": agent["node"],
+                                "latest_at": "2026-12-06T03:00:00Z",
+                                "latest_sequence": owner.latest,
+                                "matching_anchors": [
+                                    {
+                                        "entry_id": f"entry-{sequence}",
+                                        "sequence": sequence,
+                                    }
+                                    for sequence in ([60, 61] if query.get("q") else [])
+                                ],
                             }
                         ],
-                        "previous_cursor": None,
                         "next_cursor": None,
-                        "as_of": "2026-12-06T03:00:00Z",
                         "snapshot": "snapshot",
+                        "as_of": "2026-12-06T03:00:00Z",
                     }
+                elif path.startswith("conversations/") and path.endswith("/entries"):
+                    status, body = owner.entries(query)
                 else:
                     status, body = (
                         404,
@@ -155,6 +156,84 @@ class FixtureServer:
         )
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         self.base = f"https://127.0.0.1:{self.server.server_port}{PREFIX.rstrip('/')}"
+
+    def entry(self, sequence):
+        text = "CLI_LITERAL_RESULT\nExact stored text 界 é\n\nRepeated stored line."
+        if self.history:
+            text = "Repeated stored message.\n  spacing preserved <script>alert(1)</script>"
+            if sequence == 61:
+                text += (
+                    "\n"
+                    + "\n".join(
+                        f"line-{index:04} · literal 界 é 🛰️ content"
+                        for index in range(200)
+                    )
+                    + "\nTAIL_OF_LONG_ENTRY\x1b]2;UNSAFE_WINDOW_TITLE\x07"
+                )
+        return {
+            "id": f"entry-{sequence}",
+            "sequence": sequence,
+            "kind": "question" if sequence == 60 else "result",
+            "at": "2026-12-06T03:00:00Z",
+            "actor": {"kind": "agent", "id": FIXTURE["instances"]["items"][1]["id"]},
+            "actor_label": "Ended reviewer",
+            "text": text,
+            "attachments": (
+                [{"hash": "a" * 64, "filename": "Ledger <final>.pdf"}]
+                if sequence == 60
+                else []
+            ),
+            "task_ref": (
+                {
+                    "task_id": "019b2a9e-c600-7000-8000-000000000601",
+                    "entry_id": "019b2a9e-c600-7000-8000-000000000602",
+                }
+                if sequence == 60
+                else None
+            ),
+        }
+
+    def entries(self, query):
+        maximum = self.latest
+        limit = int(query.get("limit", ["50"])[0])
+        start, end = maximum, maximum
+        if self.history:
+            start = max(1, maximum - limit + 1)
+            if query.get("around"):
+                start = min(
+                    max(1, int(query["around"][0]) - limit // 2),
+                    max(1, maximum - limit + 1),
+                )
+            if query.get("cursor"):
+                if self.expired:
+                    self.expired = False
+                    return 410, {
+                        "code": "cursor_expired",
+                        "message": "Transcript snapshot expired",
+                    }
+                direction, anchor, frozen = query["cursor"][0].split("-")
+                maximum = int(frozen)
+                start = (
+                    max(1, int(anchor) - limit)
+                    if direction == "before"
+                    else int(anchor) + 1
+                )
+                end = (
+                    int(anchor) - 1
+                    if direction == "before"
+                    else min(maximum, start + limit - 1)
+                )
+            else:
+                end = min(maximum, start + limit - 1)
+        return 200, {
+            "items": [self.entry(sequence) for sequence in range(start, end + 1)],
+            "previous_cursor": f"before-{start}-{maximum}"
+            if start > 1 and self.history
+            else None,
+            "next_cursor": f"after-{end}-{maximum}" if end < maximum else None,
+            "as_of": "2026-12-06T03:00:00Z",
+            "snapshot": "snapshot",
+        }
 
     def __enter__(self):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
