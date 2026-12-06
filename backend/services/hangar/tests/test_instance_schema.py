@@ -8,6 +8,7 @@ import pytest
 from hangar.agent_registry.catalog import Catalog
 from hangar.agent_registry.nodes import NodeDirectory
 from hangar.agent_registry.seed import seed_catalog
+from hangar.agent_registry.spawning import SpawnRequest, reserve
 from hangar.conversation.record import EntryDraft, append, create, link_task_result
 from wingman_wire.errors import ApiError
 from wingman_wire.settings import Settings
@@ -306,3 +307,148 @@ async def test_outgoing_task_link_replays_and_rejects_different_task(
             async with hangar_db.transaction() as connection:
                 await link_task_result(connection, outcome["id"], changed_task, changed_entry)
         assert caught.value.body.code == "task_link_conflict"
+
+
+async def spawn_fixture(hangar_db, scope, tmp_path, base=4):
+    settings = Settings(
+        service="hangar",
+        deployment_id=uuid4(),
+        deployment_label="Main",
+        node_id=scope[1],
+        cluster_id=scope[0],
+        node_role="main",
+        ssh_user="owner",
+        ssh_host="main",
+        database={"dsn_env": "WINGMAN_HANGAR_TEST_DSN"},
+    )
+    code = (
+        "backend_developer"
+        if base == 4
+        else "project_manager"
+        if base == 3
+        else "hangar_administrator"
+    )
+    async with hangar_db.transaction() as connection:
+        template = await (
+            await connection.execute(
+                "SELECT t.id,r.recommended_harness_id FROM hangar.agent_template t "
+                "JOIN hangar.agent_template_revision r "
+                "ON r.template_id=t.id AND r.revision=t.revision "
+                "WHERE t.code=%s",
+                (code,),
+            )
+        ).fetchone()
+        group = await (
+            await connection.execute(
+                "SELECT group_id FROM hangar.agent_group_revision WHERE base_group_id=%s",
+                (base,),
+            )
+        ).fetchone()
+    return settings, SpawnRequest(
+        actor={"kind": "commander"},
+        node_id=scope[1],
+        label="Reserved agent",
+        group_id=group["group_id"],
+        template_id=template["id"],
+        harness_id=template["recommended_harness_id"],
+        workspace=str(tmp_path),
+        model="openai/gpt-6.1-terra",
+        effort="low",
+    )
+
+
+async def test_spawn_reservation_commits_one_identity_and_conversation(
+    instance_schema, hangar_db, tmp_path
+):
+    settings, request = await spawn_fixture(hangar_db, instance_schema, tmp_path)
+    async with hangar_db.transaction() as connection:
+        reserved = await reserve(connection, request, settings)
+    async with hangar_db.transaction() as connection:
+        instance = await (
+            await connection.execute(
+                "SELECT model,effort,status_id,workspace FROM hangar.agent_instance WHERE id=%s",
+                (reserved["instance_id"],),
+            )
+        ).fetchone()
+        assert instance == {
+            "model": "openai/gpt-6.1-terra",
+            "effort": "low",
+            "status_id": 1,
+            "workspace": str(tmp_path.resolve()),
+        }
+        conversation = await (
+            await connection.execute(
+                "SELECT instance_id,latest_sequence FROM hangar.conversation WHERE id=%s",
+                (reserved["conversation_id"],),
+            )
+        ).fetchone()
+        assert conversation == {"instance_id": reserved["instance_id"], "latest_sequence": 0}
+
+
+async def test_spawn_cardinality_race_rolls_back_loser_completely(
+    instance_schema, hangar_db, tmp_path
+):
+    settings, request = await spawn_fixture(hangar_db, instance_schema, tmp_path, base=2)
+
+    async def attempt():
+        async with hangar_db.transaction() as connection:
+            return await reserve(connection, request, settings)
+
+    results = await asyncio.gather(attempt(), attempt(), return_exceptions=True)
+    assert sum(isinstance(result, dict) for result in results) == 1
+    failure = next(result for result in results if isinstance(result, ApiError))
+    assert failure.body.code == "instance_cardinality"
+    async with hangar_db.transaction() as connection:
+        for table in ["agent_instance", "conversation"]:
+            count = await (
+                await connection.execute(f"SELECT count(*) AS count FROM hangar.{table}")
+            ).fetchone()
+            assert count["count"] == 1
+
+
+@pytest.mark.parametrize(
+    "problem", ["workspace", "incompatible", "retired", "fenced", "missing_project"]
+)
+async def test_invalid_spawn_leaves_no_identity_or_conversation(
+    instance_schema, hangar_db, tmp_path, problem
+):
+    settings, request = await spawn_fixture(
+        hangar_db, instance_schema, tmp_path, base=3 if problem == "missing_project" else 4
+    )
+    expected = {
+        "workspace": "invalid_workspace",
+        "incompatible": "incompatible_definition",
+        "retired": "unavailable_definition",
+        "fenced": "node_not_available",
+        "missing_project": "invalid_project_binding",
+    }[problem]
+    if problem == "workspace":
+        request = request.model_copy(update={"workspace": str(tmp_path / "missing")})
+    elif problem == "incompatible":
+        _, admin = await spawn_fixture(hangar_db, instance_schema, tmp_path, base=2)
+        request = request.model_copy(
+            update={"template_id": admin.template_id, "harness_id": admin.harness_id}
+        )
+    elif problem in ("retired", "fenced"):
+        async with hangar_db.transaction() as connection:
+            if problem == "retired":
+                await connection.execute(
+                    "UPDATE hangar.harness_profile SET deleted_at=now() WHERE id=%s",
+                    (request.harness_id,),
+                )
+            else:
+                await connection.execute(
+                    "UPDATE hangar.node SET spawning_fenced=true WHERE id=%s", (request.node_id,)
+                )
+    with pytest.raises(ApiError) as caught:
+        async with hangar_db.transaction() as connection:
+            await reserve(connection, request, settings)
+    assert caught.value.body.code == expected
+    async with hangar_db.transaction() as connection:
+        assert (
+            await (await connection.execute("SELECT id FROM hangar.agent_instance")).fetchall()
+            == []
+        )
+        assert (
+            await (await connection.execute("SELECT id FROM hangar.conversation")).fetchall() == []
+        )
