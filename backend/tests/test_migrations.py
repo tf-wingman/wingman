@@ -86,6 +86,7 @@ def test_canonical_matches_migrations(empty_database):
         "0027_stop_confirmation_projection.sql",
         "0028_task_update.sql",
         "0029_worker_dispatch_projection.sql",
+        "0030_task_replacement.sql",
     ]
     canonical = schema_dump(dsn)
     canonical_seeds = lookup_seeds(dsn)
@@ -123,6 +124,7 @@ def test_canonical_matches_migrations(empty_database):
         "0027_stop_confirmation_projection.sql",
         "0028_task_update.sql",
         "0029_worker_dispatch_projection.sql",
+        "0030_task_replacement.sql",
     ]
     assert schema_dump(dsn) == canonical
     assert lookup_seeds(dsn) == canonical_seeds
