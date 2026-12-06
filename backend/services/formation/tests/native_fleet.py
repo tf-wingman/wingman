@@ -128,7 +128,7 @@ class NativeFleet:
             time.sleep(0.05)
         raise AssertionError(f"{label} did not become ready")
 
-    def start(self):
+    def start(self, *, join_secondary=True):
         self.file_url, self.files = self.launch(
             self.settings(
                 "file_store",
@@ -191,6 +191,8 @@ class NativeFleet:
             node["url"], node["client"] = self.launch(settings, role, namespace=node)
             assert node["client"].get("node-identity").json()["host"] == hostname
         self.main, self.secondary = self.nodes
+        if not join_secondary:
+            return self
         peer = self.main["client"]
         body = {
             "actor": {"kind": "commander"},
