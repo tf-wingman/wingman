@@ -70,6 +70,11 @@ export const nodes = [
   { id: uuid(31), label: "owner@atlantis" },
   { id: uuid(32), label: "owner@endurance (retired)" },
 ];
+function filterIdentity(query: URLSearchParams) {
+  const normalized = new URLSearchParams(query);
+  normalized.sort();
+  return normalized.toString();
+}
 export type Record = {
   card: TaskCard;
   detail: Task;
@@ -270,7 +275,7 @@ export async function fixture(page: Page) {
       cursors.set(next, {
         snapshot,
         offset: offset + limit,
-        filter: query.toString(),
+        filter: filterIdentity(query),
       });
     }
     return {
@@ -388,7 +393,8 @@ export async function fixture(page: Page) {
         if (limit > 100) throw new Error("Unbounded client page");
         if (
           cursor &&
-          (cursor.filter !== filters.toString() || cursor.snapshot !== snapshot)
+          (cursor.filter !== filterIdentity(filters) ||
+            cursor.snapshot !== snapshot)
         )
           throw new Error("Cursor used with a different snapshot or filter");
         if (path === "tasks")
@@ -463,7 +469,7 @@ export async function fixture(page: Page) {
           task_history: id,
           sequence: String(sequence),
         });
-        if (cursor && cursor.filter !== filter.toString())
+        if (cursor && cursor.filter !== filterIdentity(filter))
           throw new Error("History cursor belongs to another Task or revision");
         body = take(
           entries,
