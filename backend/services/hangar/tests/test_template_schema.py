@@ -67,3 +67,52 @@ def test_current_template_cannot_reference_an_absent_or_mismatched_snapshot(data
     with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(database) as connection:
         create_template(connection)
         connection.execute("UPDATE hangar.agent_template SET name='Different name'")
+
+
+def test_group_clone_keeps_exact_source_revision_and_template_membership(database):
+    with psycopg.connect(database) as connection:
+        template_id, _ = create_template(connection)
+        group_id = connection.execute(
+            "INSERT INTO hangar.agent_group (name,origin_id) VALUES ('Research',2) RETURNING id"
+        ).fetchone()[0]
+        revision_id = connection.execute(
+            "INSERT INTO hangar.agent_group_revision "
+            "(group_id,revision,name,description,base_group_id) "
+            "VALUES (%s,1,'Research','Project research drones',4) RETURNING id",
+            (group_id,),
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO hangar.template_in_group_revision (template_id,group_revision_id) "
+            "VALUES (%s,%s)",
+            (template_id, revision_id),
+        )
+    with psycopg.connect(database) as connection:
+        clone_id = connection.execute(
+            "INSERT INTO hangar.agent_group (name,origin_id,source_id,source_revision) "
+            "VALUES ('Clone',2,%s,1) RETURNING id",
+            (group_id,),
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO hangar.agent_group_revision "
+            "(group_id,revision,name,description,base_group_id) "
+            "VALUES (%s,1,'Clone','Cloned research group',4)",
+            (clone_id,),
+        )
+        connection.execute(
+            "UPDATE hangar.agent_group SET deleted_at=now() WHERE id=%s", (group_id,)
+        )
+    with psycopg.connect(database) as connection:
+        assert connection.execute(
+            "SELECT source_id,source_revision FROM hangar.agent_group WHERE id=%s",
+            (clone_id,),
+        ).fetchone() == (group_id, 1)
+        assert connection.execute(
+            "SELECT template_id FROM hangar.template_in_group_revision WHERE group_revision_id=%s",
+            (revision_id,),
+        ).fetchone() == (template_id,)
+    with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(database) as connection:
+        connection.execute(
+            "UPDATE hangar.agent_group_revision SET base_group_id=2 WHERE id=%s", (revision_id,)
+        )
+    with pytest.raises(psycopg.errors.RestrictViolation), psycopg.connect(database) as connection:
+        connection.execute("DELETE FROM hangar.agent_group WHERE id=%s", (group_id,))
