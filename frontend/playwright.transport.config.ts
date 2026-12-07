@@ -12,7 +12,8 @@ export default defineConfig({
     launchOptions: { executablePath: "/usr/bin/chromium" },
   },
   webServer: {
-    command: `npm run dev --workspace @wingman/file-store-web -- --port ${port} --strictPort`,
+    // The local File Store webapp may already be running from this checkout.
+    command: `npm run dev --workspace @wingman/file-store-web -- --port ${port} --strictPort --bypass-lock`,
     url: `http://127.0.0.1:${port}/`,
     timeout: 30000,
   },
