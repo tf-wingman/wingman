@@ -2349,7 +2349,7 @@ CREATE TABLE hangar.inbound_message (
     received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     created_at timestamptz NOT NULL DEFAULT now(),
     is_dm boolean NOT NULL DEFAULT true,
-    topic_id bigint CHECK (topic_id > 0 AND NOT is_dm),
+    topic_id bigint CHECK (topic_id IS NULL OR (topic_id > 0 AND NOT is_dm)),
     FOREIGN KEY (account_id, instance_id)
         REFERENCES hangar.chat_account (id, instance_id) ON DELETE RESTRICT,
     UNIQUE (account_id, dm_id, platform_message_id),
