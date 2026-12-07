@@ -34,18 +34,18 @@ alone does not qualify a live service or a remote computer.
 
 | Plan | Recorded checkpoint / final coverage | Still to close |
 | --- | --- | --- |
-| `BACKEND.md` | Backend acceptance matrix; final independent wheel installs and 13 packaged migration/TLS checks passed. | Final six-client deployment and complete deferred-check reconciliation. |
-| `BACKEND_API.md` | Common HTTP, schema, receipts, revision, paging and error tests are in the full backend suite. Live clients check metadata and TLS before operation. | Green final backend rerun; final cross-client trace review. |
-| `FILE_STORE_BACKEND.md` | Disk/S3 publication, concurrent/checksum/interrupted upload, previews, aliases and exact historical references have backend tests. | Final immutable outputs and aliases through both clients in the clean deployment. |
-| `HANGAR_BACKEND.md` | Registry, runtime, Conversation, chat, Shared Memory and telemetry are mapped in `BACKEND_ACCEPTANCE.md`. | Green full rerun and final clean-deployment Conversation inspection. Keep the connector qualification boundary below explicit. |
-| `FORMATION_BACKEND.md` | Lifecycle, serial turns, scope freeze, interruptions, replacement, libraries, board and reports have backend coverage. | Green full rerun and clean-deployment reconciliation of the final Task. |
-| `BACKEND_DISPATCH.md` | Registration, durable acceptance/start/result, steering, stop, removal fences and follower notice coverage is mapped in the backend record. | Green full rerun; final six-turn Task/Conversation/history/file agreement. |
-| `FILE_STORE_WEB.md` | All 24 browser checks passed again against a live File Store, including scale data. | Final shared Task attachment and remaining remote-client qualification. |
-| `FILE_STORE_CLI.md` | Earlier download/fault/release evidence is in `cli/README.md`; binary rebuilt with the current shared terminal code. | Final three immutable submission downloads, remaining remote-client proof and affected terminal checks after shared changes. |
-| `HANGAR_WEB.md` | All 62 browser checks passed again; actual two-node checkpoint is recorded separately. | Final anchored Conversation and remaining remote-client qualification. |
-| `HANGAR_CLI.md` | Actual node/catalog/Conversation/Config/retirement checkpoint is recorded separately; binary rebuilt with current shared terminal code. | Final Task-linked Conversation, remaining remote-client proof and affected terminal checks after shared changes. |
-| `FORMATION_WEB.md` | All 45 browser checks passed again; actual-service and Buran browser evidence is in `FORMATION_WEB_ACCEPTANCE.md`. | Final clean-deployment shared attachment and Conversation links. |
-| `FORMATION_CLI.md` | Terminal release, actual service, same-snapshot web/CLI report and Config conflict, and native Buran reader passed; see its acceptance record. | Final clean-deployment reconciliation. |
+| `BACKEND.md` | Backend acceptance matrix; independent wheel installs, 13 packaged migration/TLS checks and the clean six-client deployment passed. | Complete deferred-check reconciliation. |
+| `BACKEND_API.md` | Common HTTP, schema, receipts, revision, paging and error tests are in the full backend suite. Live clients check metadata and TLS; the six-client traces distinguish read navigation from explicit Config writes. | Green final backend rerun. |
+| `FILE_STORE_BACKEND.md` | Disk/S3 publication, concurrent/checksum/interrupted upload, previews, aliases and exact historical references have backend tests. Both clients retrieved immutable outputs in the final deployment. | Green final backend rerun and final requirement audit. |
+| `HANGAR_BACKEND.md` | Registry, runtime, Conversation, chat, Shared Memory and telemetry are mapped in `BACKEND_ACCEPTANCE.md`. Final clean-deployment Conversation inspection passed. | Green full rerun; retain the connector qualification boundary below. |
+| `FORMATION_BACKEND.md` | Lifecycle, serial turns, scope freeze, interruptions, replacement, libraries, board and reports have backend coverage. Final clean-deployment Task reconciliation passed. | Green full rerun and final requirement audit. |
+| `BACKEND_DISPATCH.md` | Registration, durable acceptance/start/result, steering, stop, removal fences and follower notice coverage is mapped in the backend record. Final six-turn Task/Conversation/history/file agreement passed. | Green full rerun and final requirement audit. |
+| `FILE_STORE_WEB.md` | All 24 browser checks passed again against a live File Store, including scale data. Final shared attachment download and deep link passed. | Remaining remote-client qualification. |
+| `FILE_STORE_CLI.md` | Earlier download/fault/release evidence is in `cli/README.md`; binary rebuilt with current shared terminal code. Final three immutable submission downloads passed; focused Commander check also passed. | Remaining remote-client proof and affected terminal checks after shared changes. |
+| `HANGAR_WEB.md` | All 62 browser checks passed again; actual two-node checkpoint is recorded separately. Final anchored Conversation and reload passed. | Remaining remote-client qualification. |
+| `HANGAR_CLI.md` | Actual node/catalog/Conversation/Config/retirement checkpoint is recorded separately; binary rebuilt with current shared terminal code. Final Task-linked Conversation and Commander passed. | Remaining remote-client proof and affected terminal checks after shared changes. |
+| `FORMATION_WEB.md` | All 45 browser checks passed again; actual-service and Buran browser evidence is in `FORMATION_WEB_ACCEPTANCE.md`. Final attachment and Conversation links passed. | Final overall requirement audit. |
+| `FORMATION_CLI.md` | Terminal release, actual service, same-snapshot web/CLI report and Config conflict, native Buran reader and clean-deployment reconciliation passed. | Final overall requirement audit. |
 
 ## Boundaries and remaining integrated proof
 
