@@ -18,7 +18,7 @@ async def read(connection, conversation_id):
             "'platform',p.code,'direction',"
             "CASE WHEN e.kind_id=1 THEN 'inbound' ELSE 'outbound' END,"
             "'account_id',c.id,'external_account_id',c.external_account_id,"
-            "'dm_id',COALESCE(g.dm_id,m.dm_id),"
+            "'dm_id',COALESCE(g.dm_id,m.dm_id),'is_dm',COALESCE(m.is_dm,true),'topic_id',m.topic_id,"
             "'source_message_id',m.id,'platform_message_id',m.platform_message_id,"
             "'delivery_outcome',CASE WHEN g.id IS NOT NULL THEN jsonb_build_object("
             "'state',gs.code,'error_code',g.error_code,'selected_at',g.selected_at,"

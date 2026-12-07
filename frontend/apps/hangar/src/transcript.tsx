@@ -41,7 +41,9 @@ function TranscriptEntry({
         {entry.dm && (
           <span>
             {words(entry.dm.platform)} · {entry.dm.direction} · Account{" "}
-            {entry.dm.external_account_id} · DM {entry.dm.dm_id}
+            {entry.dm.external_account_id} ·{" "}
+            {entry.dm.is_dm === false ? "Channel" : "DM"} {entry.dm.dm_id}
+            {entry.dm.topic_id && ` · Topic ${entry.dm.topic_id}`}
             {entry.dm.delivery_outcome?.error_code &&
               ` · ${entry.dm.delivery_outcome.error_code}`}
           </span>

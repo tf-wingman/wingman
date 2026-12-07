@@ -141,7 +141,16 @@ async function conversationsFixture(page: Page) {
                     external_account_id: "review-bot",
                     dm_id: "private-channel",
                   }
-                : null,
+                : sequence === 61
+                  ? {
+                      platform: "telegram",
+                      direction: "inbound",
+                      external_account_id: "review-bot",
+                      dm_id: "-101",
+                      is_dm: false,
+                      topic_id: 8,
+                    }
+                  : null,
             delivery_state: "delivered",
           };
         },
@@ -231,6 +240,11 @@ for (const theme of themes) {
       page.getByRole("article", { name: "Entry 60", exact: true }),
     ).toContainText(
       "Discord · inbound · Account review-bot · DM private-channel",
+    );
+    await expect(
+      page.getByRole("article", { name: "Entry 61", exact: true }),
+    ).toContainText(
+      "Telegram · inbound · Account review-bot · Channel -101 · Topic 8",
     );
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.screenshot({ path: info.outputPath("transcript-wide.png") });

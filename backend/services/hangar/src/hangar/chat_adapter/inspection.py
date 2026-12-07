@@ -30,7 +30,7 @@ async def inbox(connection, cluster_id, filters, *, message_id=None):
             sql.SQL(
                 "SELECT m.id,a.node_id,a.id AS instance_id,c.id AS conversation_id,"
                 "b.id AS account_id,p.code AS platform,b.external_account_id,"
-                "m.platform_message_id,m.dm_id,m.sender_handle,m.text,m.arrival_sequence,"
+                "m.platform_message_id,m.dm_id,m.is_dm,m.topic_id,m.sender_handle,m.text,m.arrival_sequence,"
                 "m.received_at,s.code AS state,d.prepared_entry_id,d.error_code,"
                 "d.attempt_count,d.last_attempt_at,d.retry_at,d.updated_at,"
                 "(SELECT earlier.id FROM hangar.inbound_message earlier "
@@ -69,7 +69,8 @@ async def outbox(connection, cluster_id, filters, *, message_id=None):
                 "m.account_id,CASE WHEN m.account_id IS NOT NULL THEN p.code END AS platform,"
                 "CASE WHEN m.account_id IS NOT NULL THEN b.external_account_id END "
                 "AS external_account_id,m.dm_id,m.selected_at,m.delivered_at,m.error_code,"
-                "m.created_at,m.updated_at,"
+                "CASE WHEN origin.id IS NOT NULL THEN origin.is_dm WHEN m.account_id IS NOT NULL "
+                "THEN true END AS is_dm,origin.topic_id,m.created_at,m.updated_at,"
                 "COALESCE((SELECT jsonb_agg(jsonb_build_object("
                 "'position',f.position,'filename',f.filename,'hash',f.hash) ORDER BY f.position) "
                 "FROM hangar.file_in_conversation_entry f "

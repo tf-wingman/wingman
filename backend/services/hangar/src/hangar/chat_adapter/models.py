@@ -39,6 +39,8 @@ class InboundView(WireModel):
     external_account_id: str
     platform_message_id: str
     dm_id: str
+    is_dm: bool
+    topic_id: int | None
     sender_handle: str
     text: str
     attachments: list[ReceivedFile]
@@ -92,6 +94,8 @@ class OutboundView(WireModel):
     platform: Platform | None
     external_account_id: str | None
     dm_id: str | None
+    is_dm: bool | None
+    topic_id: int | None
     selected_at: datetime | None
     delivered_at: datetime | None
     error_code: str | None

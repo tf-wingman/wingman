@@ -43,6 +43,8 @@ export type Entry = {
     platform: string;
     direction: string;
     dm_id: string;
+    is_dm?: boolean;
+    topic_id?: number | null;
     external_account_id: string;
     delivery_outcome?: { state: string; error_code?: string };
   } | null;
