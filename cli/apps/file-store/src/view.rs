@@ -587,11 +587,10 @@ fn commander(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         .filter_map(|day| day.metrics.first()?.value)
         .fold(1.0, f64::max);
     for day in &view.daily {
-        let value = day
-            .metrics
-            .first()
-            .and_then(|metric| metric.value)
-            .unwrap_or(0.0);
+        let Some(value) = day.metrics.first().and_then(|metric| metric.value) else {
+            labels.push(format!("{}  — unavailable", day.date));
+            continue;
+        };
         labels.push(format!(
             "{}  {:>6.0} {}",
             day.date,

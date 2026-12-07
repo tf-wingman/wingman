@@ -626,10 +626,15 @@ impl App {
             }
             Action::DrillDown(index) => {
                 if let Some(metric) = self.commander.as_ref().and_then(|view| {
-                    view.metrics
-                        .iter()
-                        .chain(view.daily.iter().flat_map(|day| day.metrics.iter()))
-                        .nth(index)
+                    if index < view.metrics.len() {
+                        view.metrics.get(index)
+                    } else {
+                        view.daily
+                            .get(index - view.metrics.len())?
+                            .metrics
+                            .first()
+                            .filter(|metric| metric.value.is_some())
+                    }
                 }) && let Some(drill_down) = &metric.drill_down
                 {
                     self.filters = Filters(drill_down.query.clone());
