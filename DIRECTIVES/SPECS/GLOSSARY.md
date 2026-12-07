@@ -27,7 +27,7 @@
 - **Agent Harness** — The Hangar module that prepares turn input, records it in Conversation, and invokes the connector for the addressed agent.
 - **Coding Agent Connector** — The Hangar module that controls coding agents through a common interface for threads, turns, results, and interruptions.
 - **Coding-tool thread** — The thread one agent instance uses in its coding tool for its lifetime. The process can restart on that same thread.
-- **Chat Adapter** — The Hangar module that sends and receives DM text and files and reports delivery outcomes through platform-specific adapters.
+- **Chat Adapter** — The Hangar module that sends and receives DM and shared-chat text and files and reports delivery outcomes through platform-specific adapters.
 - **Conversation** — Hangar's ordered record of the inputs sent to one agent instance's coding-tool thread and the questions, turn results, and errors it returns. For a chat-facing agent, it also preserves the exchange across its DMs.
 - **Shared Memory** — The Hangar module that shares knowledge drawn from the Commander's messages to Wingman and Coordinators. Each entry identifies its source message and where it applies.
 - **Shared dictionary** — The part of Shared Memory that records the Commander's vocabulary and expressions, distinguishing stated meanings from tentative interpretations.

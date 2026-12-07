@@ -86,9 +86,15 @@ token_env = "HANGAR_DISCORD_BOT_TOKEN"
 
 Supply the referenced credentials in Hangar's environment. They stay out of
 coding-tool processes. Hangar verifies the bot's identity before listening.
-Only original one-to-one messages from the configured handles enter the inbox.
+The configured Commander can send a DM or explicitly mention the bot in a Telegram
+group or Discord server channel. Use the Telegram bot's @username or select the
+Discord bot in the mention picker. Each bot must be a member and able to send
+messages and files in the target channel or thread. Discord attachment retrieval
+requires Read Message History. Discord uses standard guild and guild-message
+intents. For Telegram, test a plain mention in the group. If privacy mode filters
+it out, disable Group Privacy for that bot in BotFather and re-add it to the group.
 Attached files must reach File Store before the message is sent to the agent.
-Replies use the source DM; unsolicited output selects the latest inbound DM
+Replies use the source chat, including its thread or topic. Unsolicited output selects the latest inbound DM
 when sending begins. Unknown send outcomes remain visible in the transcript
 and are not automatically sent again.
 

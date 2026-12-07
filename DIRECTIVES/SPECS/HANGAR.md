@@ -11,7 +11,7 @@ provides cluster-wide Shared Memory.
 - [Agent Harness](HANGAR_AGENT_HARNESS.md) — Prepares and records turn input and invokes the connector for new turns and mid-turn updates.
 - [Coding Agent Connector](HANGAR_AGENT_HARNESS.md#coding-agent-connector) — Provider-specific threads, turns, streaming, interruptions, and outcomes behind a common interface.
 - [Conversation](HANGAR_CONVERSATION.md) — Each instance's prompts, follow-up exchanges, results, errors, and links to Task entries. DM history includes file references, reply destinations, and delivery status.
-- [Chat Adapter](HANGAR_CHAT_ADAPTER.md) — Platform accounts, DM transport, attachment transfer, and delivery outcomes. Telegram Adapter and Discord Adapter are platform-specific submodules.
+- [Chat Adapter](HANGAR_CHAT_ADAPTER.md) — Platform accounts, DM and shared-chat transport, attachment transfer, and delivery outcomes. Telegram Adapter and Discord Adapter are platform-specific submodules.
 - [Shared Memory](HANGAR_SHARED_MEMORY.md) — Shared learnings and the Commander's dictionary.
 
 The [built-in agent catalog](HANGAR_AGENTS.md) lists the templates available to each group.
