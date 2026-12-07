@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { fixture, uuid } from "./fixture";
+import { uuid } from "./fixture";
+import { operatorFixture } from "./operator-fixture";
 
 for (const theme of [
   "material-light",
@@ -10,10 +11,10 @@ for (const theme of [
   "solarized-light",
   "solarized-dark",
 ]) {
-  test(`${theme}: board, project inspector and narrow Task remain accessible`, async ({
+  test(`${theme}: board, Config form, project inspector and narrow Task remain accessible`, async ({
     page,
   }, info) => {
-    await fixture(page);
+    await operatorFixture(page);
     await page.addInitScript(
       (value) => localStorage.setItem("wingman-formation-theme", value),
       theme,
@@ -28,6 +29,25 @@ for (const theme of [
       path: info.outputPath(`${theme}-board.png`),
       animations: "disabled",
     });
+    await page.goto("config");
+    const concurrency = page.getByLabel("Dispatch concurrency (turns)");
+    const original = await concurrency.inputValue();
+    await concurrency.fill(original === "12" ? "14" : "12");
+    const review = page.getByRole("button", {
+      name: "Review changes",
+      exact: true,
+    });
+    await review.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.screenshot({
+      path: info.outputPath(`${theme}-config-form.png`),
+      animations: "disabled",
+    });
+    await page.keyboard.press("Escape");
+    await expect(review).toBeFocused();
+    await concurrency.fill(original);
     await page.goto(`projects/${uuid(1)}`);
     await expect(page.getByLabel("Project details")).toContainText(
       "Audit artifacts",
