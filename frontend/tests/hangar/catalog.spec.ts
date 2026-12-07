@@ -83,6 +83,14 @@ async function catalogFixture(page: Page, collection: Collection) {
       ]),
     ),
   );
+  await page.route(`${endpoint}/coding-tools`, (route) =>
+    respond(route, [
+      { connector: "opencode", name: "OpenCode", models: harness.supported_settings },
+      { connector: "codex", name: "Codex", models: [{ model: "gpt-6.2-sol", efforts: ["low", "ultra"] }] },
+      { connector: "claude_code", name: "Claude Code", models: [{ model: "claude-opus-5-5", efforts: ["medium", "max"] }] },
+      { connector: "antigravity", name: "Antigravity", models: [{ model: "gemini-4-neon", efforts: ["medium", "xhigh"] }] },
+    ]),
+  );
   await page.route(`${endpoint}/${collection}{,/**}`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace(
@@ -136,21 +144,6 @@ async function catalogFixture(page: Page, collection: Collection) {
         409,
       );
     const fields = body.definition || body.overrides || body.changes;
-    if (fields?.default_model === "unsupported")
-      return respond(
-        route,
-        {
-          code: "unsupported_setting",
-          message: "Choose settings observed on an installed coding tool",
-          fields: [
-            {
-              path: "default_model",
-              reason: "Unavailable from the installed connector",
-            },
-          ],
-        },
-        422,
-      );
     if (request.method() === "DELETE") {
       state.custom!.retired_at = "2026-12-06T08:00:00Z";
       return respond(route, {
@@ -312,7 +305,7 @@ for (const collection of ["groups", "harnesses"] as const) {
   });
 }
 
-test("Add validates harness capabilities and retries a lost create response without duplicate definitions", async ({
+test("A harness for an unimplemented tool can be saved and retried after a lost response", async ({
   page,
 }) => {
   const state = await catalogFixture(page, "harnesses");
@@ -322,24 +315,21 @@ test("Add validates harness capabilities and retries a lost create response with
     .getByRole("textbox", { name: "Name", exact: true })
     .fill("New harness");
   await page.getByRole("checkbox", { name: "Backend Developer" }).check();
-  await page
-    .getByRole("combobox", { name: "Default model", exact: true })
-    .fill("unsupported");
-  await page
-    .getByRole("combobox", { name: "Reasoning effort", exact: true })
-    .fill("medium");
-  await page
-    .getByRole("button", { name: "Save definition", exact: true })
-    .click();
-  await expect(page.getByRole("alert")).toContainText(
-    "default_model: Unavailable from the installed connector",
-  );
-  await expect(
-    page.getByRole("textbox", { name: "Name", exact: true }),
-  ).toHaveValue("New harness");
-  await page
-    .getByRole("combobox", { name: "Default model", exact: true })
-    .fill("openai/gpt-6.1-sol");
+  const tool = page.getByRole("combobox", { name: "Coding tool connector" });
+  const model = page.getByRole("combobox", { name: "Default model" });
+  const effort = page.getByRole("combobox", { name: "Reasoning effort" });
+  await expect(tool.locator("option")).toHaveText(["OpenCode", "Codex", "Claude Code", "Antigravity"]);
+  await tool.selectOption("codex");
+  await model.selectOption("gpt-6.2-sol");
+  await effort.selectOption("ultra");
+  await tool.selectOption("antigravity");
+  await expect(model).toHaveValue("");
+  await expect(effort).toHaveValue("");
+  await model.selectOption("gemini-4-neon");
+  expect(await effort.locator("option").evaluateAll((options) =>
+    options.map((option) => (option as HTMLOptionElement).value),
+  )).toEqual(["", "medium", "xhigh"]);
+  await effort.selectOption("xhigh");
   state.lost = true;
   await page
     .getByRole("button", { name: "Save definition", exact: true })
@@ -352,6 +342,11 @@ test("Add validates harness capabilities and retries a lost create response with
   ).toBeDisabled();
   await page.getByRole("button", { name: "Retry same command" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(state.commands[2]).toEqual(state.commands[1]);
-  expect(state.custom?.name).toBe("New harness");
+  expect(state.commands[1]).toEqual(state.commands[0]);
+  expect(state.custom).toMatchObject({
+    name: "New harness",
+    connector: "antigravity",
+    default_model: "gemini-4-neon",
+    default_effort: "xhigh",
+  });
 });

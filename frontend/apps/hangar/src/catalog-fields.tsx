@@ -2,9 +2,9 @@ import { ErrorNotice } from "@wingman/ui";
 import { words } from "./models";
 import {
   useChoices,
+  useCodingTools,
   type Collection,
   type Draft,
-  type Harness,
   type Template,
   type BaseGroup,
 } from "./catalog-model";
@@ -21,18 +21,12 @@ export function CatalogFields({
   disabled: boolean;
 }) {
   const templates = useChoices<Template>("templates");
-  const harnesses = useChoices<Harness>("harnesses");
-  const supported = harnesses.items
-    .filter((item) => item.connector === draft.connector)
-    .flatMap((item) => item.supported_settings);
-  const models = [...new Set(supported.map((item) => item.model))];
-  const efforts = [
-    ...new Set(
-      supported
-        .filter((item) => item.model === draft.default_model)
-        .flatMap((item) => item.efforts),
-    ),
-  ];
+  const codingTools = useCodingTools(collection === "harnesses");
+  const tools = codingTools.data ?? [];
+  const tool = tools.find(({ connector }) => connector === draft.connector);
+  const models = tool?.models ?? [];
+  const model = models.find(({ model }) => model === draft.default_model);
+  const efforts = model?.efforts ?? [];
   const update = (key: keyof Draft, value: string | string[]) =>
     setDraft({ ...draft, [key]: value });
   return (
@@ -81,24 +75,25 @@ export function CatalogFields({
         <>
           <label>
             Coding tool connector
-            <input
+            <select
               required
-              list="catalog-connectors"
               value={draft.connector}
-              onChange={(event) => update("connector", event.target.value)}
-            />
+              disabled={!tools.length}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  connector: event.target.value,
+                  default_model: "",
+                  default_effort: "",
+                })
+              }
+            >
+              {!tool && <option value={draft.connector}>{draft.connector}</option>}
+              {tools.map(({ connector, name }) => (
+                <option key={connector} value={connector}>{name}</option>
+              ))}
+            </select>
           </label>
-          <datalist id="catalog-connectors">
-            {[
-              ...new Set(
-                harnesses.items
-                  .filter((item) => item.supported_settings.length)
-                  .map((item) => item.connector),
-              ),
-            ].map((value) => (
-              <option key={value} value={value} />
-            ))}
-          </datalist>
           <label>
             Instructions
             <textarea
@@ -108,49 +103,48 @@ export function CatalogFields({
           </label>
           <label>
             Default model
-            <input
+            <select
               required
-              list="catalog-models"
               value={draft.default_model}
-              onChange={(event) => update("default_model", event.target.value)}
-            />
+              onChange={(event) => {
+                const next = models.find(({ model }) => model === event.target.value);
+                setDraft({
+                  ...draft,
+                  default_model: event.target.value,
+                  default_effort: next?.efforts.length === 1 ? next.efforts[0] : "",
+                });
+              }}
+            >
+              <option value="" disabled>Select a model</option>
+              {!model && draft.default_model && (
+                <option value={draft.default_model}>{draft.default_model} (saved)</option>
+              )}
+              {models.map(({ model }) => (
+                <option key={model} value={model}>{model}</option>
+              ))}
+            </select>
           </label>
-          <datalist id="catalog-models">
-            {models.map((value) => (
-              <option key={value} value={value} />
-            ))}
-          </datalist>
           <label>
             Reasoning effort
-            <input
+            <select
               required
-              list="catalog-efforts"
               value={draft.default_effort}
               onChange={(event) => update("default_effort", event.target.value)}
-            />
-          </label>
-          <datalist id="catalog-efforts">
-            {efforts.map((value) => (
-              <option key={value} value={value} />
-            ))}
-          </datalist>
-          <p className="muted">
-            Suggestions come from observed connector capabilities. Hangar
-            validates the chosen model and effort.
-          </p>
-          <ErrorNotice
-            error={harnesses.error}
-            retry={() => harnesses.refetch()}
-          />
-          {harnesses.hasNextPage && (
-            <button
-              type="button"
-              disabled={harnesses.isFetchingNextPage}
-              onClick={() => harnesses.fetchNextPage()}
             >
-              More connector suggestions
-            </button>
-          )}
+              <option value="" disabled>Select reasoning effort</option>
+              {draft.default_effort && !efforts.includes(draft.default_effort) && (
+                <option value={draft.default_effort}>{draft.default_effort} (saved)</option>
+              )}
+              {efforts.map((value) => (
+                <option key={value} value={value}>{words(value)}</option>
+              ))}
+            </select>
+          </label>
+          {codingTools.isLoading && <p>Loading coding tools…</p>}
+          <ErrorNotice
+            error={codingTools.error}
+            retry={() => codingTools.refetch()}
+          />
         </>
       )}
       <fieldset className="template-options">

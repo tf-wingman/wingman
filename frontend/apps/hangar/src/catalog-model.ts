@@ -28,6 +28,11 @@ export type Harness = Definition & {
   supported_settings: { model: string; efforts: string[] }[];
   capabilities: object;
 };
+type CodingTool = {
+  connector: string;
+  name: string;
+  models: Harness["supported_settings"];
+};
 export type CatalogRecord = Group | Harness;
 export type Template = {
   id: string;
@@ -119,4 +124,13 @@ export function useChoices<T>(collection: string) {
     ...query,
     items: query.data?.pages.flatMap((page) => page.items) || [],
   };
+}
+
+export function useCodingTools(enabled: boolean) {
+  const { api } = useConnection();
+  return useQuery({
+    queryKey: [api.base, "coding-tools"],
+    queryFn: ({ signal }) => api.get<CodingTool[]>("coding-tools", signal),
+    enabled,
+  });
 }
