@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-const api = "https://127.0.0.1:58412/files-api/api/v1";
+const api = "https://127.0.0.1:59412/files-api/api/v1";
 const contract = "Signed agreement.\n".repeat(6000);
 const contractHash = createHash("sha256").update(contract).digest("hex");
 const ledger = "account,balance\ncash,100\n";
@@ -309,7 +309,7 @@ test("runtime API configuration works on a first visit", async ({
         body: `window.WINGMAN_CONFIG={apiBase:${JSON.stringify(api)}};`,
       }),
     );
-    await page.goto("http://127.0.0.1:58413/console/files?name=ledger.csv");
+    await page.goto("http://127.0.0.1:59413/console/files?name=ledger.csv");
     await expect(
       page.getByRole("link", { name: "ledger.csv", exact: true }),
     ).toBeVisible();

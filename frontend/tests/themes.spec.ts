@@ -14,7 +14,7 @@ test.beforeEach(async ({ context }) => {
   await context.addInitScript(() => {
     localStorage.setItem(
       "wingman-file_store-endpoint",
-      "https://127.0.0.1:58412/files-api/api/v1",
+      "https://127.0.0.1:59412/files-api/api/v1",
     );
   });
 });

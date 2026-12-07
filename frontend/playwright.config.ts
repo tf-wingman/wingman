@@ -19,7 +19,7 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   use: {
-    baseURL: "http://127.0.0.1:58413/console/",
+    baseURL: "http://127.0.0.1:59413/console/",
     viewport: { width: 1440, height: 1000 },
     launchOptions: {
       executablePath: "/usr/bin/chromium",
@@ -30,14 +30,14 @@ export default defineConfig({
   webServer: [
     {
       command: `"${resolve("../backend/.venv/bin/python")}" tests/live_file_store.py`,
-      url: "https://127.0.0.1:58412/files-api/health/ready",
+      url: "https://127.0.0.1:59412/files-api/health/ready",
       ignoreHTTPSErrors: true,
       timeout: 60000,
     },
     {
       command:
-        "npm run build --workspace @wingman/file-store-web -- --base=/console/ && npm run preview --workspace @wingman/file-store-web -- --port 58413 --base=/console/",
-      url: "http://127.0.0.1:58413/console/",
+        "npm run build --workspace @wingman/file-store-web -- --base=/console/ && npm run preview --workspace @wingman/file-store-web -- --port 59413 --base=/console/",
+      url: "http://127.0.0.1:59413/console/",
       timeout: 60000,
     },
   ],

@@ -142,8 +142,8 @@ def main():
         config = DIRECTORY / "file-store.toml"
         config.write_text(
             f'service="file_store"\ndeployment_id="{uuid4()}"\n'
-            'deployment_label="Atlantis File Store"\nport=58412\npath_prefix="/files-api"\n'
-            'browser_origins=["http://127.0.0.1:58413"]\n'
+            'deployment_label="Atlantis File Store"\nport=59412\npath_prefix="/files-api"\n'
+            'browser_origins=["http://127.0.0.1:59413"]\n'
             '[database]\ndsn_env="WINGMAN_WEB_SERVICE_DSN"\n'
             f'[storage]\nbackend="disk"\ndirectory="{DIRECTORY / NAME}"\n'
             f'[tls]\ncertificate="{DIRECTORY / "certificate.pem"}"\n'
@@ -166,7 +166,7 @@ def main():
         uvicorn.run(
             app,
             host="127.0.0.1",
-            port=58412,
+            port=59412,
             ssl_certfile=str(settings.tls.certificate),
             ssl_keyfile=str(settings.tls.private_key),
             access_log=False,
