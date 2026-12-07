@@ -546,13 +546,7 @@ impl App {
                         self.refresh(false);
                     }
                     Err(error) => {
-                        self.meta = None;
-                        if wingman_terminal::api::retryable_read(&error) {
-                            self.reconnect_after(&error);
-                        } else {
-                            self.error =
-                                Some(format!("Connection failed: {error:#}. Press r to retry."));
-                        }
+                        self.reconnect_after(&error);
                     }
                 }
             }

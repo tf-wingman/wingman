@@ -77,7 +77,7 @@ def main():
                     rows=rows,
                 )
 
-            terminal = client()
+            terminal = client(mouse=True)
             try:
                 terminal.wait("contract.txt")
                 filters(terminal, name="contract", sort="-bytes")
@@ -104,17 +104,17 @@ def main():
                 proxy.corrupt_content = False
                 proxy.chunk_delay = 0.05
                 destination(terminal, directory / "interrupted.txt")
-                terminal.wait("bytes · x Cancel")
+                terminal.wait("[x Cancel]")
                 terminal.send("m")
                 terminal.wait("Commander")
                 terminal.resize(160, 48)
                 terminal.send("\x1b")
-                terminal.send("x")
+                terminal.click("[x Cancel]")
                 terminal.wait("Download cancelled")
                 assert not (directory / "interrupted.txt").exists()
                 assert list(directory.iterdir()) == [target]
                 destination(terminal, directory / "quit.txt")
-                terminal.wait("bytes · x Cancel")
+                terminal.wait("[x Cancel]")
                 terminal.send("q")
                 terminal.wait("Cancel transfer and quit")
                 terminal.send("\r")
@@ -179,17 +179,16 @@ def main():
             proxy.wrong_service = True
             terminal = client()
             try:
-                terminal.wait("Connection failed")
+                terminal.wait("Reconnecting")
                 assert "contract.txt" not in terminal.text
                 proxy.wrong_service = False
                 # The initial connection failure retries after backoff.
                 terminal.wait("contract.txt")
                 proxy.fail_reads = True
                 terminal.send("r")
-                terminal.wait("Catalog failed")
+                terminal.wait("Reconnecting")
                 assert "contract.txt" in terminal.text
                 proxy.fail_reads = False
-                terminal.send("r")
                 terminal.wait("50 files")
                 terminal.quit()
                 print("PASS wrong service, outage retention and reconnect")
