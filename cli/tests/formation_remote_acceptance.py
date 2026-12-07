@@ -7,26 +7,43 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-def qualify_remote(host, binary, url, certificate, task_id, project_id, evidence):
+def qualify_remote(
+    host,
+    binary,
+    url,
+    certificate,
+    task_id,
+    project_id,
+    evidence,
+    *,
+    service="formation",
+    conversation_id=None,
+):
+    assert service in {"formation", "hangar", "file_store"}, service
+    prefix = "/tmp/wingman-" + service + "-live."
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
     root = subprocess.run(
-        [*ssh, host, "mktemp -d /tmp/wingman-formation-live.XXXXXX"],
+        [*ssh, host, "mktemp -d " + prefix + "XXXXXX"],
         capture_output=True,
         text=True,
         check=True,
         timeout=20,
     ).stdout.strip()
-    assert (
-        root.startswith("/tmp/wingman-formation-live.") and len(root.splitlines()) == 1
-    ), root
+    assert root.startswith(prefix) and len(root.splitlines()) == 1, root
     evidence.mkdir()
     source = Path(__file__).parent
+    names = ["formation_live_reader.py", "terminal_driver.py"]
+    if service != "formation":
+        names += [
+            "live_service_reader.py",
+            "file_store_acceptance.py",
+            "fault_proxy.py",
+        ]
     subprocess.run(
         [
             "scp",
             "-q",
-            str(source / "formation_live_reader.py"),
-            str(source / "terminal_driver.py"),
+            *[str(source / name) for name in names],
             str(certificate),
             host + ":" + root + "/",
         ],
@@ -80,7 +97,7 @@ def qualify_remote(host, binary, url, certificate, task_id, project_id, evidence
                 timeout=60,
             )
             meta = json.loads(metadata.stdout)
-            assert meta["service"] == "formation", meta
+            assert meta["service"] == service, meta
             assert tunnel.poll() is None, (
                 "SSH forwarding exited before client qualification"
             )
@@ -99,20 +116,33 @@ def qualify_remote(host, binary, url, certificate, task_id, project_id, evidence
                 "--python",
                 "3.15",
                 "--script",
-                root + "/formation_live_reader.py",
+                root
+                + (
+                    "/formation_live_reader.py"
+                    if service == "formation"
+                    else "/live_service_reader.py"
+                ),
                 "--binary",
                 binary,
                 "--url",
                 url,
                 "--ca-file",
                 ca,
-                "--task-id",
-                task_id,
-                "--project-id",
-                project_id,
                 "--report-directory",
                 root + "/result",
             ]
+            if service == "formation":
+                command += ["--task-id", task_id, "--project-id", project_id]
+            else:
+                command += ["--service", service]
+                if service == "hangar":
+                    assert conversation_id, "Hangar requires the Tester Conversation ID"
+                    command += [
+                        "--task-id",
+                        task_id,
+                        "--conversation-id",
+                        conversation_id,
+                    ]
             with (evidence / "client.log").open("w") as client_log:
                 subprocess.run(
                     [*ssh, host, shlex.join(command)],
@@ -135,6 +165,7 @@ def qualify_remote(host, binary, url, certificate, task_id, project_id, evidence
         "binary": binary,
         "version": version,
         "remote_root": root,
+        "api_url": url,
         "transport": "Verified HTTPS through a loopback-only SSH reverse forward",
         "metadata": meta,
         "reader": result,
