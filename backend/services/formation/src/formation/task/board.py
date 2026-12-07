@@ -4,7 +4,7 @@ from typing import get_args
 
 from formation.task.models import TaskStatus
 from formation.task.read_models import LANES, ParticipantRole
-from formation.task.read_snapshot import filtered, page
+from formation.task.read_snapshot import encode_cursor, filtered, page
 
 
 def choices(record):
@@ -31,21 +31,33 @@ def choices(record):
     }
 
 
-def board(record, filters, limit):
+def board(record, filters, limit, selected_task_id=None):
+    selected_page = None
     lanes = []
     for code, label, _ in LANES:
         query = filters | {"lane": code}
         result = page(record, query, limit=limit)
+        rows = filtered(record, query)
+        if selected_task_id is not None and selected_page is None:
+            for index, row in enumerate(rows):
+                if str(row["id"]) == str(selected_task_id):
+                    offset = index - index % limit
+                    selected_page = {
+                        "lane": code,
+                        "cursor": encode_cursor(record["id"], query, offset) if offset else None,
+                    }
+                    break
         lanes.append(
             {
                 "code": code,
                 "label": label,
-                "total": len(filtered(record, query)),
+                "total": len(rows),
                 "items": result["items"],
                 "next_cursor": result["next_cursor"],
             }
         )
     return {
+        "selected_page": selected_page,
         "as_of": record["as_of"],
         "snapshot": record["id"],
         "filter_choices": choices(record),

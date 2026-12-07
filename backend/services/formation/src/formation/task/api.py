@@ -56,7 +56,8 @@ def configure(app):
             await connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             record = await capture(app.state.database, connection, query.snapshot)
         return representation(
-            request, BoardView.model_validate(board(record, filters, query.limit))
+            request,
+            BoardView.model_validate(board(record, filters, query.limit, query.selected_task_id)),
         )
 
     @router.get("/tasks", response_model=Page[TaskCard])

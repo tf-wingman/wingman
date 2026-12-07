@@ -47,12 +47,16 @@ class TaskFilters(ParticipantFilters):
         return self
 
 
-class BoardQuery(TaskFilters):
+class SnapshotQuery(TaskFilters):
     snapshot: UUID | None = None
     limit: int = Field(default=50, ge=1, le=100)
 
 
-class TasksQuery(BoardQuery):
+class BoardQuery(SnapshotQuery):
+    selected_task_id: UUID | None = None
+
+
+class TasksQuery(SnapshotQuery):
     lane: Lane | None = None
     cursor: str | None = None
 
@@ -89,7 +93,13 @@ class BoardLane(WireModel):
     next_cursor: str | None
 
 
+class SelectedPage(WireModel):
+    lane: Lane
+    cursor: str | None
+
+
 class BoardView(WireModel):
+    selected_page: SelectedPage | None = None
     as_of: datetime
     snapshot: UUID
     filter_choices: FilterChoices

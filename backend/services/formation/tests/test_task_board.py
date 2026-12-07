@@ -76,6 +76,14 @@ def test_lane_cursor_uses_board_snapshot_after_a_live_card_moves(task_catalog):
     assert page.status_code == 200, page.text
     assert page.json()["snapshot"] == current["snapshot"]
     assert len({item["id"] for item in work["items"] + page.json()["items"]}) == 2
+    selected = page.json()["items"][0]["id"]
+    query = {"snapshot": current["snapshot"], "limit": 1, "selected_task_id": selected}
+    location = client.get("/api/v1/board", params=query).json()["selected_page"]
+    assert location == {"lane": "work", "cursor": work["next_cursor"]}
+    assert (
+        client.get("/api/v1/board", params=query | {"status": "done"}).json()["selected_page"]
+        is None
+    )
     assert client.get("/api/v1/board", params={"snapshot": original["snapshot"]}).json() == original
     creator = client.get(
         "/api/v1/board", params={"participant_id": str(data.agents.manager), "role": "creator"}
