@@ -18,7 +18,8 @@ checklist. No accepted specification was changed during these checks.
 | Full backend, first final run | `/srv/build/wingman-implementation/final-backend.xml` | 461 passed, five timestamp assertion failures, no skips. Native OpenCode, Codex, model turns and node namespaces were enabled. |
 | Timestamp assertion corrections | `final-removal-fixed.xml`, `final-catalog-fixed.xml` under the same artifact directory | All ten checks in the two affected files passed. Node removal now explicitly reads through a Honolulu session and compares the same instant with the UTC API value. Catalog retirement compares parsed UTC instants, accepting equivalent `Z` and `+00:00` encodings. Service behavior did not change. |
 | Full backend after those corrections | `/srv/build/wingman-implementation/final-backend-rerun.log` and its eventual XML | Running; inspect completion before claiming a green full suite. |
-| Six clients on one fresh deployment | `cli/tests/final_client_acceptance.py`; `/srv/build/wingman-implementation/final-six-client-rerun.log` | Running against the independently installed wheels and a fresh database. First attempt passed the real Task, Formation pair, Hangar Conversation and first file download, then hit a driver expectation about the retained download notice. Corrected to wait for catalog controls. |
+| Six clients on one fresh deployment | `cli/tests/final_client_acceptance.py`; `/srv/build/wingman-implementation/final-six-client-vwc8yjws/qualification.json` | Passed against the independently installed wheels and a fresh database. Real two-round Task, Formation web/CLI snapshot and Config conflict, Hangar Task-linked Conversation, all three immutable CLI downloads, browser attachment download and anchored Conversation, and retained Formation detail with the other webapps offline. |
+| File Store Commander rendering | `/srv/build/wingman-implementation/final-file-reader-vglukfvm/qualification.json` | Additional focused actual-service check passed after strengthening the six-client driver to wait for the Commander view and verify each visible metric. Three immutable downloads and Commander both passed; owned deployment cleaned up. |
 
 The initial isolated-install probe also exposed a harness issue: running Python
 from a directory containing environments named `hangar/` and `formation/` made
@@ -69,3 +70,26 @@ alone does not qualify a live service or a remote computer.
 - Close the goal only after reviewing the final results against all twelve plans,
   accounting for deferred checks, and verifying Task history, Conversations,
   immutable file hashes, board state and report drill-downs agree.
+
+The six-client run completed Task
+`01a24e00-587d-7aac-9bd4-106672221646` at history sequence thirteen. All service
+entry points came from `final-isolated-p94yxjcr`, including the separate Database
+wheel's migration command. Formation's browser response exactly matched the CLI
+snapshot; their daily drill-downs selected that Task. Hangar CLI searched its
+Tester Conversation and read result entry six with `value=3` and the Task ID.
+Commander reported six eligible turns. File Store CLI downloaded the initial
+submission and both fixes as three eight-byte files and verified their hashes.
+Hangar and File Store navigation traces contained seven and fifteen GET requests
+respectively, with no writes. Browser links retrieved the exact original bytes
+and the final Conversation entry, including after a deep-link reload. After
+stopping Hangar and File Store web, Formation still showed all thirteen Task
+entries and immutable attachment references. Owned services, threads, namespaces,
+database and browsers closed successfully.
+
+Native Darwin arm64 builds of Hangar and File Store also passed in separate
+install prefixes under Buran's `/tmp/wingman-formation-cli.5DPvd3/`. Their source
+matches the current production source for those clients and the shared crates
+(`git diff 2d3e342..HEAD` was empty for those paths). Build logs are
+`final-buran-hangar-build.log` and `final-buran-file-store-build.log` under the
+artifact directory. Actual-service remote journeys for these binaries remain
+open; native compilation alone does not close them.
