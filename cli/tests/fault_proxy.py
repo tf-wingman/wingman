@@ -20,6 +20,7 @@ class FaultProxy:
         self.corrupt_content = False
         self.drop_next_patch = False
         self.wrong_service = False
+        self.stale_config = None
         self.fail_reads = False
         self.commands = []
         self.requests = []
@@ -82,6 +83,8 @@ class FaultProxy:
                             return
                         meta = path.endswith("/meta") and owner.wrong_service
                         body = None
+                        if self.command == "GET" and path == "/config" and owner.stale_config:
+                            body = json.dumps(owner.stale_config).encode()
                         if meta:
                             body = json.loads(response.read())
                             body["service"] = "hangar"

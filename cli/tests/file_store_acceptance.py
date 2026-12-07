@@ -133,15 +133,24 @@ def main():
             try:
                 terminal.wait("contract.txt")
                 terminal.send("mj\r")
-                revision = api.get(args.base + "/config").json()["revision"]
+                initial_config = api.get(args.base + "/config").json()
+                revision = initial_config["revision"]
                 terminal.wait(f"Revision {revision}")
                 edit_preview(terminal, 32768)
                 proxy.drop_next_patch = True
                 terminal.send("\r")
                 terminal.wait("Outcome unknown")
                 assert len(proxy.commands) == 1
+                proxy.stale_config = initial_config
+                terminal.send("a")
+                terminal.wait("Awaiting confirmation")
+                terminal.wait("Readback shows revision")
+                terminal.wait("Draft preview bytes: 32768")
+                proxy.stale_config = None
                 terminal.send("a")
                 terminal.wait(f"Revision {revision + 1}")
+                terminal.wait_gone("Awaiting confirmation")
+                assert len(proxy.commands) == 2
                 assert proxy.commands[0] == proxy.commands[1], proxy.commands
                 assert api.get(args.base + "/config").json()["revision"] == revision + 1
                 edit_preview(terminal, 8192)
