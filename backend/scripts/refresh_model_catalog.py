@@ -28,7 +28,7 @@ def public_opencode():
     models = {}
     for provider, endpoint in OPENCODE_ENDPOINTS.items():
         request = Request(
-            endpoint, headers={"User-Agent": "curl/8.0", "Accept": "application/json"}
+            endpoint, headers={"User-Agent": "Wingman/0.1", "Accept": "application/json"}
         )
         with urlopen(request, timeout=20) as response:
             entries = json.load(response)["data"]
