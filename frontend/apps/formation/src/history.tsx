@@ -78,7 +78,7 @@ function EntryBody({ entry, task }: { entry: HistoryEntry; task: Task }) {
 async function findEntry(
   api: Api,
   task: Task,
-  id: string,
+  matches: (entry: HistoryEntry) => boolean,
   signal: AbortSignal,
 ) {
   let cursor: string | null = null;
@@ -94,12 +94,12 @@ async function findEntry(
       `tasks/${task.id}/history?${query}`,
       signal,
     );
-    const found = page.items.find((entry) => entry.id === id);
+    const found = page.items.find(matches);
     if (found) return found;
     if (!page.next_cursor || page.next_cursor === cursor) break;
     cursor = page.next_cursor;
   }
-  throw new Error("The referenced entry is unavailable in this Task revision");
+  return null;
 }
 
 function Reference({
@@ -108,18 +108,43 @@ function Reference({
   name,
   known,
   initiallyOpen = false,
+  evaluation = false,
 }: {
   task: Task;
   source: string;
   name: string;
   known: HistoryEntry | undefined;
   initiallyOpen?: boolean;
+  evaluation?: boolean;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const { api } = useConnection();
   const result = useQuery({
-    queryKey: [api.base, "task-entry", task.id, task.sequence, source],
-    queryFn: ({ signal }) => known || findEntry(api, task, source, signal),
+    queryKey: [
+      api.base,
+      "task-entry",
+      task.id,
+      task.sequence,
+      source,
+      evaluation,
+    ],
+    queryFn: async ({ signal }) => {
+      if (known) return known;
+      const entry = await findEntry(
+        api,
+        task,
+        (value) =>
+          evaluation
+            ? value.links.evaluated_submission_id === source
+            : value.id === source,
+        signal,
+      );
+      if (!entry && !evaluation)
+        throw new Error(
+          "The referenced entry is unavailable in this Task revision",
+        );
+      return entry;
+    },
     enabled: open,
   });
   const [search] = useSearchParams();
@@ -142,9 +167,13 @@ function Reference({
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>
-        {name} · {known ? `Entry ${known.sequence}` : source}
+        {name}
+        {known ? ` · Entry ${known.sequence}` : !evaluation && ` · ${source}`}
       </summary>
-      <CopyValue value={source} />
+      {(!evaluation || entry) && <CopyValue value={entry?.id || source} />}
+      {evaluation && result.data === null && (
+        <p>No evaluation in this revision.</p>
+      )}
       <ErrorNotice error={result.error} retry={() => result.refetch()} />
       {result.isLoading && <p>Finding referenced entry…</p>}
       {entry && (
@@ -228,19 +257,17 @@ export function TaskHistory({ task }: { task: Task }) {
                 known={entries.find((value) => value.id === source)}
               />
             ))}
-            {entries
-              .filter(
-                (value) => value.links.evaluated_submission_id === entry.id,
-              )
-              .map((verdict) => (
-                <Reference
-                  key={verdict.id}
-                  task={task}
-                  source={verdict.id}
-                  name="Evaluation"
-                  known={verdict}
-                />
-              ))}
+            {(entry.kind === "submitted" || entry.kind === "fix_submitted") && (
+              <Reference
+                task={task}
+                evaluation
+                name="Evaluation"
+                source={entry.id}
+                known={entries.find(
+                  (value) => value.links.evaluated_submission_id === entry.id,
+                )}
+              />
+            )}
           </li>
         ))}
       </ol>

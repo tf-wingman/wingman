@@ -114,6 +114,32 @@ test("history pages remain pinned to the displayed revision and an external entr
   ).toBe(true);
 });
 
+test("evaluation on a later history page appears only within the selected revision", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  const task = state.records[1].detail;
+  const entries = state.histories.get(task.id)!;
+  const submission = entries[49];
+  submission.kind = "fix_submitted";
+  const verdict = entries[50];
+  verdict.kind = "done";
+  verdict.links.evaluated_submission_id = submission.id;
+  await page.goto(`tasks/${task.id}`);
+  const row = page.locator(`[data-entry-id="${submission.id}"]`);
+  await row.getByText("Evaluation", { exact: true }).click();
+  await expect(row.locator(".referenced-entry")).toContainText(
+    "Entry 51 · Done",
+  );
+  await page.getByLabel("Revision (entry sequence)").fill("50");
+  await page
+    .getByRole("button", { name: "View revision", exact: true })
+    .click();
+  await row.getByText("Evaluation", { exact: true }).click();
+  await expect(row).toContainText("No evaluation in this revision.");
+  await expect(row.locator(".referenced-entry")).toHaveCount(0);
+});
+
 test("stop request and confirmation are separate; a historical stop cannot see later confirmation or successor", async ({
   page,
 }) => {
