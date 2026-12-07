@@ -59,7 +59,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         .as_ref()
         .map(|transfer| {
             format!(
-                "Download {} / {} bytes · x Cancel · q Quit",
+                "Download {} / {} bytes",
                 transfer.progress.received, transfer.progress.total
             )
         })
@@ -77,6 +77,29 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         area: areas.menu,
         action: Action::Menu,
     });
+    let footer = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(if app.transfer.is_some() { 10 } else { 0 }),
+        Constraint::Length(9),
+    ])
+    .split(areas.footer);
+    frame.render_widget(Clear, areas.footer);
+    frame.render_widget(
+        Paragraph::new(cell(&status, footer[0].width.into()))
+            .style(palette.base().fg(palette.muted)),
+        footer[0],
+    );
+    if app.transfer.is_some() {
+        button(
+            frame,
+            app,
+            footer[1],
+            "[x Cancel]",
+            Action::CancelTransfer,
+            palette,
+        );
+    }
+    button(frame, app, footer[2], "[Actions]", Action::Palette, palette);
     match app.section {
         0 => files(frame, app, areas.body, palette),
         1 => configuration(frame, app, areas.body, palette),
@@ -128,6 +151,19 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         let area = centered(frame.area(), 76, 24);
         frame.render_widget(Clear, area);
         frame.render_widget(Paragraph::new("j/k or arrows  Move selection / scroll details\nEnter          Open file\nTab/Shift-Tab  Cycle controls; Enter activates\nLeft/Right     Focus list / inspector\n/              Filters and sort\nCtrl-P         Action palette\nd              Download selected original\na/n/b          Choose name / more names / first names\nPage Up/Down   Previous / next page\nHome/End       First / last row\nr              Refresh / reconnect\nm              Navigation\nEsc            Close details / help\nq or Ctrl-C    Quit\nCtrl-Z         Suspend and restore terminal\n\nMouse: click a row; wheel scrolls.\n? or Esc closes help.").block(Block::bordered().title("Help")).style(palette.base()).wrap(Wrap { trim: false }), area);
+        button(
+            frame,
+            app,
+            Rect::new(
+                area.x + 1,
+                area.y + area.height.saturating_sub(2),
+                area.width.saturating_sub(2),
+                1,
+            ),
+            "[Close]",
+            Action::Help,
+            palette,
+        );
     }
     if let Some(index) = app.action_palette {
         app.hits.clear();
