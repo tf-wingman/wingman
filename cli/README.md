@@ -14,7 +14,9 @@ measurement coverage. Each terminal client runs independently of its webapp.
 payloads, immutable roles, revision-pinned history, Reports, Commander, remote
 Config and connection/profile settings. Terminal release and actual-service
 qualification passed, including a native remote client and web/CLI comparisons.
-Final six-client and clean-deployment qualification remain in progress.
+Final six-client, clean-deployment and remote qualification passed. Recorded
+evidence and qualification boundaries are in
+`DIRECTIVES/AUDITS/FINAL_ACCEPTANCE.md`.
 
 ## Install and connect
 
@@ -282,3 +284,28 @@ and retrieves its captures. It needs no backend packages or other client binary
 on the remote host. This qualifies the client on another computer; it does not
 deploy a second physical Hangar runtime. See
 `DIRECTIVES/AUDITS/FORMATION_CLI_ACCEPTANCE.md` for the recorded qualification.
+
+The complete deployment journey runs all six clients against separately installed
+service wheels. From the repository root:
+
+```sh
+uv run --project backend --all-packages --with pexpect --with pyte python cli/tests/final_client_acceptance.py --binary-directory /path/to/installed/bin --service-environments /path/to/isolated-services
+```
+
+The service-environment directory contains independent `hangar`, `formation`,
+`file_store` and `database` environments, plus their `installation.json` evidence
+manifest. The recorded final run used
+`/srv/build/wingman-implementation/final-isolated-p94yxjcr`. The command creates
+and removes its own database, service processes, provider threads and browser
+contexts. It reads exact Task/Conversation/file records, compares web/CLI report
+snapshots, tests Config conflict/readback and checks independent web operation.
+It reserves browser ports before starting the APIs and proxies.
+
+Add `--remote-host USER@HOST`, `--remote-hangar-binary PATH` and
+`--remote-file-store-binary PATH` for native remote terminal reads. Add paired
+`--remote-node PATH --remote-browser PATH` for each standalone remote webapp,
+including reversible Config changes. These checks use the host's existing tools
+and verified HTTPS through loopback-only SSH reverse forwards. The service
+readers need no Wingman backend package on the remote host. Qualification on
+Buran and the 466-backend/131-browser/87-Rust final results are recorded in the
+final acceptance ledger; the separate packaged-install checks also passed.
