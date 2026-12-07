@@ -471,6 +471,43 @@ mod tests {
         assert!(!state.can_previous());
     }
     #[tokio::test]
+    async fn large_lane_paging_retains_only_current_windows_and_bounded_previous_cursors() {
+        let (sender, _) = mpsc::channel(8);
+        let mut state = State::default();
+        let api = client("https://formation.example/api/v1");
+        state.fresh(api.clone(), sender.clone());
+        state.accept(reply(&state, Ok(Data::Capture(Box::new(board())))));
+        let first_ids = state.board.as_ref().unwrap().lanes[0]
+            .items
+            .iter()
+            .map(|task| task.id.clone())
+            .collect::<Vec<_>>();
+        for index in 0..100 {
+            state.next(api.clone(), sender.clone());
+            let page = Page {
+                items: vec![state.pages[&LaneCode::Queue].items[0].clone()],
+                next_cursor: Some(format!("opaque page {}", index + 1)),
+                snapshot: state.board.as_ref().unwrap().snapshot.clone(),
+                as_of: state.board.as_ref().unwrap().as_of.clone(),
+            };
+            state.accept(reply(&state, Ok(Data::Lane(page))));
+            assert_eq!(state.pages.len(), 6);
+            assert!(state.pages[&LaneCode::Queue].history.len() <= 64);
+            assert_eq!(state.pages[&LaneCode::Queue].items.len(), 1);
+        }
+        assert_eq!(state.pages[&LaneCode::Queue].history.len(), 64);
+        state.first();
+        assert_eq!(
+            state.pages[&LaneCode::Queue]
+                .items
+                .iter()
+                .map(|task| task.id.clone())
+                .collect::<Vec<_>>(),
+            first_ids
+        );
+        assert!(!state.can_previous());
+    }
+    #[tokio::test]
     async fn refresh_cannot_leave_an_invisible_task_selected_and_openable() {
         let (sender, _) = mpsc::channel(8);
         let mut state = State::default();
