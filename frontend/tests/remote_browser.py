@@ -7,15 +7,26 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-def qualify_remote(host, node, executable, state, source):
+def qualify_remote(
+    host,
+    node,
+    executable,
+    state,
+    source,
+    *,
+    service="formation",
+    artifacts=("remote-browser.json", "remote-trace.zip", "live-reports.png"),
+):
+    assert service in {"formation", "hangar", "file_store"}, service
+    prefix = "/tmp/wingman-" + service + "-web."
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
     remote = subprocess.run(
-        [*ssh, host, "mktemp -d /tmp/wingman-formation-web.XXXXXX"],
+        [*ssh, host, "mktemp -d " + prefix + "XXXXXX"],
         check=True,
         capture_output=True,
         text=True,
     ).stdout.strip()
-    if not remote.startswith("/tmp/wingman-formation-web.") or len(remote.splitlines()) != 1:
+    if not remote.startswith(prefix) or len(remote.splitlines()) != 1:
         raise AssertionError("Unexpected remote artifact directory")
     artifact = Path(state["root"]) / "remote"
     artifact.mkdir()
@@ -44,7 +55,7 @@ def qualify_remote(host, node, executable, state, source):
     )
     # The remote browser and Node fetch use TLS all the way to the services.
     # Loopback-only SSH forwards preserve the certificate's valid hostnames.
-    ports = {urlsplit(state["api"]).port, urlsplit(state["web_bases"]["formation"]).port}
+    ports = {urlsplit(state["api"]).port, urlsplit(state["web_bases"][service]).port}
     forwards = []
     for port in sorted(ports):
         forwards += ["-R", f"127.0.0.1:{port}:127.0.0.1:{port}"]
@@ -76,8 +87,10 @@ def qualify_remote(host, node, executable, state, source):
             checked = subprocess.run(
                 [*ssh, host, probe], check=True, capture_output=True, text=True
             )
-            assert json.loads(checked.stdout)["service"] == "formation"
-            assert tunnel.poll() is None, "Remote forwarding exited before the browser run"
+            assert json.loads(checked.stdout)["service"] == service
+            assert tunnel.poll() is None, (
+                "Remote forwarding exited before the browser run"
+            )
             command = [
                 *environment,
                 "NODE_EXTRA_CA_CERTS=" + remote_state["certificate"],
@@ -90,9 +103,14 @@ def qualify_remote(host, node, executable, state, source):
         finally:
             tunnel.terminate()
             tunnel.wait(timeout=15)
-            for name in ("remote-browser.json", "remote-trace.zip", "live-reports.png"):
+            for name in artifacts:
                 subprocess.run(
-                    ["scp", "-q", host + ":" + remote + "/" + name, str(artifact / name)],
+                    [
+                        "scp",
+                        "-q",
+                        host + ":" + remote + "/" + name,
+                        str(artifact / name),
+                    ],
                     check=False,
                 )
     result = json.loads((artifact / "remote-browser.json").read_text())
