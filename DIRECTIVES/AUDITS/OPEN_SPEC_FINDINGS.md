@@ -1,6 +1,20 @@
 # Open Wingman specification findings
 
-Reviewed against `main` at `e65165e`. Three findings are partially resolved and six remain open.
+Original review against `main` at `e65165e`, before implementation. The original
+findings below are retained. Their implementation dispositions as of 2026-12-07
+are recorded here and reconciled in [final acceptance](FINAL_ACCEPTANCE.md).
+
+| Original finding | Current disposition | Evidence / scope |
+| --- | --- | --- |
+| Starting a Project Manager turn (original finding #1) | Remains a proposal, unimplemented. | `BACKEND_DISPATCH.md` explicitly labels project requests and the first PM turn as proposed payloads. The goal requires keeping that distinction; this was not silently promoted into accepted behavior. Ordinary Project creation and Drone Task dispatch are implemented. |
+| Task state after a connector error (original finding #3) | Error recording and delivery inspection implemented; automatic continuation policy remains unspecified. | Hangar preserves the original error, Formation records the execution/delivery condition, and uncertainty prevents blind replay. Permanent thread loss has its specified cancellation behavior. No automatic continuation rule was invented. Backend error/recovery checks passed in the full 466-test run. |
+| Corrections submitted after scope freezes | Resolved in implementation. | Corrections remain historical appendages. Effective scope is reconstructed from accepted scope amendments and frozen at Submitted; later scope amendments are rejected. `test_frozen_scope.py` and annotation/history tests passed. |
+| Routing a worker’s question and the Commander’s reply | Remains a proposal, unimplemented. | The separate relay proposal in `BACKEND_DISPATCH.md` is not an accepted automatic workflow. Questions, answers, explicit pause/resume and follower notices are supported. |
+| Chat ordering when an attachment stalls or a platform repeats delivery | Required admission/redelivery behavior implemented; permanent-failure disposition remains a policy boundary. | Original DMs retain arrival order; admission waits for every attached file. Platform message IDs suppress redelivery without suppressing intentional identical messages. A stalled transfer and its retry condition remain visible and pending; no new discard/skip policy was invented. Chat ingress/transfer/service tests passed. |
+| Tracing a memory to the original Commander message | Resolved in implementation. | Immutable original inbound records are separate from prepared Conversation input. Both the prepared prompt and derived memory retain their source link. Shared Memory, chat and native memory tests passed. |
+| Revisions in the Project Library and Shared Library | Resolved in implementation. | Library membership/index revisions commit together; optimistic concurrency protects edits. Immutable hash references and retained document revisions resolve earlier citations after changes or retirement. Library API and real attachment-alias tests passed. |
+| File Store upload hashes | Resolved in implementation. | SHA-256 over original bytes, 64 lowercase hexadecimal characters, is the public contract. Publication verifies digest/size; mismatch is 422 with staging cleanup. Disk/S3, real HTTP upload and client download tests passed. |
+| Independent acceptance review | Resolved by the accepted role presets and explicit user instruction. | Assignee, Tester and Fixer may be the same Drone, and Tester/Fixer are optional together. The older workspace guidance does not introduce a distinct-reviewer requirement into this workflow. Independent implementation validation does not change Task role rules. |
 
 ## Partially resolved
 
