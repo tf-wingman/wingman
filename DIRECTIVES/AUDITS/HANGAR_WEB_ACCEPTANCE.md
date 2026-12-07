@@ -1,8 +1,9 @@
 # Hangar web acceptance
 
-Stage 9 web checkpoint, 2026-12-07. Implementation follows `HANGAR_WEB.md`.
-Hangar CLI remains the next implementation step. This checkpoint does not close
-the complete twelve-plan goal.
+Final qualification passed, 2026-12-07: all 62 browser checks, the native
+two-node checkpoint and Buran browser reads/Config restoration. See
+[final acceptance](FINAL_ACCEPTANCE.md) for the clean six-client deployment and
+qualification boundaries. The earlier Stage 9 evidence is retained below.
 
 ## Recorded checks
 
