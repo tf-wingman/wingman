@@ -1,5 +1,6 @@
 """Catalog administration preserves historical bindings and blocks unsafe retirement."""
 
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 import psycopg
@@ -93,7 +94,10 @@ def test_clone_edit_replay_retirement_and_historical_inspection(
     assert custom["id"] not in {
         row["id"] for row in client.get(f"/api/v1/{collection}").json()["items"]
     }
-    assert client.get(route).json()["retired_at"] == removed.json()["retired_at"]
+    retired_at = datetime.fromisoformat(removed.json()["retired_at"])
+    inspected_at = datetime.fromisoformat(client.get(route).json()["retired_at"])
+    assert inspected_at == retired_at
+    assert inspected_at.utcoffset() == retired_at.utcoffset() == timedelta(0)
     with psycopg.connect(database) as connection:
         table, owner = (
             ("agent_group_revision", "group_id")
