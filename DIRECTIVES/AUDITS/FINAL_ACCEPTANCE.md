@@ -20,6 +20,11 @@ checklist. No accepted specification was changed during these checks.
 | Full backend after those corrections | `/srv/build/wingman-implementation/final-backend-rerun.log`, `final-backend-rerun.xml` | 466 passed, no skips, in 605.94 seconds. Native OpenCode, Codex, actual model turns and Linux node namespaces were enabled. |
 | Six clients on one fresh deployment | `cli/tests/final_client_acceptance.py`; `/srv/build/wingman-implementation/final-six-client-vwc8yjws/qualification.json` | Passed against the independently installed wheels and a fresh database. Real two-round Task, Formation web/CLI snapshot and Config conflict, Hangar Task-linked Conversation, all three immutable CLI downloads, browser attachment download and anchored Conversation, and retained Formation detail with the other webapps offline. |
 | File Store Commander rendering | `/srv/build/wingman-implementation/final-file-reader-vglukfvm/qualification.json` | Additional focused actual-service check passed after strengthening the six-client driver to wait for the Commander view and verify each visible metric. Three immutable downloads and Commander both passed; owned deployment cleaned up. |
+| Optimized client artifacts | `/srv/build/wingman-implementation/final-optimized-install.log`, `cli-release-installed/bin/` | All three standalone binaries installed with the documented release-profile `cargo install` command. All six Hangar and all four Formation functional scripts passed against these artifacts; File Store's complete functional script also passed. |
+| Hangar terminal regression | `final-hangar-functional.log`, `final-hangar-release/qualification.json` | All six functional scripts passed after the shared terminal changes. Full release check passed at 10,000 records, 500 ms delay, both sizes, 24 theme/depth combinations, attached tmux, suspend/resume and restoration. p95 was 44.49/48.67 ms; both 30-second idle traces emitted zero bytes. |
+| Optimized File Store terminal regression | `final-file-store-optimized.log`, `final-file-store-optimized-release.json`, `final-file-store-optimized-tmux.txt`, `final-file-store-optimized-themes/` | Functional, release, tmux and theme checks passed. p95 was 38.76/38.97 ms at 80×24/160×48 with 500 ms API delay; both idle traces emitted zero bytes. Mouse, resize, suspend/resume and restoration passed. The earlier debug-binary p95 failure remains in `final-file-store-release.log`. |
+| Remote-inclusive clean deployment | `/srv/build/wingman-implementation/final-six-client-6xzlkxfp/qualification.json` | Passed with optimized local clients, isolated service wheels and a fresh database. Native Hangar and File Store clients plus each webapp ran on Buran. Each remaining webapp was tested with the other webapps stopped, including real reads, Commander, visible API endpoint and reversible Config changes with revision readback. |
+| Formation six-theme Config review captures | `frontend/tests/formation/visual.spec.ts` | Added the missing explicit review-form captures, accessibility and keyboard-focus checks. Initial expanded run used the read-only fixture, which has no Config endpoint. Operator-fixture correction and rerun remain pending. |
 
 The initial isolated-install probe also exposed a harness issue: running Python
 from a directory containing environments named `hangar/` and `formation/` made
@@ -53,12 +58,13 @@ alone does not qualify a live service or a remote computer.
   on one physical host. Report that scope explicitly; it is not two physical
   Hangar servers. Formation's browser and native CLI were independently exercised
   on Buran over verified HTTPS through loopback-only SSH reverse forwards.
-- Final remote proof for the other two services/clients still needs reconciliation.
-  Native Hangar and File Store client builds on Buran are being prepared; a build
-  alone is not an actual-service qualification.
-- Recheck File Store and Hangar terminal journeys affected by the shared native
-  suspend signal and asynchronous repaint fixes. Formation's release command and
-  its four functional scripts already passed after those changes.
+- All six clients now have actual-service remote evidence: Formation's separate
+  checkpoint and the remote-inclusive clean deployment above cover the browser
+  and native terminal on Buran. Native compilation alone was not counted as proof.
+- File Store and Hangar terminal regressions after the shared suspend/repaint
+  changes passed. Formation's release command and four functional scripts had
+  already passed after those changes; its four scripts also passed against the
+  optimized artifact.
 - Claude Code is not advertised as an available runtime connector. Its installed
   programmatic handshake was inspected, but authenticated turn/control checks
   could not run without authenticated access. OpenCode and Codex have native
@@ -91,5 +97,11 @@ install prefixes under Buran's `/tmp/wingman-formation-cli.5DPvd3/`. Their sourc
 matches the current production source for those clients and the shared crates
 (`git diff 2d3e342..HEAD` was empty for those paths). Build logs are
 `final-buran-hangar-build.log` and `final-buran-file-store-build.log` under the
-artifact directory. Actual-service remote journeys for these binaries remain
-open; native compilation alone does not close them.
+artifact directory. Their actual-service remote journeys subsequently passed in
+`final-six-client-6xzlkxfp`, including visible endpoint/CA captures and terminal
+restoration. Buran's owned remote directories are
+`/tmp/wingman-hangar-live.TnmZol` and `/tmp/wingman-file_store-live.guvUm1`.
+Its browser directories are `/tmp/wingman-hangar-web.1p6k8R` and
+`/tmp/wingman-file_store-web.yem5ug`. The browser Config sequences were 1→2→3,
+restoring the original heartbeat interval and preview cap. Its File Store trace
+contains GET and HEAD reads, with only the two explicit Config PATCH writes.
