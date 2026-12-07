@@ -64,6 +64,11 @@ export function TaskPage() {
             <span className={`status status-${task.status}`}>
               {words(task.status)}
             </span>
+            {task.dispatch_state === "uncertain" && (
+              <span role="status">
+                Delivery unconfirmed. Automatic retries are on hold.
+              </span>
+            )}
             {task.prior_phase && (
               <span>Saved phase · {words(task.prior_phase)}</span>
             )}

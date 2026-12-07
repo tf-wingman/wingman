@@ -1,6 +1,23 @@
 import { expect, test } from "@playwright/test";
 import { endpoint, fixture, uuid } from "./fixture";
 
+test("uncertain delivery is visible independently of Task status until refresh confirms it", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  const task = state.records[0].detail;
+  task.dispatch_state = "uncertain";
+  await page.goto(`tasks/${task.id}`);
+  const notice = page.getByText(
+    "Delivery unconfirmed. Automatic retries are on hold.",
+  );
+  await expect(notice).toBeVisible();
+  await expect(page.locator(".task-heading .status")).toHaveText("Created");
+  task.dispatch_state = "started";
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(notice).toHaveCount(0);
+});
+
 test("ordered test/fix rounds preserve actor roles, exact submissions, corrections and revisions", async ({
   page,
 }, info) => {
