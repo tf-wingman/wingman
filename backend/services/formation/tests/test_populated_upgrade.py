@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from formation.app import create_app
 from psycopg.types.json import Jsonb
 from wingman_db import migrate as deployment
+from wingman_wire.database import SCHEMA_REVISIONS
 from wingman_wire.settings import Settings
 
 
@@ -23,6 +24,8 @@ def database(empty_database, tmp_path, monkeypatch):
     with monkeypatch.context() as old:
         old.setattr(deployment, "sql_directory", lambda: previous)
         deployment.migrate(empty_database)
+    # Seed the historical agent records against the Hangar revision on that release.
+    monkeypatch.setitem(SCHEMA_REVISIONS, "hangar", 25)
     return empty_database
 
 
@@ -106,6 +109,7 @@ def test_populated_upgrade_preserves_history_and_enables_new_follower_delivery(
     assert deployment.migrate(database) == [
         "0039_formation_task_follower.sql",
         "0040_formation_task_notice.sql",
+        "0041_hangar_antigravity.sql",
     ]
     with psycopg.connect(database) as connection:
         assert histories(connection) == before
