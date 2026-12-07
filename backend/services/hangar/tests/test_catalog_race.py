@@ -19,6 +19,7 @@ async def test_retirement_cannot_race_a_new_binding(creation_job, monkeypatch, c
     job = creation_job
     source_id = job.request.group_id if collection == "groups" else job.request.harness_id
     async with job.database.transaction() as connection:
+        source = await Catalog().read(connection, collection, source_id)
         await connection.execute(
             "INSERT INTO hangar.connector_observation "
             "(node_id,connector_id,supported_settings,capabilities) VALUES (%s,1,%s,'{}')",
@@ -33,7 +34,7 @@ async def test_retirement_cannot_race_a_new_binding(creation_job, monkeypatch, c
         collection,
         Clone(
             actor={"kind": "commander"},
-            source_revision=1,
+            source_revision=source["revision"],
             overrides=overrides,
         ),
         "race-clone",

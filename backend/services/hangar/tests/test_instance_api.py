@@ -78,7 +78,7 @@ def test_instance_pages_filters_and_historical_binding(database, tmp_path, monke
         ended = client.get(base + "/" + ids[-1])
         assert ended.json()["status"] == "ended" and ended.json()["conversation_id"]
         assert ended.json()["thread_ref"] == f"native-{ids[-1]}"
-        assert ended.json()["bound_revisions"] == {"group": 1, "template": 1, "harness": 1}
+        assert ended.json()["bound_revisions"] == {"group": 1, "template": 1, "harness": 2}
         assert (
             client.get(
                 base + "/" + ids[-1], headers={"If-None-Match": ended.headers["etag"]}
@@ -102,17 +102,19 @@ def test_instance_pages_filters_and_historical_binding(database, tmp_path, monke
                 "end_reason='thread_lost' WHERE id=%s",
                 (ids[0],),
             )
-            # Simulate a later deployed profile revision; old bindings must keep revision one.
+            # Simulate a later deployment while the existing instance keeps its binding.
             connection.execute(
                 "INSERT INTO hangar.harness_profile_revision "
                 "(harness_id,revision,name,description,connector_id,instructions,"
                 "default_model,default_effort) "
-                "SELECT harness_id,2,'Later profile',description,connector_id,'New instructions',"
+                "SELECT harness_id,revision+1,'Later profile',description,connector_id,"
+                "'New instructions',"
                 "default_model,default_effort FROM hangar.harness_profile_revision WHERE id=%s",
                 (harness_revision,),
             )
             connection.execute(
-                "UPDATE hangar.harness_profile SET revision=2,name='Later profile' WHERE id=%s",
+                "UPDATE hangar.harness_profile SET revision=revision+1,name='Later profile' "
+                "WHERE id=%s",
                 (harness_id,),
             )
         last = client.get(base, params={"limit": 2, "cursor": body["next_cursor"]}).json()
@@ -121,7 +123,7 @@ def test_instance_pages_filters_and_historical_binding(database, tmp_path, monke
         bound = client.get(base + "/" + ids[-1]).json()
         assert (
             bound["harness"]["label"] != "Later profile"
-            and bound["bound_revisions"]["harness"] == 1
+            and bound["bound_revisions"] == ended.json()["bound_revisions"]
         )
         assert client.get(base + f"/{uuid4()}").status_code == 404
         assert client.get(base + "?status=made_up").status_code == 422

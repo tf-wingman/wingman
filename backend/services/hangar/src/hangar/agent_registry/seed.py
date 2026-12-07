@@ -114,6 +114,15 @@ async def seed_catalog(database: Database, catalog: BuiltinCatalog | None = None
                 await connection.execute("SELECT id,code FROM hangar.coding_tool")
             ).fetchall()
         }
+        custom_harness_names = {
+            row["name"]
+            for row in await (
+                await connection.execute(
+                    "SELECT lower(name) AS name FROM hangar.harness_profile "
+                    "WHERE origin_id <> 1 AND deleted_at IS NULL"
+                )
+            ).fetchall()
+        }
         # Reserve identities before their mutually referring snapshots. Current
         # revision FKs are checked at commit, when the complete catalog exists.
         for template in catalog.templates:
@@ -129,8 +138,8 @@ async def seed_catalog(database: Database, catalog: BuiltinCatalog | None = None
                 connection,
                 "harness_profile",
                 template.harness_id,
-                f"OpenCode for {template.name}",
-                template.revision,
+                template.name,
+                template.harness_revision,
             )
         for group in catalog.groups:
             await _entity(connection, "agent_group", group.id, group.name, group.revision)
@@ -162,16 +171,15 @@ async def seed_catalog(database: Database, catalog: BuiltinCatalog | None = None
             await _publish(
                 connection, "agent_template", template.id, template.name, template.revision
             )
-            name = f"OpenCode for {template.name}"
             revision_id, created = await _snapshot(
                 connection,
                 "harness_profile_revision",
                 "harness_id",
                 template.harness_id,
-                template.revision,
+                template.harness_revision,
                 {
-                    "name": name,
-                    "description": f"OpenCode runtime profile for {template.name}.",
+                    "name": template.name,
+                    "description": f"Runtime profile for {template.name}.",
                     "connector_id": tools["opencode"],
                     "instructions": "",
                     "default_model": template.default_model,
@@ -187,9 +195,16 @@ async def seed_catalog(database: Database, catalog: BuiltinCatalog | None = None
                 [template.id],
                 created,
             )
-            await _publish(
-                connection, "harness_profile", template.harness_id, name, template.revision
-            )
+            # An existing custom profile can already own the new name. Keep
+            # the built-in's current revision until that name becomes free.
+            if template.name.lower() not in custom_harness_names:
+                await _publish(
+                    connection,
+                    "harness_profile",
+                    template.harness_id,
+                    template.name,
+                    template.harness_revision,
+                )
         for group in catalog.groups:
             revision_id, created = await _snapshot(
                 connection,

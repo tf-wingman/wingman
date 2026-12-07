@@ -32,6 +32,8 @@ class BuiltinTemplate(WireModel):
     code: str
     name: str
     revision: int = Field(ge=1)
+    # Revision 2 gives built-in profiles role names while preserving old bindings.
+    harness_revision: int = Field(default=2, ge=1)
     base_groups: list[BaseGroup] = Field(min_length=1)
     instructions: str = Field(min_length=1)
     default_model: str

@@ -33,6 +33,15 @@ async def test_repeated_concurrent_seed_preserves_exactly_one_builtin_catalog(ha
         assert defaults["hangar_administrator"] == ("openai/gpt-6.2-sol", "medium")
         assert defaults["accountant"] == ("openai/gpt-6.2-sol", "high")
         assert defaults["backend_developer"] == ("openai/gpt-6.1-sol", "medium")
+        mismatched = await (
+            await connection.execute(
+                "SELECT count(*) AS n FROM hangar.agent_template t "
+                "JOIN hangar.agent_template_revision r ON r.template_id=t.id "
+                "AND r.revision=t.revision JOIN hangar.harness_profile h "
+                "ON h.id=r.recommended_harness_id WHERE h.name <> t.name"
+            )
+        ).fetchone()
+        assert mismatched["n"] == 0
 
 
 async def test_older_node_does_not_downgrade_newly_published_template(hangar_db):

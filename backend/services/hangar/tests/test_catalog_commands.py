@@ -40,7 +40,7 @@ def builtin(client, collection):
     rows = client.get(f"/api/v1/{collection}").json()["items"]
     if collection == "groups":
         return next(row for row in rows if row["base_group"] == "drone")
-    return next(row for row in rows if row["name"] == "OpenCode for Backend Developer")
+    return next(row for row in rows if row["name"] == "Backend Developer")
 
 
 def clone(client, collection, source, *, key="clone", name="Custom definition"):
@@ -68,7 +68,7 @@ def test_clone_edit_replay_retirement_and_historical_inspection(
     assert created.status_code == 201, created.text
     custom = created.json()
     assert custom["origin"] == "custom" and custom["id"] != source["id"]
-    assert custom["source_id"] == source["id"] and custom["source_revision"] == 1
+    assert custom["source_id"] == source["id"] and custom["source_revision"] == source["revision"]
     assert custom["revision"] == 1
     replay = clone(client, collection, source)
     assert replay.status_code == 201 and replay.json() == custom
@@ -224,7 +224,7 @@ def test_group_compatibility_and_harness_capabilities(catalog_client):
             f"/api/v1/harnesses/{source['id']}/clones",
             json={
                 "actor": {"kind": "commander"},
-                "source_revision": 1,
+                "source_revision": source["revision"],
                 "overrides": {"name": "Invalid settings", **overrides},
             },
             headers={"Idempotency-Key": f"bad-settings-{index}"},
