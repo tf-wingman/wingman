@@ -156,5 +156,6 @@ The complete local-plus-remote evidence is
 Its `remote/` directory contains the copied browser JSON, trace and screenshot;
 the original public-certificate/test artifacts remain in Buran's owned temporary
 directory `/tmp/wingman-formation-web.qvD15v`. The same-snapshot web/CLI comparison
-will run after Formation CLI implementation, followed by final six-client and
-clean-deployment validation.
+and actual web-vs-CLI Config conflict subsequently passed in the
+[Formation CLI actual-service checkpoint](FORMATION_CLI_ACCEPTANCE.md).
+Final six-client and clean-deployment validation remain open.

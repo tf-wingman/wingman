@@ -1,15 +1,16 @@
 # Formation CLI acceptance
 
-Stage 10 terminal work is in progress, 2026-12-07. Formation web passed its
-preceding checkpoint, including a browser on Buran. This record follows
-`DIRECTIVES/PLANS/FORMATION_CLI.md` and does not close that plan or the full goal.
+Stage 10 terminal acceptance passed, 2026-12-07, including actual-service and
+native remote-client qualification. Formation web passed its preceding checkpoint.
+This record follows `DIRECTIVES/PLANS/FORMATION_CLI.md`. Final reconciliation of
+all twelve plans and the six-client clean-deployment validation remain open.
 
 | Plan item | Current evidence | Remaining acceptance |
 | --- | --- | --- |
-| Board and Projects | Typed Project, board and lane records consume the web response fixture. All thirteen statuses retain their exact labels in six lanes. The board controller cancels superseded reads, rejects an old project/endpoint reply, retains selection and timestamp on page failure, rejects a mismatched snapshot and preserves a selected Task when it moves lanes. Pages request at most twenty-five cards; each lane retains one current page and at most sixty-four prior cursors. The installed binary now renders wide lane columns and a narrow single lane, with keyboard/mouse selection, paging, combined assignment filters, Project search/detail/board selection and resize during delayed reads. | Actual-service and final integrated qualification. |
-| Task reader | Typed records retain original/effective payloads, immutable role assignments, unknown hosts, separate stop request/confirmation, linked successor and exact submission/finding/correction references. The fixture preserves different role labels when one agent acts as Tester and Fixer. The installed reader displays payloads, attachments, role pairs, exact status and saved phase. Revision-pinned history, bounded entry lookup, corrections, successor navigation and reader anchors passed the PTY history checkpoint below. | Actual-service Task history and cross-client same-snapshot qualification. |
-| Reports and Commander | The web report fixture deserializes with the two-Task cohort, two-hour median, seven daily buckets and independent status totals. Null drill-down fields are omitted from encoded filters. Interactive Reports and Commander now passed the installed-client checkpoint below, including keyboard/pointer Task IDs against the browser handlers. | Actual-service report integration and same-snapshot comparison with the running web client. |
-| Config and release | The installed executable uses the shared HTTPS client, service/version guards, connection/profile form, themes, keyboard/mouse input and terminal lifecycle. The navigation journeys issued GET requests only and checked terminal restoration. The service-local Config form now passed the checkpoint below, including conflict recovery, exact retries, verified readback and dirty departure. | Actual-service/web Config conflict, actual-service remote integration and final integrated request traces. |
+| Board and Projects | Typed Project, board and lane records consume the web response fixture. All thirteen statuses retain their exact labels in six lanes. The board controller cancels superseded reads, rejects an old project/endpoint reply, retains selection and timestamp on page failure, rejects a mismatched snapshot and preserves a selected Task when it moves lanes. Pages request at most twenty-five cards; each lane retains one current page and at most sixty-four prior cursors. The installed binary now renders wide lane columns and a narrow single lane, with keyboard/mouse selection, paging, combined assignment filters, Project search/detail/board selection and resize during delayed reads. Actual-service Project and board navigation also passed locally and on Buran. | Final integrated qualification. |
+| Task reader | Typed records retain original/effective payloads, immutable role assignments, unknown hosts, separate stop request/confirmation, linked successor and exact submission/finding/correction references. The fixture preserves different role labels when one agent acts as Tester and Fixer. The installed reader displays payloads, attachments, role pairs, exact status and saved phase. Revision-pinned history, bounded entry lookup, corrections, successor navigation and reader anchors passed the PTY history checkpoint below. Actual-service initial submission, two fixes, their findings and final Done passed locally and on Buran. | Final integrated qualification. |
+| Reports and Commander | The web report fixture deserializes with the two-Task cohort, two-hour median, seven daily buckets and independent status totals. Null drill-down fields are omitted from encoded filters. Interactive Reports and Commander passed the fixture and actual-service checkpoints below. The running webapp and CLI returned the same report and Task IDs at one snapshot. | Final integrated qualification. |
+| Config and release | The installed executable uses the shared HTTPS client, service/version guards, connection/profile form, themes, keyboard/mouse input and terminal lifecycle. Fixture release checks passed. Actual web-vs-CLI Config conflict, retained draft, fresh review, readback and restoration passed; Buran's native binary completed real-service reads with only GET requests. | Final integrated request traces and clean-deployment validation. |
 
 `frontend/tests/export_formation_fixture.mjs` reads the browser response handlers
 directly, without a browser or service, and writes
@@ -227,3 +228,47 @@ suspend records are under `/srv/build/wingman-implementation/formation-cli-remot
 including `build.json`, `build.log`, `suspend-qualification.json` and the returned
 terminal captures. Owned fixture processes and the reverse forward were closed;
 the isolated remote build and evidence remain available for review.
+
+
+The actual-service checkpoint passed with `formation_live_acceptance.py` and
+the installed binary. A fresh disposable database ran all migrations and actual
+File Store, Formation and two Hangar processes. The six real OpenCode turns
+produced initial submission, findings, fix, findings, fix and Done. Backend
+assertions verified six Conversation inputs, six results, their Formation links,
+and exact immutable bytes `VALUE=1`, `VALUE=2` and `VALUE=3`, each with a newline.
+The nodes have separate SSH/hostname/workspace namespaces on one physical host.
+
+With every webapp still shut down, the terminal opened the Project and board,
+read entries 3/5/7/9/11/13 with the correct acting roles and stored hashes, followed
+Done's reference to fix entry eleven, selected historical revision five, and
+returned to current revision thirteen. Reports displayed one Done Task and
+rounded its 86.534467-second median to 1m 27s. The daily drill-down opened that
+same Task, and Commander was readable. This phase issued only GET requests.
+
+Formation web then started at its own HTTPS origin and path prefix. Its report
+response exactly matched the terminal's captured report, including snapshot,
+as-of time, daily buckets, median and current status totals. Both daily links
+opened Task `01a24df0-1d7d-78d3-81d4-8da77bfc350c`. The webapp applied concurrency
+ten while the terminal held a reviewed draft twelve at revision one. The CLI's
+write received 412, retained twelve, read ten and required a new review. Apply
+then read back twelve at revision three; restoring the original setting read
+back revision four. Its only writes were three Config PATCH attempts: 412, 200,
+200. The browser trace records its own explicit Config mutation separately.
+
+Buran's previously built Darwin arm64 binary then repeated the same actual Task
+reader, historical revision, immutable handoffs, report drill-down and Commander
+journey. Its eighteen observed requests were GETs. It checked Formation metadata
+and version `wingman-formation 0.1.0`, with verified HTTPS through a loopback-only
+SSH reverse forward. No other CLI executable was included in its test PATH.
+Both local and remote clients restored terminal modes on exit.
+
+Evidence is under
+`/srv/build/wingman-implementation/formation-cli-live-g6w9iset/`: top-level
+`qualification.json`, `review/qualification.json`, terminal captures and
+`cli/requests.json`, `cli/browser.json`, `cli/browser-trace.zip`,
+`cli/same-snapshot-web.png`, and `remote/result/qualification.json` with its
+captures and `remote/requests.json`. Owned services, model threads, namespaces,
+database, browser and reverse forward closed successfully. Buran's public
+certificate and terminal evidence remain in
+`/tmp/wingman-formation-live.qj2MJJ`. This qualifies a remote client on a second
+physical computer; the agent runtimes remain on one physical computer.
