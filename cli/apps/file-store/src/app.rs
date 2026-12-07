@@ -239,7 +239,10 @@ impl App {
                 self.client = Some(client.clone());
                 let sender = self.sender.clone();
                 let generation = self.connection_generation;
-                self.status = "Connecting…".into();
+                self.status = self.observation().map_or_else(
+                    || "Connecting…".into(),
+                    |time| format!("Reconnecting · as of {time}"),
+                );
                 self.connection_read = Some(tokio::spawn(async move {
                     let result = client.connect().await;
                     let _ = sender.send(Message::Connected(generation, result)).await;
@@ -408,7 +411,10 @@ impl App {
             return;
         }
         self.loading = true;
-        self.status = "Loading catalog… Existing view retained.".into();
+        self.status = self.observation().map_or_else(
+            || "Loading catalog…".into(),
+            |time| format!("Loading catalog… as of {time}"),
+        );
         let generation = self.catalog_generation;
         let sender = self.sender.clone();
         self.catalog_read = Some(tokio::spawn(async move {
@@ -476,14 +482,18 @@ impl App {
         }));
     }
 
-    fn reconnect_after(&mut self, error: &anyhow::Error) {
-        self.meta = None;
-        let observed = match self.section {
+    fn observation(&self) -> Option<&str> {
+        match self.section {
             0 => self.files.as_ref().map(|page| page.as_of.as_str()),
             2 => self.commander.as_ref().map(|view| view.as_of.as_str()),
             _ => None,
-        };
-        let stale = observed
+        }
+    }
+
+    fn reconnect_after(&mut self, error: &anyhow::Error) {
+        self.meta = None;
+        let stale = self
+            .observation()
             .map(|time| format!(" · as of {time}"))
             .unwrap_or_default();
         self.error = Some(format!("Reconnecting{stale} · r Retry · {error:#}"));
@@ -541,7 +551,10 @@ impl App {
                 match result {
                     Ok(meta) => {
                         self.retry_at = None;
-                        self.status = format!("Connected · {}", meta.server_time);
+                        self.status = self.observation().map_or_else(
+                            || format!("Connected · {}", meta.server_time),
+                            |time| format!("Refreshing · as of {time}"),
+                        );
                         self.meta = Some(meta);
                         self.refresh(false);
                     }
