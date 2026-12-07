@@ -165,7 +165,13 @@ pub struct FilterChoices {
     pub statuses: Vec<CodeChoice>,
 }
 #[derive(Clone, Debug, Deserialize)]
+pub struct SelectedPage {
+    pub lane: LaneCode,
+    pub cursor: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize)]
 pub struct Board {
+    pub selected_page: Option<SelectedPage>,
     pub as_of: String,
     pub snapshot: String,
     pub lanes: Vec<Lane>,

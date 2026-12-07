@@ -74,6 +74,15 @@ def main():
             terminal.wait("Queued audit 063")
             terminal.send("\x1b[5~")
             terminal.wait("Queued audit 037")
+            terminal.send("r")
+            deadline = time.monotonic() + 5
+            while not any("cursor=selected" in row["path"] for row in server.records()):
+                terminal.pump()
+                assert time.monotonic() < deadline, "Refresh did not fetch the selected page"
+            terminal.wait("Queued audit 037")
+            terminal.send("\r")
+            terminal.wait_wrapped("Task: " + uuid(137))
+            terminal.send("\x1b")
             filter_values(terminal, [uuid(1), uuid(1030), "fixer", uuid(31), "", "", "", "", ""])
             terminal.wait("1 Tasks")
             terminal.send("\x1b[C" * 2)

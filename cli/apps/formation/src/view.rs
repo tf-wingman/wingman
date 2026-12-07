@@ -86,7 +86,10 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         .error
         .as_deref()
         .or(match app.section {
-            Section::Board => app.board.error.as_deref(),
+            Section::Board => app.board.error.as_deref().or(app
+                .board
+                .selection_removed
+                .then_some("Selected Task is no longer on this board.")),
             Section::Projects => app.projects.error.as_deref(),
             Section::Reports | Section::Commander => app.analytics.error.as_deref(),
             Section::Config => app.configuration.error.as_deref(),

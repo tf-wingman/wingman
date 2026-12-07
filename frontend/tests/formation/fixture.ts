@@ -388,7 +388,8 @@ export async function fixture(page: Page) {
           state.snapshots.set(snapshot, structuredClone(state.records));
         const rows = state.snapshots.get(snapshot)!;
         const filters = new URLSearchParams(query);
-        for (const key of ["snapshot", "cursor", "limit"]) filters.delete(key);
+        for (const key of ["snapshot", "cursor", "limit", "selected_task_id"])
+          filters.delete(key);
         const limit = Number(query.get("limit") || 50);
         if (limit > 100) throw new Error("Unbounded client page");
         if (
@@ -416,6 +417,8 @@ export async function fixture(page: Page) {
               ),
             ).values(),
           ];
+          let selectedPage: { lane: string; cursor: string | null } | null =
+            null;
           const value: Board = {
             as_of: observed,
             snapshot,
@@ -444,6 +447,20 @@ export async function fixture(page: Page) {
                 .map((row) => row.card);
               const params = new URLSearchParams(filters);
               params.set("lane", code);
+              const index = selected.findIndex(
+                (row) => row.id === query.get("selected_task_id"),
+              );
+              if (index >= 0) {
+                const offset = index - (index % limit);
+                const cursor = offset ? `selected ${state.sequence++}` : null;
+                if (cursor)
+                  cursors.set(cursor, {
+                    snapshot,
+                    offset,
+                    filter: filterIdentity(params),
+                  });
+                selectedPage = { lane: code, cursor };
+              }
               return {
                 code,
                 label,
@@ -452,7 +469,7 @@ export async function fixture(page: Page) {
               };
             }),
           };
-          body = value;
+          body = { ...value, selected_page: selectedPage };
         }
       }
     } else if (path.startsWith("tasks/")) {
