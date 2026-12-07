@@ -91,6 +91,7 @@ class ThreadLossReporter:
                 self.settings.formation_url,
                 "formation",
                 ca_file=self.settings.tls.ca_file,
+                allow_insecure_http=self.settings.allow_insecure_http,
                 transport=self.transport,
             ) as peer:
                 accepted = await asyncio.gather(*(self.submit(peer, row) for row in rows))

@@ -53,6 +53,7 @@ class AttachmentCache:
                 self.settings.file_store_url,
                 "file_store",
                 ca_file=self.settings.tls.ca_file,
+                allow_insecure_http=self.settings.allow_insecure_http,
                 transport=self.transport,
             ) as peer:
                 for expected, destination in missing.items():

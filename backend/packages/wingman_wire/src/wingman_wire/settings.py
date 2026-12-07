@@ -4,12 +4,12 @@ import os
 import tomllib
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, PrivateAttr, SecretStr, ValidationInfo, model_validator
 
 from wingman_wire.models import Service, WebBases, WireModel
+from wingman_wire.transport import validate_api_url
 
 
 class DatabaseSettings(WireModel):
@@ -66,6 +66,8 @@ class ChatAccountSettings(WireModel):
 
 
 class Settings(WireModel):
+    _allow_insecure_http: bool = PrivateAttr(default=False)
+
     service: Service
     deployment_id: UUID
     deployment_label: str
@@ -94,8 +96,13 @@ class Settings(WireModel):
     commander_handles: dict[str, str] = Field(default_factory=dict)
     chat_accounts: list[ChatAccountSettings] = Field(default_factory=list)
 
+    @property
+    def allow_insecure_http(self) -> bool:
+        return self._allow_insecure_http
+
     @model_validator(mode="after")
-    def validate_scope(self):
+    def validate_scope(self, info: ValidationInfo):
+        self._allow_insecure_http = bool((info.context or {}).get("allow_insecure_http", False))
         if self.chat_accounts and self.service != "hangar":
             raise ValueError("Only Hangar configures chat accounts")
         identities = [
@@ -104,19 +111,12 @@ class Settings(WireModel):
         recipients = [(account.instance_id, account.platform) for account in self.chat_accounts]
         if len(set(identities)) != len(identities) or len(set(recipients)) != len(recipients):
             raise ValueError("Each agent needs its own account on each configured platform")
-        if self.https_base:
-            endpoint = urlsplit(self.https_base)
-            if (
-                endpoint.scheme != "https"
-                or not endpoint.hostname
-                or endpoint.username is not None
-                or endpoint.password is not None
-                or endpoint.query
-                or endpoint.fragment
-            ):
-                raise ValueError(
-                    "https_base requires an HTTPS endpoint without credentials or query"
-                )
+        for key in ("https_base", "formation_url", "file_store_url"):
+            if value := getattr(self, key):
+                try:
+                    validate_api_url(value, allow_insecure_http=self.allow_insecure_http)
+                except ValueError as error:
+                    raise ValueError(f"{key}: {error}") from error
         for value in (self.api_prefix, self.path_prefix):
             if value and (not value.startswith("/") or value.endswith("/")):
                 raise ValueError("URL prefixes must start with / and have no trailing /")
@@ -129,9 +129,13 @@ class Settings(WireModel):
         return self
 
 
-def load_settings(path: Path, expected_service: Service) -> Settings:
+def load_settings(
+    path: Path, expected_service: Service, *, allow_insecure_http: bool = False
+) -> Settings:
     with path.open("rb") as source:
-        settings = Settings.model_validate(tomllib.load(source))
+        settings = Settings.model_validate(
+            tomllib.load(source), context={"allow_insecure_http": allow_insecure_http}
+        )
     if settings.service != expected_service:
         raise ValueError(f"Expected {expected_service} deployment configuration")
     return settings

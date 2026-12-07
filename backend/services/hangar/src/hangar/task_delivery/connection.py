@@ -20,6 +20,7 @@ from wingman_wire.protocol import (
     Registered,
     Stop,
 )
+from wingman_wire.transport import websocket_url
 
 from hangar.task_delivery.admission import accept_start
 from hangar.task_delivery.notice import accept_notice
@@ -285,14 +286,23 @@ class FormationConnection:
         while True:
             try:
                 async with ServiceClient(
-                    self.settings.formation_url, "formation", ca_file=self.settings.tls.ca_file
+                    self.settings.formation_url,
+                    "formation",
+                    ca_file=self.settings.tls.ca_file,
+                    allow_insecure_http=self.settings.allow_insecure_http,
                 ) as service:
-                    url = str(
-                        service.http.base_url.join(
-                            f"runtime/nodes/{self.settings.node_id}/connection"
-                        ).copy_with(scheme="wss")
+                    url = websocket_url(
+                        str(
+                            service.http.base_url.join(
+                                f"runtime/nodes/{self.settings.node_id}/connection"
+                            )
+                        )
                     )
-                    context = ssl.create_default_context(cafile=self.settings.tls.ca_file)
+                    context = (
+                        ssl.create_default_context(cafile=self.settings.tls.ca_file)
+                        if url.startswith("wss://")
+                        else None
+                    )
                     async with connect(
                         url, ssl=context, max_size=8 * 1024 * 1024, close_timeout=3
                     ) as socket:

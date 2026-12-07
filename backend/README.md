@@ -33,6 +33,14 @@ checks, beneath that prefix. The API then lives at `<path_prefix>/api/v1`.
 OpenAPI and Swagger are at its `/openapi.json` and `/docs` paths.
 Liveness and readiness use `<path_prefix>/health/live` and `/health/ready`.
 
+For an HTTP deployment, omit the TLS certificate/key and explicitly pass
+`--allow-insecure-http` to each server command. The flag also permits HTTP
+connections to the other services and `ws://` delivery from Formation. It is
+a startup flag, not a TOML setting. HTTPS connections still verify certificates.
+Without the flag, the server entry points require a TLS certificate/key and
+service clients accept only HTTPS endpoints. A proxy with an HTTP upstream
+also requires this flag on that upstream service.
+
 Each runtime role needs USAGE on its schema and DML on its owned tables.
 Create the roles through your PostgreSQL deployment tooling, then apply grants
 using the deployment connection in `WINGMAN_DATABASE_URL`:

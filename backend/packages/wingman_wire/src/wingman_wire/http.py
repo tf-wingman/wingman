@@ -206,10 +206,17 @@ def run(service: Service, factory: Callable) -> None:
     parser.add_argument(
         "--config", type=Path, default=os.environ.get(f"WINGMAN_{service.upper()}_CONFIG")
     )
+    parser.add_argument(
+        "--allow-insecure-http",
+        action="store_true",
+        help="Allow plaintext HTTP listeners and service connections (HTTPS remains verified)",
+    )
     args = parser.parse_args()
     if args.config is None:
         parser.error("Supply --config or the service-specific configuration environment variable")
-    settings = load_settings(args.config, service)
+    settings = load_settings(args.config, service, allow_insecure_http=args.allow_insecure_http)
+    if not settings.tls.certificate and not args.allow_insecure_http:
+        parser.error("Configure TLS certificate/key or explicitly pass --allow-insecure-http")
     configure_logging()
     uvicorn.run(
         factory(settings, args.config),

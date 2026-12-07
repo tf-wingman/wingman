@@ -45,8 +45,13 @@ class NodeDirectory:
         host = self.settings.ssh_host
         if ":" in host and not host.startswith("["):
             host = f"[{host}]"
+        scheme = (
+            "http"
+            if self.settings.allow_insecure_http and not self.settings.tls.certificate
+            else "https"
+        )
         return self.settings.https_base or (
-            f"https://{host}:{self.settings.port}"
+            f"{scheme}://{host}:{self.settings.port}"
             f"{self.settings.path_prefix}{self.settings.api_prefix}"
         )
 

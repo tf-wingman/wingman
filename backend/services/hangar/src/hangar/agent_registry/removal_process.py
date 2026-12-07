@@ -49,6 +49,7 @@ class RemovalProcess:
             self.settings.formation_url,
             "formation",
             ca_file=self.settings.tls.ca_file,
+            allow_insecure_http=self.settings.allow_insecure_http,
             transport=self.transport,
         ) as peer:
             response = await peer.http.request(

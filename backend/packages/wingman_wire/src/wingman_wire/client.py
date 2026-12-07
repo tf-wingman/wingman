@@ -1,4 +1,4 @@
-"""HTTPS client identity checks for calls across service boundaries."""
+"""Service identity checks with HTTPS by default and explicit HTTP opt-in."""
 
 import ssl
 from pathlib import Path
@@ -7,6 +7,7 @@ import httpx
 
 from wingman_wire import API_MAJOR
 from wingman_wire.models import Meta, Service
+from wingman_wire.transport import validate_api_url
 
 
 class ServiceMismatch(ValueError):
@@ -15,10 +16,15 @@ class ServiceMismatch(ValueError):
 
 class ServiceClient:
     def __init__(
-        self, base_url: str, service: Service, *, ca_file: Path | None = None, transport=None
+        self,
+        base_url: str,
+        service: Service,
+        *,
+        ca_file: Path | None = None,
+        transport=None,
+        allow_insecure_http: bool = False,
     ):
-        if not base_url.startswith("https://"):
-            raise ValueError("Service endpoints require HTTPS")
+        base_url = validate_api_url(base_url, allow_insecure_http=allow_insecure_http)
         self.service = service
         self.http = httpx.AsyncClient(
             base_url=base_url.rstrip("/") + "/",

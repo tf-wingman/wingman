@@ -4,7 +4,6 @@ import getpass
 import socket
 from datetime import datetime
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
@@ -13,6 +12,7 @@ from wingman_wire import API_MAJOR
 from wingman_wire.client import ServiceClient, ServiceMismatch
 from wingman_wire.errors import ApiError
 from wingman_wire.models import Actor, WireModel
+from wingman_wire.transport import validate_api_url
 
 from hangar.agent_registry.ssh import HOST, USER, HostKey, SSHPreflight
 
@@ -29,17 +29,8 @@ class ProbeRequest(WireModel):
     @field_validator("https_base")
     @classmethod
     def validate_endpoint(cls, value):
-        parts = urlsplit(value)
-        if (
-            parts.scheme != "https"
-            or not parts.hostname
-            or parts.username is not None
-            or parts.password is not None
-            or parts.query
-            or parts.fragment
-        ):
-            raise ValueError("Use an HTTPS API base without credentials, query or fragment")
-        return value.rstrip("/")
+        # Request parsing checks URL shape; the owning node enforces its startup policy.
+        return validate_api_url(value, allow_insecure_http=True)
 
     @model_validator(mode="after")
     def validate_identity(self):
@@ -98,6 +89,12 @@ class NodePreflight:
         self.http_transport = http_transport
 
     async def inspect(self, request: ProbeRequest, *, pinned: HostKey | None = None):
+        try:
+            validate_api_url(
+                request.https_base, allow_insecure_http=self.settings.allow_insecure_http
+            )
+        except ValueError as error:
+            raise ApiError(422, "invalid_node_endpoint", str(error)) from error
         keys = await self.ssh.scan(request.host, request.port)
         key = pinned or next(
             (key for key in keys if key.fingerprint == request.approved_fingerprint), keys[0]
@@ -121,6 +118,7 @@ class NodePreflight:
                 request.https_base,
                 "hangar",
                 ca_file=self.settings.tls.ca_file,
+                allow_insecure_http=self.settings.allow_insecure_http,
                 transport=self.http_transport,
             ) as peer:
                 response = await peer.http.get("node-identity")

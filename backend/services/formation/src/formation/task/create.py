@@ -44,7 +44,10 @@ async def check_files(settings, attachments):
         raise ApiError(503, "file_store_unavailable", "Configure File Store before attaching files")
     try:
         async with ServiceClient(
-            settings.file_store_url, "file_store", ca_file=settings.tls.ca_file
+            settings.file_store_url,
+            "file_store",
+            ca_file=settings.tls.ca_file,
+            allow_insecure_http=settings.allow_insecure_http,
         ) as peer:
             for attachment in attachments:
                 response = await peer.http.get(f"files/{attachment.hash}")

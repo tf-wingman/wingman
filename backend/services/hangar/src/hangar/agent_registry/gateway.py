@@ -37,6 +37,7 @@ class NodeGateway:
                 node["https_base"],
                 "hangar",
                 ca_file=self.settings.tls.ca_file,
+                allow_insecure_http=self.settings.allow_insecure_http,
                 transport=self.transport,
             ) as peer:
                 if (
