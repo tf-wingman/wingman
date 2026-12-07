@@ -12,7 +12,8 @@ measurement coverage. Each terminal client runs independently of its webapp.
 
 `wingman-formation` provides the read-only board, Project search/detail, Task
 payloads, immutable roles, revision-pinned history, Reports, Commander, remote
-Config and connection/profile settings. Its release qualification is in progress.
+Config and connection/profile settings. Fixture-based terminal release checks
+have passed; actual-service and final integration qualification remain in progress.
 
 ## Install and connect
 
@@ -236,3 +237,22 @@ This uses the browser Config handlers over HTTPS to qualify conflicts, uncertain
 writes, stale/wrong-target readback, missing preconditions, dirty departure and
 terminal restoration. A conflict involving the running webapp and actual service
 still belongs to live integration acceptance.
+
+
+Formation's terminal release check runs at 80 by 24 and 160 by 48 against
+10,000 server-side Tasks. It measures input latency under 500 ms API delay and
+30-second idle output, sweeps lane pages beyond the cursor-history bound, and
+covers all six themes at four color depths, attached tmux, suspend/resume,
+connection recovery and shell restoration on handled failure or termination.
+It uses the browser response handlers without any webapp running.
+
+```sh
+uv run --python 3.15 --script cli/tests/formation_terminal_release.py --binary /path/to/wingman-formation --report-directory /tmp/wingman-formation-release
+uv run --python 3.15 --script cli/tests/formation_suspend_acceptance.py --binary /path/to/wingman-formation --report-directory /tmp/wingman-formation-suspend
+```
+
+The smaller suspend regression checks resize with an active asynchronous input
+reader, external SIGTSTP and Ctrl-Z at both widths. Its optional `--base` and
+`--ca-file` arguments let a separately installed client exercise that same
+controlled fixture from another computer. Buran's native macOS build passed it
+through verified HTTPS; that is separate from real Formation-service acceptance.

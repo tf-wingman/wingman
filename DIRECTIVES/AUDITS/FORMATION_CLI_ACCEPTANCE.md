@@ -6,10 +6,10 @@ preceding checkpoint, including a browser on Buran. This record follows
 
 | Plan item | Current evidence | Remaining acceptance |
 | --- | --- | --- |
-| Board and Projects | Typed Project, board and lane records consume the web response fixture. All thirteen statuses retain their exact labels in six lanes. The board controller cancels superseded reads, rejects an old project/endpoint reply, retains selection and timestamp on page failure, rejects a mismatched snapshot and preserves a selected Task when it moves lanes. Pages request at most twenty-five cards; each lane retains one current page and at most sixty-four prior cursors. The installed binary now renders wide lane columns and a narrow single lane, with keyboard/mouse selection, paging, combined assignment filters, Project search/detail/board selection and resize during delayed reads. | Live service, 10,000-record, complete theme/depth and performance qualification. |
+| Board and Projects | Typed Project, board and lane records consume the web response fixture. All thirteen statuses retain their exact labels in six lanes. The board controller cancels superseded reads, rejects an old project/endpoint reply, retains selection and timestamp on page failure, rejects a mismatched snapshot and preserves a selected Task when it moves lanes. Pages request at most twenty-five cards; each lane retains one current page and at most sixty-four prior cursors. The installed binary now renders wide lane columns and a narrow single lane, with keyboard/mouse selection, paging, combined assignment filters, Project search/detail/board selection and resize during delayed reads. | Actual-service and final integrated qualification. |
 | Task reader | Typed records retain original/effective payloads, immutable role assignments, unknown hosts, separate stop request/confirmation, linked successor and exact submission/finding/correction references. The fixture preserves different role labels when one agent acts as Tester and Fixer. The installed reader displays payloads, attachments, role pairs, exact status and saved phase. Revision-pinned history, bounded entry lookup, corrections, successor navigation and reader anchors passed the PTY history checkpoint below. | Actual-service Task history and cross-client same-snapshot qualification. |
 | Reports and Commander | The web report fixture deserializes with the two-Task cohort, two-hour median, seven daily buckets and independent status totals. Null drill-down fields are omitted from encoded filters. Interactive Reports and Commander now passed the installed-client checkpoint below, including keyboard/pointer Task IDs against the browser handlers. | Actual-service report integration and same-snapshot comparison with the running web client. |
-| Config and release | The installed executable uses the shared HTTPS client, service/version guards, connection/profile form, themes, keyboard/mouse input and terminal lifecycle. The navigation journeys issued GET requests only and checked terminal restoration. The service-local Config form now passed the checkpoint below, including conflict recovery, exact retries, verified readback and dirty departure. | Actual-service/web Config conflict, real-service/remote integration, complete suspend/performance/theme qualification and final request traces. |
+| Config and release | The installed executable uses the shared HTTPS client, service/version guards, connection/profile form, themes, keyboard/mouse input and terminal lifecycle. The navigation journeys issued GET requests only and checked terminal restoration. The service-local Config form now passed the checkpoint below, including conflict recovery, exact retries, verified readback and dirty departure. | Actual-service/web Config conflict, actual-service remote integration and final integrated request traces. |
 
 `frontend/tests/export_formation_fixture.mjs` reads the browser response handlers
 directly, without a browser or service, and writes
@@ -170,3 +170,60 @@ the shared browser response handler; a conflict with an actual running web clien
 against Formation remains an integration check. Physical remote access, 10,000
 records, complete theme/depth, suspend/tmux, latency, idle/cache measurements and
 final integrated validation are still open.
+
+
+The terminal release checkpoint passed, including all four functional journeys
+again after the shared terminal fixes. The Rust workspace passed eighty-seven
+tests and Clippy with warnings denied. Ruff, affected ESLint and the unchanged
+wire-fixture drift check also passed. This closes the fixture-based terminal
+scale, theme/depth, idle, latency, tmux, suspend and restoration gates. Actual
+Formation-service and final integrated qualification remain open.
+
+The complete release command used 10,000 server-side Tasks and 500 ms simulated
+API delay. At 80 by 24 and 160 by 48, p95 local input-to-paint was 39.93 ms and
+39.59 ms. Attached tmux measured 39.58 ms, below the 50 ms target. Both regular
+board views emitted zero bytes in thirty-second idle observations. The narrow
+Task history also emitted zero bytes for thirty seconds while unchanged head
+polls continued. Eighty forward lane pages and recovery beyond sixty-four saved
+cursors retained bounded windows. Responses contained at most twenty-five items;
+RSS grew 32 KiB and 52 KiB between pages ten and eighty in the two regular runs.
+The independent board regression exercised one hundred pages, capped prior
+cursors at sixty-four and restored the initial snapshot window.
+
+All twenty-four theme/depth combinations exercised Board, Task history, Reports,
+Config, its edit form and Commander with keyboard input. The isolated attached
+tmux run forwarded a card click, retained Task selection through resize,
+suspended the foreground CLI and resumed it with `fg`, then returned to the
+shell. Its test shell disables startup files, history and line editing so the
+observed terminal modes belong to the explicit job-control sequence. Raw mode,
+echo, cursor, paste, mouse and alternate-screen restoration passed for ordinary
+exit, Ctrl-C, SIGTERM, an invalid-theme error and suspend/resume. Every service
+request in the release trace was GET.
+
+The run reproduced a real resume failure after resize. Ratatui's `clear()` queried
+the cursor while Crossterm's asynchronous event reader was waiting, causing a
+cursor-position timeout. The shared full-screen session now repaints through
+viewport resize without a synchronous cursor query. The targeted regression
+first reproduced the failure and then passed external SIGTSTP and Ctrl-Z at both
+widths. All four functional journeys passed with that correction.
+
+Native remote qualification also passed on Buran, Darwin arm64. The CLI was built
+from committed production source in `/tmp/wingman-formation-cli.5DPvd3`, using its
+existing rustup-managed Rust 1.100.0 toolchain. Only the Formation executable was
+installed there. It read the Atlantis-hosted controlled fixture over verified
+HTTPS through a loopback-only SSH reverse forward. Both widths passed resize,
+external SIGTSTP, Ctrl-Z, stopped-process shell modes and resumed input. This
+exercised macOS's native signal eighteen; Atlantis uses signal twenty. All three
+CLI clients now obtain that signal from the platform rather than hard-coding it.
+This remote result qualifies the fixture-backed native client, not actual
+Formation service integration or two physical agent-runtime hosts.
+
+Release evidence is under
+`/srv/build/wingman-implementation/formation-cli-release/`: `qualification.json`,
+`run.log`, regular and tmux captures, all twenty-four `.txt`/`.ansi` theme captures
+and `fixture/requests.jsonl`. The focused regression is under
+`/srv/build/wingman-implementation/formation-cli-suspend/`. Native build and remote
+suspend records are under `/srv/build/wingman-implementation/formation-cli-remote/`,
+including `build.json`, `build.log`, `suspend-qualification.json` and the returned
+terminal captures. Owned fixture processes and the reverse forward were closed;
+the isolated remote build and evidence remain available for review.
