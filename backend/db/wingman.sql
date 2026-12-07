@@ -322,7 +322,8 @@ CREATE TABLE hangar.coding_tool (
 INSERT INTO hangar.coding_tool (id, code) VALUES
     (1, 'opencode'),
     (2, 'codex'),
-    (3, 'claude_code');
+    (3, 'claude_code'),
+    (4, 'antigravity');
 
 
 INSERT INTO hangar.schema_revision (revision) VALUES (2);
@@ -2853,3 +2854,6 @@ CREATE VIEW formation.follower_notice AS
 
 
 INSERT INTO formation.schema_revision (revision) VALUES (20);
+
+
+INSERT INTO hangar.schema_revision (revision) VALUES (26);
