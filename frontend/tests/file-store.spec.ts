@@ -83,6 +83,33 @@ test("large catalog stays paged and truncated preview preserves the original", a
   expect(await readFile((await downloaded.path())!, "utf8")).toBe(contract);
 });
 
+test("attachment names stay with their object when selecting another row", async ({
+  page,
+}) => {
+  for (const filename of ["ledger.csv", "opening-balances.csv"]) {
+    await page.goto(
+      `files/${ledgerHash}?availability=available&filename=${filename}`,
+    );
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download original" }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe(filename);
+    expect(await readFile((await download.path())!, "utf8")).toBe(ledger);
+  }
+  await page.locator(`a.filename[href*="${contractHash}"]`).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/files/${contractHash}\\?availability=available$`),
+  );
+  await expect(
+    page.getByRole("heading", { name: "contract.txt", exact: true }),
+  ).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download original" }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("contract.txt");
+  expect(await readFile((await download.path())!, "utf8")).toBe(contract);
+});
+
 test("superseded preview cannot replace the selected file", async ({
   page,
 }) => {

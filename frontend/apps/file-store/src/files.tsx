@@ -401,7 +401,7 @@ export function FilesPage() {
                           <Link
                             className="filename"
                             title={row.display_name}
-                            to={`/files/${row.hash}?${search}`}
+                            to={`/files/${row.hash}?${query}`}
                             state={location.state}
                           >
                             {row.display_name.length > 42

@@ -11,7 +11,7 @@ export function Attachments({ items }: { items: Attachment[] }) {
             <a
               target="_blank"
               rel="noreferrer"
-              href={`${meta.public_web_bases.file_store.replace(/\/$/, "")}/files/${file.hash}`}
+              href={`${meta.public_web_bases.file_store.replace(/\/$/, "")}/files/${file.hash}?filename=${encodeURIComponent(file.filename)}`}
             >
               {file.filename}
             </a>

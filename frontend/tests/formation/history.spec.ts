@@ -133,7 +133,12 @@ test("stop request and confirmation are separate; a historical stop cannot see l
 test("optional external webapps can be offline without changing the local history", async ({
   page,
 }) => {
-  await fixture(page);
+  const state = await fixture(page);
+  const attachments = state.records[8].detail.original_payload.attachments;
+  attachments.push({
+    hash: attachments[0].hash,
+    filename: "Ledger #2 & copy.csv",
+  });
   await page.route(`${endpoint}/meta`, (route) =>
     route.fulfill({
       json: {
@@ -180,9 +185,14 @@ test("optional external webapps can be offline without changing the local histor
   await expect(page.getByLabel("Original payload")).toContainText(
     "Original ledger.csv",
   );
-  await expect(
-    page
-      .getByRole("link", { name: "Original ledger.csv", exact: true })
-      .first(),
-  ).toHaveAttribute("href", "https://files.test/store/files/" + "d".repeat(64));
+  for (const { hash, filename } of attachments) {
+    await expect(
+      page
+        .getByLabel("Original payload")
+        .getByRole("link", { name: filename, exact: true }),
+    ).toHaveAttribute(
+      "href",
+      `https://files.test/store/files/${hash}?filename=${encodeURIComponent(filename)}`,
+    );
+  }
 });
