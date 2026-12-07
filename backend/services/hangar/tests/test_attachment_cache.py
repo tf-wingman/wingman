@@ -16,6 +16,7 @@ from wingman_wire.models import Attachment
 def store(tmp_path, handler):
     settings = SimpleNamespace(
         file_store_url="https://files.test/prefix/api/v1",
+        allow_insecure_http=False,
         tls=SimpleNamespace(ca_file=None),
     )
     requests = []
