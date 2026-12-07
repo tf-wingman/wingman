@@ -645,6 +645,12 @@ impl App {
                 if self.meta.is_none() || self.transfer.is_some() {
                     self.error = Some("Connect first and finish any active transfer.".into());
                 } else if let Some(file) = self.current() {
+                    if !file.available() {
+                        self.error =
+                            Some("Original unavailable. Refresh to check availability.".into());
+                        self.dirty = true;
+                        return;
+                    }
                     let filename = crate::model::download_name(
                         self.active_alias.as_deref().unwrap_or(&file.display_name),
                         &file.hash,

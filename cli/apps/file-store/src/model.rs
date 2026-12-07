@@ -14,6 +14,12 @@ pub struct StoredFile {
     pub availability: String,
 }
 
+impl StoredFile {
+    pub fn available(&self) -> bool {
+        self.availability == "available"
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Alias {
     pub filename: String,

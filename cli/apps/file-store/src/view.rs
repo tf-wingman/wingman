@@ -251,7 +251,7 @@ fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
                             "{} {:>10} {}",
                             padded(&file.display_name, name_width),
                             file.bytes,
-                            if file.availability == "available" {
+                            if file.available() {
                                 "[ready]"
                             } else {
                                 "[missing]"
@@ -288,19 +288,21 @@ fn files(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
         let detail_area = if side_by_side { panes[1] } else { rows[1] };
         app.detail_area = detail_area;
         inspector(frame, app, detail_area, palette);
-        button(
-            frame,
-            app,
-            Rect::new(
-                detail_area.x + 1,
-                detail_area.y,
-                detail_area.width.saturating_sub(2).min(24),
-                1,
-            ),
-            "[d Download original]",
-            Action::Download,
-            palette,
-        );
+        if app.current().is_some_and(|file| file.available()) {
+            button(
+                frame,
+                app,
+                Rect::new(
+                    detail_area.x + 1,
+                    detail_area.y,
+                    detail_area.width.saturating_sub(2).min(24),
+                    1,
+                ),
+                "[d Download original]",
+                Action::Download,
+                palette,
+            );
+        }
         button(
             frame,
             app,
@@ -373,7 +375,9 @@ fn inspector(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette) {
             }
         })
         .unwrap_or_else(|| {
-            if file.media_type == "text/plain" {
+            if !file.available() {
+                "Original unavailable".into()
+            } else if file.media_type == "text/plain" {
                 "Loading bounded text…".into()
             } else {
                 format!(
