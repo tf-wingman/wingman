@@ -123,7 +123,7 @@ def test_outbox_exposes_partial_receipts_and_holds_unknown_writes(chat_client, c
     class Partial:
         calls = 0
 
-        async def send_text(self, dm_id, text, *, request_id):
+        async def send_text(self, dm_id, text, *, request_id, topic_id=None):
             self.calls += 1
             if self.calls == 2:
                 raise TransportError("platform_reply_unconfirmed", uncertain=True)

@@ -137,14 +137,18 @@ class Outgoing:
             ).fetchone()
             if not part or part["id"] != part_id or part["state_id"] != 1 or not part["due"]:
                 return None
-            if message["account_id"] is None:
+            if message["source_message_id"] or message["account_id"] is None:
                 route = await destination(
                     connection,
                     message["instance_id"],
                     source_message_id=message["source_message_id"],
                 )
             else:
-                route = {"account_id": message["account_id"], "dm_id": message["dm_id"]}
+                route = {
+                    "account_id": message["account_id"],
+                    "dm_id": message["dm_id"],
+                    "topic_id": None,
+                }
             adapter = self.adapters.get(route["account_id"])
             if adapter is None:
                 await connection.execute(
@@ -240,12 +244,19 @@ class Outgoing:
             try:
                 if part["kind"] == "text":
                     external_id = await adapter.send_text(
-                        route["dm_id"], part["text"], request_id=part["id"]
+                        route["dm_id"],
+                        part["text"],
+                        request_id=part["id"],
+                        topic_id=route["topic_id"],
                     )
                 else:
                     path = next(item["path"] for item in manifest if item["hash"] == part["hash"])
                     external_id = await adapter.send_file(
-                        route["dm_id"], Path(path), part["filename"], request_id=part["id"]
+                        route["dm_id"],
+                        Path(path),
+                        part["filename"],
+                        request_id=part["id"],
+                        topic_id=route["topic_id"],
                     )
             except asyncio.CancelledError:
                 await asyncio.shield(

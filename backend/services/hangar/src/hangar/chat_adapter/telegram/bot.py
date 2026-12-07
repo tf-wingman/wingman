@@ -1,4 +1,4 @@
-"""DM text/files over the Bot API; credentials never appear in reported errors or logs."""
+"""Telegram chat text and files over the Bot API."""
 
 import asyncio
 from pathlib import PurePosixPath
@@ -18,9 +18,33 @@ def sent_id(result):
     return str(value)
 
 
-def decode(account_id, update):
+def mentions_bot(message, bot_id, usernames):
+    text = message.get("text", message.get("caption", "")).encode("utf-16-le")
+    for entity in message.get("entities", message.get("caption_entities", [])):
+        if entity["type"] == "text_mention" and entity["user"]["id"] == bot_id:
+            return True
+        if entity["type"] == "mention":
+            start = entity["offset"] * 2
+            end = start + entity["length"] * 2
+            handle = text[start:end].decode("utf-16-le")
+            if handle.lower() in usernames:
+                return True
+    return False
+
+
+def decode(account_id, update, *, bot_id=None, usernames=()):
     message = update.get("message")
-    if not message or message.get("chat", {}).get("type") != "private":
+    if not message:
+        return None
+    is_dm = message["chat"]["type"] == "private"
+    if not is_dm and (
+        message["chat"]["type"] not in ("group", "supergroup")
+        or message.get("sender_chat")
+        or message.get("forward_origin")
+        or message.get("is_automatic_forward")
+        or not bot_id
+        or not mentions_bot(message, bot_id, usernames)
+    ):
         return None
     author = message.get("from") or {}
     if author.get("is_bot") or not author.get("id"):
@@ -48,6 +72,11 @@ def decode(account_id, update):
         account_id=account_id,
         message_id=str(message["message_id"]),
         dm_id=str(message["chat"]["id"]),
+        is_dm=is_dm,
+        mentioned_account_id=None if is_dm else str(bot_id),
+        topic_id=message["message_thread_id"]
+        if not is_dm and message.get("is_topic_message")
+        else None,
         sender_handle=author.get("username") or str(author["id"]),
         text=message.get("text", message.get("caption", "")),
         attachments=attachments,
@@ -57,6 +86,8 @@ def decode(account_id, update):
 class Telegram:
     def __init__(self, token: SecretStr, *, account_id=None, transport=None):
         self.token, self.account_id = token, account_id
+        self.bot_id = None
+        self.usernames = set()
         self.connected = asyncio.Event()
         self.http = httpx.AsyncClient(
             base_url="https://api.telegram.org",
@@ -97,7 +128,13 @@ class Telegram:
         result = await self.call("getMe")
         if not isinstance(result, dict) or not result.get("is_bot") or not result.get("id"):
             raise TransportError("platform_account_mismatch")
-        return str(result["id"])
+        self.bot_id = result["id"]
+        self.usernames = {
+            "@" + name.lower()
+            for name in [result.get("username"), *result.get("active_usernames", [])]
+            if name
+        }
+        return str(self.bot_id)
 
     async def listen(self, accept, *, cursor=None, checkpoint=None):
         while True:
@@ -111,7 +148,9 @@ class Telegram:
             receipts = []
             try:
                 for update in updates:
-                    message = decode(self.account_id, update)
+                    message = decode(
+                        self.account_id, update, bot_id=self.bot_id, usernames=self.usernames
+                    )
                     pending = asyncio.ensure_future(accept(message)) if message else None
                     receipts.append((int(update["update_id"]) + 1, pending))
                 for following, pending in receipts:
@@ -157,15 +196,21 @@ class Telegram:
             path.unlink(missing_ok=True)
             raise
 
-    async def send_text(self, dm_id, text, *, request_id=None):
-        result = await self.call("sendMessage", data={"chat_id": dm_id, "text": text}, writing=True)
+    async def send_text(self, dm_id, text, *, request_id=None, topic_id=None):
+        data = {"chat_id": dm_id, "text": text}
+        if topic_id is not None:
+            data["message_thread_id"] = topic_id
+        result = await self.call("sendMessage", data=data, writing=True)
         return sent_id(result)
 
-    async def send_file(self, dm_id, path, filename, *, request_id=None):
+    async def send_file(self, dm_id, path, filename, *, request_id=None, topic_id=None):
+        data = {"chat_id": dm_id}
+        if topic_id is not None:
+            data["message_thread_id"] = topic_id
         with path.open("rb") as source:
             result = await self.call(
                 "sendDocument",
-                data={"chat_id": dm_id},
+                data=data,
                 files={"document": (filename, source)},
                 writing=True,
             )

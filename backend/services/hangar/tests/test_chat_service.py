@@ -51,11 +51,11 @@ class Bus:
                 await bus.file_release.wait()
                 path.write_bytes(bus.content)
 
-            async def send_text(self, dm_id, text, *, request_id):
+            async def send_text(self, dm_id, text, *, request_id, topic_id=None):
                 bus.sent.append((config.platform, dm_id, text, request_id))
                 return str(len(bus.sent))
 
-            async def send_file(self, dm_id, path, filename, *, request_id):
+            async def send_file(self, dm_id, path, filename, *, request_id, topic_id=None):
                 raise AssertionError("The test agent returned only text")
 
             async def close(self):

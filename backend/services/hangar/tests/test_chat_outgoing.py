@@ -30,7 +30,7 @@ class Sink:
         self.release = asyncio.Event()
         self.release.set()
 
-    async def send_text(self, dm_id, text, *, request_id):
+    async def send_text(self, dm_id, text, *, request_id, topic_id=None):
         self.calls.append((dm_id, text, request_id))
         self.entered.set()
         await self.release.wait()
@@ -38,7 +38,7 @@ class Sink:
             raise self.failure
         return str(len(self.calls))
 
-    async def send_file(self, dm_id, path, filename, *, request_id):
+    async def send_file(self, dm_id, path, filename, *, request_id, topic_id=None):
         self.calls.append((dm_id, filename, request_id, path.read_bytes()))
         return str(len(self.calls))
 
@@ -308,3 +308,43 @@ async def test_native_timeout_queues_one_safe_reply_without_restarting_the_turn(
         assert len(runtime.client.calls) == 1
     finally:
         await harness.close()
+
+
+async def test_topic_reply_parts_keep_source_after_new_dm_and_another_topic(
+    chat_output, administrator
+):
+    from urllib.parse import parse_qs
+
+    from hangar.chat_adapter.telegram import Telegram
+    from pydantic import SecretStr
+
+    data = chat_output
+    message = incoming(data.telegram).model_copy(
+        update={"is_dm": False, "mentioned_account_id": "tg-bot", "dm_id": "-101", "topic_id": 8}
+    )
+    first = await receive(data.job.database, data.settings, message)
+    direct = await data.output("a" * 2001, source=first["id"])
+    await receive(data.job.database, data.settings, incoming(data.discord, sender="owner_discord"))
+    await receive(
+        data.job.database,
+        data.settings,
+        message.model_copy(update={"message_id": "2", "topic_id": 9}),
+    )
+    followup = await data.output("Private follow-up")
+    sent = []
+
+    def post(request):
+        sent.append(parse_qs(request.content.decode()))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": len(sent)}})
+
+    bot = Telegram(SecretStr("fake"), transport=httpx.MockTransport(post))
+    data.outbox.adapters[data.telegram] = bot
+    try:
+        await data.outbox.process(direct)
+        await data.outbox.process(followup)
+        assert [(part["chat_id"], part["message_thread_id"]) for part in sent] == [
+            (["-101"], ["8"])
+        ] * 2
+        assert data.sinks[data.discord].calls[0][:2] == (f"dm-{data.discord}", "Private follow-up")
+    finally:
+        await bot.close()

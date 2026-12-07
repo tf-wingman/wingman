@@ -123,7 +123,7 @@ async def test_identity_and_text_file_sends_use_exact_dm_and_never_log_bot_token
         with caplog.at_level(logging.INFO, logger="httpx"):
             assert await bot.identity() == "123"
             assert await bot.send_text("original-dm", "Exact reply\n🛩") == "456"
-            assert await bot.send_file("original-dm", path, "contract.bin") == "456"
+            assert await bot.send_file("-11", path, "contract.bin", topic_id=45) == "456"
         assert "PRIVATE_TOKEN" not in caplog.text and "[redacted]" in caplog.text
         assert parse_qs(requests[1].content.decode()) == {
             "chat_id": ["original-dm"],
@@ -131,7 +131,8 @@ async def test_identity_and_text_file_sends_use_exact_dm_and_never_log_bot_token
         }
         assert b'filename="contract.bin"' in requests[2].content
         assert b"Exact file bytes\x00" in requests[2].content
-        assert b"original-dm" in requests[2].content
+        assert b"-11" in requests[2].content
+        assert b'name="message_thread_id"\r\n\r\n45' in requests[2].content
     finally:
         await bot.close()
 
@@ -225,3 +226,33 @@ def test_long_replies_split_without_losing_characters_or_exceeding_utf16_limits(
     parts = text_parts(original, 2000)
     assert "".join(parts) == original
     assert all(0 < len(part.encode("utf-16-le")) // 2 <= 2000 for part in parts)
+
+
+def test_explicit_caption_mention_uses_utf16_and_keeps_group_topic():
+    account = uuid4()
+    update = message(
+        chat={"type": "supergroup", "id": -10022},
+        caption="🛩 @WiNgBoT check this",
+        caption_entities=[{"type": "mention", "offset": 3, "length": 8}],
+        document={"file_id": "opaque", "file_name": "notes.txt"},
+        is_topic_message=True,
+        message_thread_id=51,
+    )
+    del update["message"]["text"]
+
+    def parse():
+        return decode(account, update, bot_id=12, usernames={"@wingbot"})
+
+    original = parse()
+    assert (original.dm_id, original.topic_id, original.mentioned_account_id) == (
+        "-10022",
+        51,
+        "12",
+    )
+    assert not original.is_dm and original.attachments[0].remote_id == "opaque"
+    update["message"]["caption_entities"] = [{"type": "text_mention", "user": {"id": 13}}]
+    assert parse() is None
+    update["message"]["caption_entities"][0]["user"]["id"] = 12
+    assert parse() is not None
+    update["message"]["sender_chat"] = {"id": -9}
+    assert parse() is None

@@ -27,7 +27,9 @@ async def publish(database, settings, request, key):
         if not instance:
             raise ApiError(404, "unknown_instance", "Publish through the agent's hosting node")
         if instance["base_group_id"] not in (1, 2):
-            raise ApiError(409, "chat_group_required", "Only Wingman and Coordinator send DMs")
+            raise ApiError(
+                409, "chat_group_required", "Only Wingman and Coordinator send chat messages"
+            )
         if (
             instance["status_id"] not in (2, 3)
             or instance["ended_at"]
@@ -43,7 +45,9 @@ async def publish(database, settings, request, key):
                 )
             ).fetchone()
             if not source:
-                raise ApiError(409, "chat_source_mismatch", "Reply to this agent's original DM")
+                raise ApiError(
+                    409, "chat_source_mismatch", "Reply to this agent's original message"
+                )
         account = await (
             await connection.execute(
                 "SELECT id FROM hangar.chat_account WHERE instance_id=%s LIMIT 1",

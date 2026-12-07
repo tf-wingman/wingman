@@ -273,3 +273,24 @@ async def test_concurrent_admission_and_redelivery_share_one_monotonic_stream(
     assert sorted(row["arrival_sequence"] for row in originals) == list(range(1, 13))
     repeated = await asyncio.gather(*(receive(job.database, settings, item) for item in messages))
     assert repeated == originals
+
+
+async def test_shared_admission_scopes_replay_and_never_sets_private_destination(
+    creation_job, administrator
+):
+    job = creation_job
+    settings, telegram, _ = await accounts(job, administrator)
+    shared = incoming(telegram).model_copy(
+        update={"is_dm": False, "dm_id": "-101", "mentioned_account_id": "tg-bot", "topic_id": 8}
+    )
+    for change in ({"sender_handle": "other"}, {"mentioned_account_id": "wrong"}, {"edited": True}):
+        assert await receive(job.database, settings, shared.model_copy(update=change)) is None
+    first = await receive(job.database, settings, shared)
+    other = await receive(job.database, settings, shared.model_copy(update={"dm_id": "-102"}))
+    assert first["id"] != other["id"] and first["arrival_sequence"] == 1
+    assert await receive(job.database, settings, shared) == first
+    async with job.database.transaction() as connection:
+        with pytest.raises(ApiError, match="Commander DM"):
+            await destination(connection, administrator)
+        route = await destination(connection, administrator, source_message_id=first["id"])
+        assert (route["dm_id"], route["topic_id"]) == ("-101", 8)

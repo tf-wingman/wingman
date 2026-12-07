@@ -13,13 +13,23 @@ from hangar.chat_adapter.inbox import Incoming, RemoteAttachment
 from hangar.chat_adapter.transport import TransportError, protect_platform_logs
 
 
-def decode(account_id, message):
-    if message.channel.type != discord.ChannelType.private or message.author.bot:
+def decode(account_id, message, *, bot_id=None):
+    if message.author.bot or getattr(message, "webhook_id", None):
+        return None
+    is_dm = message.channel.type == discord.ChannelType.private
+    if not is_dm and (
+        not getattr(message, "guild", None)
+        or message.type not in (discord.MessageType.default, discord.MessageType.reply)
+        or bot_id not in message.raw_mentions
+        or not any(user.id == bot_id for user in message.mentions)
+    ):
         return None
     return Incoming(
         account_id=account_id,
         message_id=str(message.id),
         dm_id=str(message.channel.id),
+        is_dm=is_dm,
+        mentioned_account_id=None if is_dm else str(bot_id),
         sender_handle=message.author.name,
         text=message.content,
         attachments=[
@@ -35,6 +45,8 @@ def decode(account_id, message):
 class Gateway(discord.Client):
     def __init__(self, adapter):
         intents = discord.Intents.none()
+        intents.guilds = True
+        intents.guild_messages = True
         intents.dm_messages = True
         super().__init__(intents=intents, max_messages=None)
         self.adapter = adapter
@@ -49,7 +61,9 @@ class Gateway(discord.Client):
         self.adapter.connected.clear()
 
     async def on_message(self, message):
-        if incoming := decode(self.adapter.account_id, message):
+        if incoming := decode(
+            self.adapter.account_id, message, bot_id=self.user.id if self.user else None
+        ):
             if accept := getattr(self.adapter, "accept", None):
                 await accept(incoming)
             else:
@@ -118,7 +132,7 @@ class Discord:
             raise TransportError("platform_file_unavailable") from None
         try:
             channel = await self.client.fetch_channel(channel_id)
-            if channel.type != discord.ChannelType.private:
+            if channel.type != discord.ChannelType.private and not getattr(channel, "guild", None):
                 raise TransportError("platform_file_unavailable")
             message = await channel.fetch_message(message_id)
             attachment = next(
@@ -188,10 +202,14 @@ class Discord:
         except ValueError, TypeError:
             raise TransportError("platform_invalid_reply", uncertain=True) from None
 
-    async def send_text(self, dm_id, text, *, request_id=None):
+    async def send_text(self, dm_id, text, *, request_id=None, topic_id=None):
+        if topic_id is not None:
+            raise TransportError("invalid_chat_destination")
         return await self.post(dm_id, {"content": text}, request_id=request_id)
 
-    async def send_file(self, dm_id, path, filename, *, request_id=None):
+    async def send_file(self, dm_id, path, filename, *, request_id=None, topic_id=None):
+        if topic_id is not None:
+            raise TransportError("invalid_chat_destination")
         return await self.post(dm_id, {}, path=path, filename=filename, request_id=request_id)
 
     async def close(self):

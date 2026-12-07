@@ -195,6 +195,8 @@ async def test_download_retrieves_original_attachment_without_sending_bot_token_
         return httpx.Response(200, content=data if failure is None else b"partial")
 
     bot = adapter(handler)
+    bot.client.channel.type = discord.ChannelType.public_thread
+    bot.client.channel.guild = SimpleNamespace(id=22)
     bot.client.message.attachments = [
         SimpleNamespace(
             id=777 if failure != "removed" else 888,
@@ -217,3 +219,36 @@ async def test_download_retrieves_original_attachment_without_sending_bot_token_
         assert len(requests) == (0 if failure == "removed" else 1)
     finally:
         await bot.close()
+
+
+@pytest.mark.parametrize(
+    "content,mentions,accepted",
+    [
+        ("<@1569672394686070824> help", [1569672394686070824], True),
+        ("<@!1569672394686070824> help", [1569672394686070824], True),
+        ("@everyone", [], False),
+        ("thanks", [1569672394686070824], False),
+        ("<@1569672394686070824>", [], False),
+        ("<@1570907156285358080>", [1570907156285358080], False),
+    ],
+)
+def test_guild_thread_requires_explicit_resolved_mention(content, mentions, accepted):
+    bot_id = 1569672394686070824
+    message = SimpleNamespace(
+        guild=SimpleNamespace(id=22),
+        channel=SimpleNamespace(type=discord.ChannelType.public_thread, id=32),
+        author=SimpleNamespace(bot=False, name="author", display_name="Commander"),
+        type=discord.MessageType.reply,
+        content=content,
+        id=42,
+        attachments=[],
+        mentions=[SimpleNamespace(id=value) for value in mentions],
+    )
+    message.raw_mentions = discord.Message.raw_mentions.function(message)
+    result = decode(uuid4(), message, bot_id=bot_id)
+    assert bool(result) == accepted
+    if accepted:
+        assert not result.is_dm and result.dm_id == "32" and result.sender_handle == "author"
+        assert result.mentioned_account_id == str(bot_id)
+        message.webhook_id = 12
+        assert decode(uuid4(), message, bot_id=bot_id) is None

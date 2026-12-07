@@ -1,4 +1,4 @@
-"""Persist the original DM before downloading files or preparing a coding-tool prompt."""
+"""Persist the original message before downloading files or preparing a coding-tool prompt."""
 
 from typing import Literal
 from uuid import UUID
@@ -24,6 +24,8 @@ class Incoming(WireModel):
     text: str
     attachments: list[RemoteAttachment]
     is_dm: bool = True
+    mentioned_account_id: str | None = None
+    topic_id: int | None = Field(default=None, gt=0)
     edited: bool = False
 
 
@@ -74,7 +76,7 @@ async def bind_account(database, settings, instance_id, platform: Platform, exte
 
 
 async def receive(database, settings, message: Incoming):
-    if message.edited or not message.is_dm or (not message.text and not message.attachments):
+    if message.edited or (not message.text and not message.attachments):
         return None
     async with database.transaction() as connection:
         await connection.execute("SELECT pg_advisory_xact_lock_shared(744931602)")
@@ -94,11 +96,13 @@ async def receive(database, settings, message: Incoming):
             raise ApiError(409, "chat_account_unavailable", "The receiving account is unavailable")
         if settings.commander_handles.get(account["platform"]) != message.sender_handle:
             return None
+        if not message.is_dm and message.mentioned_account_id != account["external_account_id"]:
+            return None
         previous = await (
             await connection.execute(
                 "SELECT id,arrival_sequence FROM hangar.inbound_message "
-                "WHERE account_id=%s AND platform_message_id=%s",
-                (message.account_id, message.message_id),
+                "WHERE account_id=%s AND dm_id=%s AND platform_message_id=%s",
+                (message.account_id, message.dm_id, message.message_id),
             )
         ).fetchone()
         if previous:
@@ -119,13 +123,15 @@ async def receive(database, settings, message: Incoming):
             await connection.execute(
                 "INSERT INTO hangar.inbound_message "
                 "(instance_id,account_id,platform_message_id,dm_id,"
-                "sender_handle,text,arrival_sequence) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id,arrival_sequence",
+                "is_dm,topic_id,sender_handle,text,arrival_sequence) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id,arrival_sequence",
                 (
                     account["instance_id"],
                     message.account_id,
                     message.message_id,
                     message.dm_id,
+                    message.is_dm,
+                    message.topic_id,
                     message.sender_handle,
                     message.text,
                     head["latest_sequence"],
@@ -213,11 +219,11 @@ async def store_attachment(database, files, message_id, position, attachment: At
 async def destination(connection, instance_id, *, source_message_id=None):
     row = await (
         await connection.execute(
-            "SELECT m.id AS source_message_id,m.dm_id,a.id AS account_id,"
+            "SELECT m.id AS source_message_id,m.dm_id,m.topic_id,a.id AS account_id,"
             "a.external_account_id,p.code AS platform FROM hangar.inbound_message m "
             "JOIN hangar.chat_account a ON a.id=m.account_id "
             "JOIN hangar.chat_platform p ON p.id=a.platform_id "
-            "WHERE m.instance_id=%s AND (%s::uuid IS NULL OR m.id=%s) "
+            "WHERE m.instance_id=%s AND ((%s::uuid IS NULL AND m.is_dm) OR m.id=%s) "
             "ORDER BY m.arrival_sequence DESC LIMIT 1",
             (instance_id, source_message_id, source_message_id),
         )
