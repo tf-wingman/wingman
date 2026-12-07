@@ -29,7 +29,7 @@ export type Meta = {
 
 declare global {
   interface Window {
-    WINGMAN_CONFIG?: { apiBase?: string };
+    WINGMAN_CONFIG?: { apiBase?: string; allowInsecureHttp?: boolean };
   }
 }
 
@@ -128,8 +128,17 @@ function Connected({
     queryKey: ["meta", service, endpoint, attempt],
     enabled: !!endpoint,
     queryFn: async ({ signal }) => {
-      if (!endpoint.startsWith("https://"))
-        throw new Error("Enter an HTTPS API URL");
+      const url = new URL(endpoint);
+      const allowed =
+        url.protocol === "https:" ||
+        (url.protocol === "http:" &&
+          window.WINGMAN_CONFIG?.allowInsecureHttp === true);
+      if (!allowed || url.username || url.password || url.search || url.hash)
+        throw new Error(
+          window.WINGMAN_CONFIG?.allowInsecureHttp === true
+            ? "Enter an HTTP or HTTPS API URL without credentials, query or fragment"
+            : "Enter an HTTPS API URL without credentials, query or fragment",
+        );
       const observed = await api.get<Meta>("meta", signal);
       if (observed.service !== service || observed.api_major !== 1) {
         throw new Error(

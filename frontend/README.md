@@ -17,6 +17,21 @@ HTTPS API base, including a deployment prefix. The Commander can also connect
 through the connection form. Their saved endpoint takes precedence locally.
 Keep credentials outside this public configuration.
 
+To connect to a backend started with `--allow-insecure-http`, explicitly opt in
+through the deployed runtime `config.js` (shared by all three web clients):
+
+```js
+window.WINGMAN_CONFIG = {
+  apiBase: "http://host:57412/api/v1",
+  allowInsecureHttp: true,
+};
+```
+
+Otherwise HTTP endpoints are rejected. Changing this runtime file needs no
+rebuild. A previously saved API URL still takes precedence; update it in the
+connection form after changing the deployment endpoint. Run the isolated
+browser transport checks with `npx playwright test --config=playwright.transport.config.ts`.
+
 Build for a public URL prefix when deploying beneath an existing host.
 
 ```sh
