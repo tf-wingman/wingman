@@ -1,5 +1,6 @@
 """Both owners reconcile removal after lost HTTP replies without writing each other's rows."""
 
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -129,6 +130,7 @@ def test_removal_reconciles_a_lost_fence_or_final_confirmation(
         == result
     )
     with psycopg.connect(database) as connection:
+        connection.execute("SET TIME ZONE 'Pacific/Honolulu'")
         assert connection.execute("SELECT state_id FROM hangar.node_retirement").fetchone() == (5,)
         assert connection.execute("SELECT state_id FROM formation.retirement_fence").fetchone() == (
             3,
@@ -137,7 +139,9 @@ def test_removal_reconciles_a_lost_fence_or_final_confirmation(
             "SELECT ended_at,end_reason FROM hangar.agent_instance WHERE id=%s",
             (case.coordinator,),
         ).fetchone()
-        assert ended[0].isoformat() == result[1]["retired_at"] and ended[1] == "node_retired"
+        retired_at = datetime.fromisoformat(result[1]["retired_at"])
+        assert retired_at.utcoffset() == timedelta(0)
+        assert ended[0] == retired_at and ended[1] == "node_retired"
         assert connection.execute(
             "SELECT count(*) FROM hangar.conversation WHERE instance_id=%s", (case.coordinator,)
         ).fetchone() == (1,)
