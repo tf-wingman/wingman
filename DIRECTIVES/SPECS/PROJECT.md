@@ -38,7 +38,10 @@ backend configuration.
 Hangar, Formation, and File Store share one PostgreSQL database with service-owned
 schemas. [Database spec](DATABASE.md)
 
-Deployment configuration and raw credentials live outside the repository.
+A local installation can run from a source checkout and keep its deployment
+configuration in a Git-ignored directory inside that checkout. Track example
+configuration. Keep raw credentials and persistent runtime data outside the
+checkout.
 
 Agent turns, chat adapters, PostgreSQL Conversation storage, and memory
 extraction are specified for future implementation.

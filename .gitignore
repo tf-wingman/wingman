@@ -6,7 +6,7 @@ __pycache__/
 /backend/dist/
 /backend/storage/
 /backend/config/*.toml
-!/backend/config/example.toml
+/backend/config/local/
 .env
 .env.*
 .secret*

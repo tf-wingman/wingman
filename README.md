@@ -3,101 +3,85 @@
 Project Wingman is a self-hosted agentic factory for work such as coding,
 research, legal review, and financial audit.
 
-## Local quickstart
+## Run Wingman locally
 
-Requires **uv / Python 3.14+, PostgreSQL 18+, Node.js LTS, mkcert, and authenticated OpenCode**.
-First-time, single-node setup: run from this directory in one Bash shell.
-Reuse the generated TOML files on later starts.
-
-### 1. Shared setup
-
-```bash
-export WM_CONFIG="$HOME/.config/wingman"
-export WINGMAN_DATABASE_URL='postgresql://USER:PASSWORD@127.0.0.1/wingman' # edit
-mkdir -p "$WM_CONFIG/files"
-uv sync --project backend --all-packages
-createdb --maintenance-db="${WINGMAN_DATABASE_URL%/wingman}/postgres" wingman # first run only
-uv run --project backend --all-packages wingman-db migrate
-mkcert -install
-mkcert -cert-file "$WM_CONFIG/cert.pem" -key-file "$WM_CONFIG/key.pem" localhost 127.0.0.1
-cp "$(mkcert -CAROOT)/rootCA.pem" "$WM_CONFIG/ca.pem"
-
-cat > "$WM_CONFIG/common.toml" <<EOF
-database = { dsn_env = "WINGMAN_DATABASE_URL" }
-tls = { certificate = "$WM_CONFIG/cert.pem", private_key = "$WM_CONFIG/key.pem", ca_file = "$WM_CONFIG/ca.pem" }
-browser_origins = ["http://127.0.0.1:58413", "http://127.0.0.1:58423", "http://127.0.0.1:58424"]
-public_web_bases = { file_store = "http://127.0.0.1:58413", hangar = "http://127.0.0.1:58423", formation = "http://127.0.0.1:58424" }
-EOF
-```
-
-### 2. File Store
+Clone the `main` branch and run these commands from the checkout. Install Python 3, uv,
+PostgreSQL 18+, and Node.js LTS through nvm. The checkout selects Python and
+Node versions in `backend/.python-version` and `frontend/.nvmrc`. Install and
+authenticate OpenCode or Codex separately to run agent turns.
 
 ```bash
-cat > "$WM_CONFIG/file-store.toml" <<EOF
-service = "file_store"
-deployment_id = "019535d9-3df7-79fb-b466-fa907fa17f90"
-deployment_label = "Local File Store"
-port = 57412
-storage = { directory = "$WM_CONFIG/files" }
-EOF
-cat "$WM_CONFIG/common.toml" >> "$WM_CONFIG/file-store.toml"
-uv run --project backend --all-packages wingman-file-store-server --config "$WM_CONFIG/file-store.toml" &
+nvm use "$(cat frontend/.nvmrc)"
+scripts/setup-local --systemd
 ```
 
-### 3. Formation
+Use `nvm install "$(cat frontend/.nvmrc)"` if that version is missing. Setup
+installs locked dependencies and fills in missing files in
+`backend/config/local/` from the tracked examples. The generated configs bind
+to loopback and use HTTP for this single-machine setup. Edit the local
+TOMLs to change service settings. The Config UI writes to the same files.
+
+### Database and start
+
+Create a PostgreSQL database named `wingman` and give your migration connection
+ownership of it. Set `WINGMAN_DATABASE_URL` to that connection in your shell.
+Then run:
 
 ```bash
-cat > "$WM_CONFIG/formation.toml" <<EOF
-service = "formation"
-deployment_id = "019535d9-3df7-79fb-b466-fa907fa17f91"
-deployment_label = "Local Formation"
-port = 57411
-file_store_url = "https://127.0.0.1:57412/api/v1"
-EOF
-cat "$WM_CONFIG/common.toml" >> "$WM_CONFIG/formation.toml"
-uv run --project backend --all-packages wingman-formation-server --config "$WM_CONFIG/formation.toml" &
+backend/.venv/bin/wingman-db migrate
 ```
 
-### 4. Hangar
+For each of `hangar`, `formation`, and `file-store`, put the service's
+`WINGMAN_DATABASE_URL` in `~/.config/wingman/<service>.env` and restrict that file
+to your login. For a personal single-machine install you can use the same
+database connection in all three files. For separate runtime roles, follow the
+[backend grant instructions](backend/README.md#service-roles).
 
 ```bash
-cat > "$WM_CONFIG/hangar.toml" <<EOF
-service = "hangar"
-deployment_id = "019535d9-3df7-79fb-b466-fa907fa17f92"
-deployment_label = "Local Hangar"
-port = 57410
-node_id = "019535d9-3df7-79fb-b466-fa907fa17f93"
-cluster_id = "019535d9-3df7-79fb-b466-fa907fa17f94"
-node_role = "main"
-ssh_user = "$(id -un)"
-ssh_host = "127.0.0.1"
-https_base = "https://127.0.0.1:57410/api/v1"
-formation_url = "https://127.0.0.1:57411/api/v1"
-file_store_url = "https://127.0.0.1:57412/api/v1"
-EOF
-cat "$WM_CONFIG/common.toml" >> "$WM_CONFIG/hangar.toml"
-uv run --project backend --all-packages wingman-hangar-server --config "$WM_CONFIG/hangar.toml" &
+systemctl --user daemon-reload
+systemctl --user enable --now wingman.target
 ```
 
-### 5. Open the webapps
-
-```bash
-npm --prefix frontend ci
-npm --prefix frontend run dev --workspace @wingman/file-store-web -- --port 58413 &
-npm --prefix frontend run dev --workspace @wingman/hangar-web -- --port 58423 &
-npm --prefix frontend run dev --workspace @wingman/formation-web -- --port 58424 &
-```
-
-Open each webapp and paste its API URL into **Config → API URL → Connect**.
-
-| Service | Webapp | API URL |
+| Service | Webapp | API |
 | --- | --- | --- |
-| File Store | http://127.0.0.1:58413 | https://127.0.0.1:57412/api/v1 |
-| Formation | http://127.0.0.1:58424 | https://127.0.0.1:57411/api/v1 |
-| Hangar | http://127.0.0.1:58423 | https://127.0.0.1:57410/api/v1 |
+| File Store | http://127.0.0.1:58413 | http://127.0.0.1:57412/api/v1 |
+| Formation | http://127.0.0.1:58424 | http://127.0.0.1:57411/api/v1 |
+| Hangar | http://127.0.0.1:58423 | http://127.0.0.1:57410/api/v1 |
 
-Create agents, Projects and Tasks through each API's `/docs` page.
-For chat setup see [backend/README.md](backend/README.md); for terminal clients see [cli/README.md](cli/README.md).
+Open the webapps directly. Each API has Swagger at `/api/v1/docs` and readiness
+at `/health/ready`. See the [backend guide](backend/README.md) for chat setup
+and the [terminal client guide](cli/README.md) for CLI connections.
+
+### Develop and update
+
+Vite serves frontend edits immediately. Pull updates into the checkout. If
+dependencies changed, stop `wingman.target`, rerun `scripts/setup-local`, and
+start the target again after any migrations. If migrations are pending, stop
+the services in an idle window, back up PostgreSQL, run `backend/.venv/bin/wingman-db migrate`,
+and reapply grants if you use separate service roles. Start `wingman.target`
+again after migrating. Use
+`systemctl --user restart wingman-hangar.service` for a Hangar code change or
+restart the affected service by name. Hangar restarts can interrupt agent turns.
+
+On a machine without systemd, run `scripts/setup-local` without `--systemd`.
+Export the runtime database URL in each shell and start each backend and webapp
+in its own terminal. For Hangar, for example:
+
+```bash
+cd backend
+.venv/bin/wingman-hangar-server --config config/local/hangar.toml --allow-insecure-http
+```
+
+```bash
+WINGMAN_LOCAL_WEB=1 npm --prefix frontend run dev --workspace @wingman/hangar-web -- --port 58423 --strictPort
+```
+
+For LAN access, align the backend bind addresses, browser origins, public URLs,
+and the per-app `config.js` in `backend/config/local/web/`. The web units read
+`~/.config/wingman/web.env` for `WINGMAN_WEB_HOST` and a comma-separated
+`WINGMAN_WEB_ALLOWED_HOSTS` list of LAN hostnames. For HTTPS, see the
+[backend transport settings](backend/README.md). Update any API URL already
+saved by the browser through the connection form.
 
 - [Wingman specifications](DIRECTIVES/SPECS/INDEX.md)
 - [Formation task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md)

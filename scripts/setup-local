@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Prepare a Wingman checkout for local use."""
+
+import argparse
+import getpass
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from string import Template
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCAL = ROOT / "backend/config/local"
+SERVICES = {
+    "file-store": (57412, 58413),
+    "formation": (57411, 58424),
+    "hangar": (57410, 58423),
+}
+
+
+def xdg(name, default):
+    return Path(os.environ.get(name) or Path.home() / default).resolve()
+
+
+def create_missing(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("x") as stream:
+            stream.write(content)
+    except FileExistsError:
+        pass
+
+
+def prepare_config():
+    storage = xdg("XDG_DATA_HOME", ".local/share") / "wingman/files"
+    for service, (api_port, _) in SERVICES.items():
+        example = ROOT / f"backend/config/examples/{service}.toml"
+        config = Template(example.read_text()).substitute(
+            deployment_id=uuid4(),
+            node_id=uuid4(),
+            cluster_id=uuid4(),
+            ssh_user=json.dumps(getpass.getuser())[1:-1],
+            storage=json.dumps(str(storage))[1:-1],
+        )
+        create_missing(LOCAL / f"{service}.toml", config)
+        create_missing(
+            LOCAL / "web" / service / "config.js",
+            "window.WINGMAN_CONFIG = {\n"
+            f'  apiBase: "http://127.0.0.1:{api_port}/api/v1",\n'
+            "  allowInsecureHttp: true,\n};\n",
+        )
+
+
+def unit_value(value):
+    return str(value).replace("%", "%%")
+
+
+def quote(value):
+    return json.dumps(unit_value(value), ensure_ascii=False)
+
+
+def service_unit(description, cwd, command, env_file, after=()):
+    ordering = " ".join(("network-online.target", *after))
+    environment = f"Environment={quote('PATH=' + os.environ['PATH'])}\n"
+    return (
+        f"[Unit]\nDescription={description}\nPartOf=wingman.target\nAfter={ordering}\n\n"
+        "[Service]\nType=simple\n"
+        f"WorkingDirectory={unit_value(cwd)}\n{environment}"
+        f"EnvironmentFile=-{unit_value(env_file)}\n"
+        f"ExecStart={' '.join(map(quote, command))}\n"
+        "Restart=on-failure\nRestartSec=5\nTimeoutStopSec=45\nUMask=0077\n"
+    )
+
+
+def install_units():
+    config = xdg("XDG_CONFIG_HOME", ".config")
+    units = config / "systemd/user"
+    units.mkdir(parents=True, exist_ok=True)
+    config = config / "wingman"
+    backend = ROOT / "backend"
+    frontend = ROOT / "frontend"
+    names = []
+    backends = []
+    for service, (_, web_port) in SERVICES.items():
+        name = f"wingman-{service}.service"
+        executable = backend / ".venv/bin" / f"wingman-{service}-server"
+        content = service_unit(
+            f"Wingman {service} backend",
+            backend,
+            [
+                executable,
+                "--config",
+                LOCAL / f"{service}.toml",
+                "--allow-insecure-http",
+            ],
+            config / f"{service}.env",
+            backends,
+        )
+        (units / name).write_text(content)
+        backends.append(name)
+        web = f"wingman-web@{service}.service"
+        content = service_unit(
+            f"Wingman {service} webapp",
+            frontend,
+            [
+                frontend / "node_modules/.bin/vite",
+                f"apps/{service}",
+                "--port",
+                web_port,
+                "--strictPort",
+            ],
+            config / "web.env",
+            [name],
+        )
+        (units / web).write_text(content + "Environment=WINGMAN_LOCAL_WEB=1\n")
+        names.extend((name, web))
+    (units / "wingman.target").write_text(
+        "[Unit]\nDescription=Wingman local stack\n"
+        f"Wants={' '.join(names)}\nAfter=network-online.target\n\n"
+        "[Install]\nWantedBy=default.target\n"
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--systemd",
+        action="store_true",
+        help="install user units without starting them",
+    )
+    args = parser.parse_args()
+    for tool in ("uv", "npm"):
+        if not shutil.which(tool):
+            parser.exit(1, f"{tool} is required. See the local quickstart.\n")
+    os.umask(0o077)
+    subprocess.run(
+        ["uv", "sync", "--locked", "--all-packages"], cwd=ROOT / "backend", check=True
+    )
+    subprocess.run(["npm", "ci"], cwd=ROOT / "frontend", check=True)
+    prepare_config()
+    if args.systemd:
+        install_units()
+        print(
+            "Installed user units. Run systemctl --user daemon-reload before starting."
+        )
+    print(f"Local configuration: {LOCAL}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,7 @@
 # Wingman backend
 
-Use Python 3.14 or later and PostgreSQL 18 or later. The services use separate
-database roles and their own schemas in one database. The migration command
+Use Python 3.14 or later and PostgreSQL 18 or later. The services own separate schemas in one database. Separate runtime roles
+limit each service to its own schema and named cross-service projections. The migration command
 runs under a deployment role able to create schemas and grant access.
 
 ```sh
@@ -14,11 +14,10 @@ For a new database, `wingman-db install` installs the canonical schema directly.
 `migrate` applies frozen revisions and checks their recorded checksums.
 Both commands acquire the same database migration lock.
 
-Create an operator-managed TOML outside the checkout for each service.
-`config/example.toml` illustrates Formation. Select `hangar` or `file_store` for
-the other services and assign distinct listener ports. Hangar also requires
-`node_id`, `cluster_id`, `node_role`, `ssh_user`, and `ssh_host` at the top level.
-Each node has its own config file and node UUID. The cluster UUID is shared.
+The [local setup](../README.md) creates editable TOMLs in the ignored
+`config/local/` directory from the templates in `config/examples/`. You can
+also point `--config` at an operator-managed file elsewhere. Each node has its
+own config file and node UUID. The cluster UUID is shared.
 
 ```sh
 export FORMATION_DATABASE_URL='postgresql://formation-role@localhost/wingman'
@@ -40,6 +39,8 @@ a startup flag, not a TOML setting. HTTPS connections still verify certificates.
 Without the flag, the server entry points require a TLS certificate/key and
 service clients accept only HTTPS endpoints. A proxy with an HTTP upstream
 also requires this flag on that upstream service.
+
+## Service roles
 
 Each runtime role needs USAGE on its schema and DML on its owned tables.
 Create the roles through your PostgreSQL deployment tooling, then apply grants

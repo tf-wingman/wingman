@@ -1,0 +1,18 @@
+service = "hangar"
+deployment_id = "${deployment_id}"
+deployment_label = "Local Hangar"
+host = "127.0.0.1"
+port = 57410
+browser_origins = ["http://127.0.0.1:58423", "http://localhost:58423"]
+public_web_bases = { hangar = "http://127.0.0.1:58423", formation = "http://127.0.0.1:58424", file_store = "http://127.0.0.1:58413" }
+node_id = "${node_id}"
+cluster_id = "${cluster_id}"
+node_role = "main"
+ssh_user = "${ssh_user}"
+ssh_host = "127.0.0.1"
+https_base = "http://127.0.0.1:57410/api/v1"
+formation_url = "http://127.0.0.1:57411/api/v1"
+file_store_url = "http://127.0.0.1:57412/api/v1"
+
+[database]
+dsn_env = "WINGMAN_DATABASE_URL"
