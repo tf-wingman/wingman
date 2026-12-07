@@ -542,6 +542,14 @@ fn configuration(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette)
                 }
             ));
         }
+        for setting in &version.data.settings {
+            if setting.key == crate::config::KEY && !setting.pending.is_null() {
+                text.push_str(&format!(
+                    "Pending preview bytes: {}\n",
+                    inert(&setting.pending.to_string())
+                ));
+            }
+        }
         if !version.data.drift.is_null() {
             text.push_str(&format!(
                 "\nConfiguration drift: {}\n",
@@ -554,7 +562,11 @@ fn configuration(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette)
     if let Some(draft) = &app.config.draft {
         text.push_str(&format!("\nDraft preview bytes: {}\n", inert(draft)));
     }
-    if app.config.pending.is_some() {
+    if let Some(revision) = app.config.accepted_revision {
+        text.push_str(&format!(
+            "\nAwaiting confirmation of revision {revision}. Press r to read again.\n"
+        ));
+    } else if app.config.pending.is_some() {
         text.push_str("\nPending command stays bound to its original endpoint and revision.\n");
     }
     if app.config.busy {

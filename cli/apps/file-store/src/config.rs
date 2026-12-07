@@ -18,6 +18,7 @@ pub struct ConfigState {
     pub pending: Option<PendingCommand>,
     pub error: Option<String>,
     pub busy: bool,
+    pub accepted_revision: Option<u64>,
     generation: u64,
     read: Option<JoinHandle<()>>,
     write: Option<JoinHandle<()>>,
@@ -64,7 +65,35 @@ impl ConfigState {
             return;
         }
         match result {
-            Ok(version) => self.version = Some(version),
+            Ok(version) => {
+                if let (Some(revision), Some(command)) = (self.accepted_revision, &self.pending) {
+                    if version.data.target != command.body["target"] {
+                        self.error = Some(
+                            "Awaiting confirmation: readback came from another target.".into(),
+                        );
+                        return;
+                    }
+                    let observed = version.data.revision;
+                    let confirmed = version
+                        .data
+                        .settings
+                        .iter()
+                        .any(|s| s.key == KEY && s.desired() == &command.body["changes"][KEY]);
+                    if observed < revision || (observed == revision && !confirmed) {
+                        self.error = Some(format!(
+                            "Awaiting confirmation of revision {revision}. Press r to read again."
+                        ));
+                    } else {
+                        self.error = (observed > revision).then(|| {
+                            format!("Revision {revision} was superseded by revision {observed}.")
+                        });
+                        self.draft = None;
+                        self.pending = None;
+                        self.accepted_revision = None;
+                    }
+                }
+                self.version = Some(version);
+            }
             Err(error) => self.error = Some(format!("Read failed: {error:#}")),
         }
     }
@@ -81,6 +110,10 @@ impl ConfigState {
     }
 
     pub fn apply(&mut self, client: ServiceClient, sender: mpsc::Sender<Message>) -> Result<()> {
+        if self.accepted_revision.is_some() {
+            self.load(client, sender);
+            return Ok(());
+        }
         if self.busy {
             return Ok(());
         }
@@ -120,9 +153,17 @@ impl ConfigState {
                         .into(),
                 )
             }
-            Ok(_) => {
-                self.pending = None;
-                self.draft = None;
+            Ok(body) => {
+                let Some(command) = &self.pending else { return };
+                let Some(revision) = body["revision"]
+                    .as_u64()
+                    .filter(|_| body["target"] == command.body["target"])
+                else {
+                    self.error =
+                        Some("Invalid Config acknowledgement. Retry the original command.".into());
+                    return;
+                };
+                self.accepted_revision = Some(revision);
                 self.error = None;
                 self.load(client, sender);
             }
