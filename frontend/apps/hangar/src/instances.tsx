@@ -8,21 +8,24 @@ import {
   type Page,
 } from "@wingman/ui";
 import { Observed, Status, useDirectory } from "./directory";
-import { nodeName, words, type InstanceRecord, type NodePage } from "./models";
+import {
+  nodeName,
+  words,
+  type InstanceRecord,
+  type NodeRecord,
+} from "./models";
+import { useChoices } from "./catalog-model";
 
 function InstanceFilters({
   initial,
-  nodes,
-  groups,
-  templates,
   apply,
 }: {
   initial: URLSearchParams;
-  nodes: NodePage | undefined;
-  groups: Page<{ id: string; name: string }> | undefined;
-  templates: Page<{ id: string; name: string }> | undefined;
   apply: (values: URLSearchParams) => void;
 }) {
+  const nodes = useChoices<NodeRecord>("nodes");
+  const groups = useChoices<{ id: string; name: string }>("groups");
+  const templates = useChoices<{ id: string; name: string }>("templates");
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       ["node_id", "group_id", "template_id", "status"].map((key) => [
@@ -78,11 +81,10 @@ function InstanceFilters({
       {choice(
         "Node",
         "node_id",
-        nodes?.items.map((node) => ({ id: node.id, name: nodeName(node) })) ||
-          [],
+        nodes.items.map((node) => ({ id: node.id, name: nodeName(node) })),
       )}
-      {choice("Group", "group_id", groups?.items || [])}
-      {choice("Template", "template_id", templates?.items || [])}
+      {choice("Group", "group_id", groups.items)}
+      {choice("Template", "template_id", templates.items)}
       {choice(
         "Status",
         "status",
@@ -90,6 +92,33 @@ function InstanceFilters({
           (status) => ({ id: status, name: words(status) }),
         ),
       )}
+      {(
+        [
+          ["nodes", nodes],
+          ["groups", groups],
+          ["templates", templates],
+        ] as const
+      ).map(([label, choices]) => (
+        <div key={label} hidden={!choices.hasNextPage && !choices.error}>
+          {choices.hasNextPage && (
+            <button
+              type="button"
+              disabled={choices.isFetchingNextPage}
+              onClick={() => choices.fetchNextPage()}
+            >
+              More {label}
+            </button>
+          )}
+          <ErrorNotice
+            error={choices.error}
+            retry={() =>
+              choices.isFetchNextPageError
+                ? choices.fetchNextPage()
+                : choices.refetch()
+            }
+          />
+        </div>
+      ))}
       <button type="submit">Filter</button>
       <Link to="/instances">Clear filters</Link>
     </form>
@@ -209,12 +238,6 @@ export function InstancesPage() {
   const { result, search, setSearch, location, retry, controls } = useDirectory<
     Page<InstanceRecord>
   >("instances", ["node_id", "group_id", "template_id", "status"]);
-  const nodes = useServiceQuery<NodePage>("nodes?limit=100");
-  const groups =
-    useServiceQuery<Page<{ id: string; name: string }>>("groups?limit=100");
-  const templates = useServiceQuery<Page<{ id: string; name: string }>>(
-    "templates?limit=100",
-  );
   const filterKey = new URLSearchParams(search);
   filterKey.delete("cursor");
   return (
@@ -231,9 +254,6 @@ export function InstancesPage() {
           <InstanceFilters
             key={filterKey.toString()}
             initial={search}
-            nodes={nodes.data}
-            groups={groups.data}
-            templates={templates.data}
             apply={(next) => {
               setSearch(next, { state: { previousCursors: [] } });
             }}

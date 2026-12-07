@@ -56,6 +56,56 @@ test("node and instance inspection preserve offline records, filters and deep li
   expect(methods.every((method) => method === "GET")).toBeTruthy();
 });
 
+test("instance filters can select the 101st node, group and template together", async ({
+  page,
+}) => {
+  await fixture(page);
+  const selectors = [
+    ["Node", "nodes", "node_id"],
+    ["Group", "groups", "group_id"],
+    ["Template", "templates", "template_id"],
+  ] as const;
+  for (const [, collection] of selectors) {
+    const choices = Array.from({ length: 101 }, (_, i) => ({
+      id: `${collection}-${i + 1}`,
+      name: `Choice ${i + 1}`,
+      ssh: { user: "owner", host: `node-${i + 1}` },
+    }));
+    await page.route(`${endpoint}/${collection}?**`, (route) => {
+      const next =
+        new URL(route.request().url()).searchParams.get("cursor") ===
+        "page-two";
+      return route.fulfill({
+        json: {
+          items: next ? choices.slice(100) : choices.slice(0, 100),
+          next_cursor: next ? null : "page-two",
+        },
+      });
+    });
+  }
+  await page.goto("instances");
+  for (const [label, collection] of selectors) {
+    const more = page.getByRole("button", {
+      name: `More ${collection}`,
+      exact: true,
+    });
+    await more.click();
+    await page
+      .getByRole("combobox", { name: label, exact: true })
+      .selectOption(`${collection}-101`);
+    await expect(more).toHaveCount(0);
+  }
+  const request = page.waitForRequest(
+    (req) =>
+      req.url().startsWith(endpoint + "/instances?") &&
+      req.url().includes("node_id="),
+  );
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  const query = new URL((await request).url()).searchParams;
+  for (const [, collection, key] of selectors)
+    expect(query.get(key)).toBe(`${collection}-101`);
+});
+
 test("node paging is bounded and browser history restores the previous page", async ({
   page,
 }) => {
