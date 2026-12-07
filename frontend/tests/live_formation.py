@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import socket
 import ssl
 import subprocess
 import sys
@@ -22,8 +23,8 @@ from wingman_db.migrate import migrate
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND.parent / "backend/services/formation/tests"))
-from native_fleet import NativeFleet  # noqa: E402
-from support.native_review import exercise_review  # noqa: E402
+from native_fleet import NativeFleet
+from support.native_review import exercise_review
 
 CLIENTS = {
     "formation": (58441, "/formation-console/"),
@@ -31,7 +32,8 @@ CLIENTS = {
     "file_store": (58443, "/files-console/"),
 }
 WEB_BASES = {
-    service: f"https://127.0.0.1:{port}{prefix}" for service, (port, prefix) in CLIENTS.items()
+    service: f"https://127.0.0.1:{port}{prefix}"
+    for service, (port, prefix) in CLIENTS.items()
 }
 
 
@@ -39,10 +41,26 @@ class FormationFleet(NativeFleet):
     def settings(self, *args, **kwargs):
         return super().settings(
             *args,
-            browser_origins=[f"https://127.0.0.1:{port}" for port, _ in CLIENTS.values()],
+            browser_origins=[
+                f"https://127.0.0.1:{port}" for port, _ in CLIENTS.values()
+            ],
             public_web_bases=WEB_BASES,
             **kwargs,
         )
+
+
+def reserve_web_port(service, *, dynamic=False):
+    reserved = socket.socket()
+    reserved.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    port, prefix = CLIENTS[service]
+    try:
+        reserved.bind(("127.0.0.1", 0 if dynamic else port))
+    except BaseException:
+        reserved.close()
+        raise
+    CLIENTS[service] = (reserved.getsockname()[1], prefix)
+    WEB_BASES[service] = f"https://127.0.0.1:{reserved.getsockname()[1]}{prefix}"
+    return reserved
 
 
 def start_web(fleet, service):
@@ -59,7 +77,18 @@ def start_web(fleet, service):
         api_base=api,
         web_prefix=prefix,
     )
-    web = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    reserved = getattr(fleet, "web_reservations", {}).pop(service, None)
+    web = ThreadingHTTPServer(("127.0.0.1", port), handler, bind_and_activate=False)
+    if reserved:
+        web.socket.close()
+        web.socket = reserved
+        web.server_address = reserved.getsockname()
+        web.server_name = socket.getfqdn(web.server_address[0])
+        web.server_port = web.server_address[1]
+        web.server_activate()
+    else:
+        web.server_bind()
+        web.server_activate()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(fleet.certificate, fleet.key)
     web.socket = context.wrap_socket(web.socket, server_side=True)
@@ -103,7 +132,9 @@ def main():
     parser.add_argument("--remote-browser")
     options = parser.parse_args()
     if options.remote_host and not (options.remote_node and options.remote_browser):
-        parser.error("Remote qualification requires the host's Node and browser executable paths")
+        parser.error(
+            "Remote qualification requires the host's Node and browser executable paths"
+        )
     server = os.environ["WINGMAN_TEST_DATABASE_URL"]
     directory = Path("/srv/build/wingman-implementation")
     directory.mkdir(parents=True, exist_ok=True)
@@ -179,7 +210,9 @@ def main():
         finally:
             with psycopg.connect(server, autocommit=True) as connection:
                 connection.execute(
-                    sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name))
+                    sql.SQL("DROP DATABASE {} WITH (FORCE)").format(
+                        sql.Identifier(name)
+                    )
                 )
 
 
