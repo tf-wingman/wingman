@@ -66,6 +66,15 @@ impl fmt::Display for ApiFailure {
 
 impl std::error::Error for ApiFailure {}
 
+pub fn retryable_read(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<ApiFailure>()
+        .is_some_and(|e| e.retryable || e.status >= 500)
+        || error.downcast_ref::<reqwest::Error>().is_some_and(|e| {
+            e.is_timeout() || e.is_connect() || e.is_body() || (e.is_request() && !e.is_builder())
+        })
+}
+
 pub struct Versioned<T> {
     pub data: T,
     pub etag: Option<String>,

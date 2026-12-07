@@ -476,6 +476,21 @@ impl App {
         }));
     }
 
+    fn reconnect_after(&mut self, error: &anyhow::Error) {
+        self.meta = None;
+        let observed = match self.section {
+            0 => self.files.as_ref().map(|page| page.as_of.as_str()),
+            2 => self.commander.as_ref().map(|view| view.as_of.as_str()),
+            _ => None,
+        };
+        let stale = observed
+            .map(|time| format!(" · as of {time}"))
+            .unwrap_or_default();
+        self.error = Some(format!("Reconnecting{stale} · r Retry · {error:#}"));
+        self.retry_at = Some(Instant::now() + self.retry_delay);
+        self.retry_delay = (self.retry_delay * 2).min(Duration::from_secs(30));
+    }
+
     pub fn receive(&mut self, message: Message) {
         match message {
             Message::ConfigLoaded(generation, result) => self.config.loaded(generation, result),
@@ -487,9 +502,15 @@ impl App {
             Message::Commander(generation, result) if generation == self.commander_generation => {
                 match result {
                     Ok(commander) => {
+                        self.retry_delay = Duration::from_secs(1);
                         self.status = format!("Commander · as of {}", commander.as_of);
                         self.commander = Some(commander);
                         self.error = None;
+                    }
+                    Err(error)
+                        if self.section == 2 && wingman_terminal::api::retryable_read(&error) =>
+                    {
+                        self.reconnect_after(&error)
                     }
                     Err(error) => {
                         self.error = Some(format!("Commander failed: {error:#}. Press r to retry."))
@@ -520,19 +541,18 @@ impl App {
                 match result {
                     Ok(meta) => {
                         self.retry_at = None;
-                        self.retry_delay = Duration::from_secs(1);
                         self.status = format!("Connected · {}", meta.server_time);
                         self.meta = Some(meta);
                         self.refresh(false);
                     }
                     Err(error) => {
                         self.meta = None;
-                        self.retry_at = Some(Instant::now() + self.retry_delay);
-                        self.error = Some(format!(
-                            "Connection failed: {error:#}. Retry in {}s; r retries now.",
-                            self.retry_delay.as_secs()
-                        ));
-                        self.retry_delay = (self.retry_delay * 2).min(Duration::from_secs(30));
+                        if wingman_terminal::api::retryable_read(&error) {
+                            self.reconnect_after(&error);
+                        } else {
+                            self.error =
+                                Some(format!("Connection failed: {error:#}. Press r to retry."));
+                        }
                     }
                 }
             }
@@ -540,6 +560,7 @@ impl App {
                 self.loading = false;
                 match result {
                     Ok(page) => {
+                        self.retry_delay = Duration::from_secs(1);
                         let selected_hash = self.current().map(|row| row.hash.clone());
                         self.selected = selected_hash
                             .and_then(|hash| page.items.iter().position(|row| row.hash == hash))
@@ -552,6 +573,11 @@ impl App {
                         self.pages.insert(path, page.clone());
                         self.files = Some(page);
                         self.open_selection();
+                    }
+                    Err(error)
+                        if self.section == 0 && wingman_terminal::api::retryable_read(&error) =>
+                    {
+                        self.reconnect_after(&error)
                     }
                     Err(error) => {
                         if error
