@@ -1373,7 +1373,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
             event = events.next() => match event {
                 Some(Ok(Event::Key(key))) if key.code == KeyCode::Char('z') && key.modifiers.contains(KeyModifiers::CONTROL) => { terminal.suspend_process()?; app.dirty = true; },
                 Some(Ok(Event::Key(key))) => app.key(key),
-                Some(Ok(Event::Resize(_, _))) => { terminal.screen.clear()?; app.pointer.clear(); app.dirty = true; },
+                Some(Ok(Event::Resize(_, _))) => { terminal.repaint()?; app.pointer.clear(); app.dirty = true; },
                 Some(Ok(Event::Paste(text))) => {
                     if let Some(form) = &mut app.form { form.paste(&text); app.dirty = true; }
                     else if let Some(dialog) = &mut app.catalog && let catalog::Screen::Text { buffer, focus: 0, .. } = &mut dialog.screen { buffer.insert(&text); app.dirty = true; }

@@ -60,7 +60,7 @@ pub async fn run(arguments: Arguments) -> Result<()> {
         tokio::select! {
             event=events.next()=>match event{
                 Some(Ok(Event::Key(key)))if key.code==KeyCode::Char('z')&&key.modifiers.contains(KeyModifiers::CONTROL)=>{terminal.suspend_process()?;app.dirty=true;},
-                Some(Ok(Event::Key(key)))=>app.key(key),Some(Ok(Event::Resize(_, _)))=>{terminal.screen.clear()?;app.pointer.clear();app.keyboard_focus=None;app.dirty=true;},
+                Some(Ok(Event::Key(key)))=>app.key(key),Some(Ok(Event::Resize(_, _)))=>{terminal.repaint()?;app.pointer.clear();app.keyboard_focus=None;app.dirty=true;},
                 Some(Ok(Event::Paste(text)))=>if let Some(form)=&mut app.form{form.paste(&text);app.dirty=true;},
                 Some(Ok(Event::Mouse(event)))if app.settings.mouse=>{let position=Position::new(event.column,event.row);match event.kind{
                     MouseEventKind::Down(MouseButton::Left)=>app.pointer.press(position,&app.hits),MouseEventKind::Up(MouseButton::Left)=>if let Some(action)=app.pointer.release(position,&app.hits){if let Action::Edit(FormAction::Focus(index))=&action && let Some(target)=app.hits.iter().find(|hit|hit.action==action) && let Some(form)=&mut app.form{form.click(*index,usize::from(position.x-target.area.x),target.area.width.into());}app.action(action);},

@@ -52,7 +52,14 @@ impl TerminalSession {
         if self.mouse {
             execute!(self.screen.backend_mut(), EnableMouseCapture)?;
         }
-        self.screen.clear()?;
+        self.repaint()?;
+        Ok(())
+    }
+
+    /// Full-screen repaint without competing with the async reader for cursor replies.
+    pub fn repaint(&mut self) -> Result<()> {
+        let area = self.screen.size()?.into();
+        self.screen.resize(area)?;
         Ok(())
     }
 
