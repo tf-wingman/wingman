@@ -12,8 +12,9 @@ measurement coverage. Each terminal client runs independently of its webapp.
 
 `wingman-formation` provides the read-only board, Project search/detail, Task
 payloads, immutable roles, revision-pinned history, Reports, Commander, remote
-Config and connection/profile settings. Fixture-based terminal release checks
-have passed; actual-service and final integration qualification remain in progress.
+Config and connection/profile settings. Terminal release and actual-service
+qualification passed, including a native remote client and web/CLI comparisons.
+Final six-client and clean-deployment qualification remain in progress.
 
 ## Install and connect
 
@@ -256,3 +257,28 @@ reader, external SIGTSTP and Ctrl-Z at both widths. Its optional `--base` and
 `--ca-file` arguments let a separately installed client exercise that same
 controlled fixture from another computer. Buran's native macOS build passed it
 through verified HTTPS; that is separate from real Formation-service acceptance.
+
+For actual Formation integration, set `WINGMAN_TEST_DATABASE_URL` to a disposable
+PostgreSQL administrator DSN and use the backend workspace:
+
+```sh
+uv run --project backend --all-packages --with pexpect --with pyte python cli/tests/formation_live_acceptance.py --binary /path/to/wingman-formation
+```
+
+The command builds Formation web, creates its own database and TLS services, and
+runs a real six-turn OpenCode Task across two isolated Hangar namespaces on one
+physical host. With the webapps still stopped, the installed client reads the
+Project, immutable handoffs, historical Task revision, Reports and Commander.
+It then starts Formation web to compare the same report snapshot and Task IDs,
+and exercises a Config conflict between the two actual clients. It verifies
+readback, restores the setting and records request traces and terminal captures.
+Owned resources are closed on completion or failure.
+
+Optional `--remote-host USER@HOST --remote-binary /absolute/native/binary` repeats
+the real-service reader on Buran using its existing `/opt/homebrew/bin/uv` and
+Python 3.15. Install the native Formation binary there first. The driver copies
+only Python test files and the public CA, uses a loopback-only SSH reverse forward,
+and retrieves its captures. It needs no backend packages or other client binary
+on the remote host. This qualifies the client on another computer; it does not
+deploy a second physical Hangar runtime. See
+`DIRECTIVES/AUDITS/FORMATION_CLI_ACCEPTANCE.md` for the recorded qualification.
