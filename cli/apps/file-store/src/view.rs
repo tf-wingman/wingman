@@ -541,8 +541,6 @@ fn configuration(frame: &mut Frame, app: &mut App, area: Rect, palette: Palette)
                     ""
                 }
             ));
-        }
-        for setting in &version.data.settings {
             if setting.key == crate::config::KEY && !setting.pending.is_null() {
                 text.push_str(&format!(
                     "Pending preview bytes: {}\n",

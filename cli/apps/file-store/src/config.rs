@@ -74,14 +74,13 @@ impl ConfigState {
                         return;
                     }
                     let observed = version.data.revision;
-                    let confirmed = version
-                        .data
-                        .settings
-                        .iter()
-                        .any(|s| s.key == KEY && s.desired() == &command.body["changes"][KEY]);
+                    let requested = &command.body["changes"][KEY];
+                    let confirmed = version.data.settings.iter().any(|s| {
+                        s.key == KEY && (&s.effective == requested || &s.pending == requested)
+                    });
                     if observed < revision || (observed == revision && !confirmed) {
                         self.error = Some(format!(
-                            "Awaiting confirmation of revision {revision}. Press r to read again."
+                            "Readback shows revision {observed} and does not confirm the requested value."
                         ));
                     } else {
                         self.error = (observed > revision).then(|| {
