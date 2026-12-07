@@ -1,6 +1,7 @@
 """Drive a real terminal client, including terminal cursor-position replies."""
 
 import os
+import termios
 import time
 
 import pexpect
@@ -114,7 +115,7 @@ class Terminal:
         self.send("q")
         self.finish()
 
-    def finish(self):
+    def finish(self, expected_status=0):
         until = time.monotonic() + 5
         while True:
             try:
@@ -123,8 +124,10 @@ class Terminal:
                 break
             if time.monotonic() >= until:
                 raise AssertionError("Terminal did not exit within five seconds")
+        modes = termios.tcgetattr(self.process.child_fd)
+        assert modes[3] & termios.ICANON and modes[3] & termios.ECHO, modes
         self.process.close()
-        assert self.process.exitstatus == 0, self.output
+        assert self.process.exitstatus == expected_status, self.output
         for mode in ["\x1b[?1049l", "\x1b[?2004l", "\x1b[?25h", "\x1b[?1006l"]:
             assert mode in self.output, f"Mode not restored: {mode!r}"
 

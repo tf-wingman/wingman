@@ -12,7 +12,7 @@ const { values } = parseArgs({
     requests: { type: "string" },
   },
 });
-const { endpoint, statuses } = await import("./formation/fixture.ts");
+const { endpoint, statuses, uuid } = await import("./formation/fixture.ts");
 const { operatorFixture } = await import("./formation/operator-fixture.ts");
 const routes = [];
 const state = await operatorFixture({
@@ -110,9 +110,15 @@ const server = createServer(
               median_elapsed: data.median_elapsed,
               daily: data.daily,
               metrics: data.metrics,
-              task_ids: data.lanes?.flatMap((lane) =>
-                lane.items.map((row) => row.id),
-              ),
+              item_count: data.items?.length,
+              lane_totals: data.lanes?.map((lane) => [lane.code, lane.total]),
+              task_ids:
+                data.lanes?.flatMap((lane) =>
+                  lane.items.map((row) => row.id),
+                ) ||
+                (relative.startsWith("/tasks?")
+                  ? data.items?.map((row) => row.id)
+                  : undefined),
             }) + "\n",
           );
           if (delayed)
@@ -151,6 +157,38 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (command.delay_ms !== undefined) delay = command.delay_ms;
     if (command.service !== undefined) service = command.service;
     if (command.major !== undefined) major = command.major;
+    if (command.scale_to !== undefined) {
+      if (
+        !Number.isInteger(command.scale_to) ||
+        command.scale_to < state.records.length ||
+        command.scale_to > 10000
+      )
+        throw new Error(
+          "Scale size must extend the fixture to at most 10000 Tasks",
+        );
+      const template = state.records[0];
+      const initial = state.histories.get(template.card.id)[0];
+      for (
+        let index = state.records.length;
+        index < command.scale_to;
+        index++
+      ) {
+        const row = structuredClone(template);
+        const id = uuid(4000000 + index);
+        const title = `Scale task ${String(index).padStart(5, "0")}`;
+        row.card.id = row.detail.id = id;
+        row.card.title =
+          row.detail.original_payload.title =
+          row.detail.effective_payload.title =
+            title;
+        const entry = structuredClone(initial);
+        entry.id = uuid(5000000 + index);
+        entry.payload = structuredClone(row.detail.original_payload);
+        state.records.push(row);
+        state.histories.set(id, [entry]);
+      }
+    }
+    if (command.reset_snapshots) state.snapshots.clear();
     for (const [input, field] of [
       ["conflict", "conflict"],
       ["lost", "lost"],
