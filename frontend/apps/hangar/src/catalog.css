@@ -4,15 +4,28 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.template-options {
+.template-picker {
   border: 1px solid var(--line);
   padding: 12px;
+  min-width: 0;
 }
-.template-options label {
+.template-picker summary {
+  cursor: pointer;
+}
+.template-selection {
+  display: block;
+  padding: 4px 0 0 1em;
+  color: var(--muted);
+}
+.membership-fields .template-options label {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 6px 0;
+}
+.membership-fields .template-options input[type="checkbox"] {
+  width: auto;
+  flex: none;
 }
 .stored-text {
   white-space: pre-wrap;

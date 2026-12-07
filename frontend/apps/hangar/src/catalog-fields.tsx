@@ -29,6 +29,48 @@ export function CatalogFields({
   const efforts = model?.efforts ?? [];
   const update = (key: keyof Draft, value: string | string[]) =>
     setDraft({ ...draft, [key]: value });
+  const selectedTemplates = templates.items.filter(({ id }) =>
+    draft.compatible_template_ids.includes(id),
+  );
+  const selection = selectedTemplates.map(({ name }) => name).join(", ");
+  const templateOptions = (
+    <div className="template-options">
+      <ErrorNotice
+        error={templates.error}
+        retry={() => templates.refetch()}
+      />
+      {templates.items.map((template) => (
+        <label key={template.id}>
+          <input
+            type="checkbox"
+            checked={draft.compatible_template_ids.includes(template.id)}
+            onChange={(event) =>
+              update(
+                "compatible_template_ids",
+                event.target.checked
+                  ? [...draft.compatible_template_ids, template.id]
+                  : draft.compatible_template_ids.filter(
+                      (id) => id !== template.id,
+                    ),
+              )
+            }
+          />
+          {template.name}
+        </label>
+      ))}
+      {templates.isLoading && <p>Loading templates…</p>}
+      {templates.hasNextPage && (
+        <button
+          type="button"
+          disabled={templates.isFetchingNextPage}
+          onClick={() => templates.fetchNextPage()}
+        >
+          More templates
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <fieldset className="membership-fields" disabled={disabled}>
       <label>
@@ -147,42 +189,25 @@ export function CatalogFields({
           />
         </>
       )}
-      <fieldset className="template-options">
-        <legend>Compatible templates</legend>
-        <ErrorNotice
-          error={templates.error}
-          retry={() => templates.refetch()}
-        />
-        {templates.items.map((template) => (
-          <label key={template.id}>
-            <input
-              type="checkbox"
-              checked={draft.compatible_template_ids.includes(template.id)}
-              onChange={(event) =>
-                update(
-                  "compatible_template_ids",
-                  event.target.checked
-                    ? [...draft.compatible_template_ids, template.id]
-                    : draft.compatible_template_ids.filter(
-                        (id) => id !== template.id,
-                      ),
-                )
-              }
-            />
-            {template.name}
-          </label>
-        ))}
-        {templates.isLoading && <p>Loading templates…</p>}
-        {templates.hasNextPage && (
-          <button
-            type="button"
-            disabled={templates.isFetchingNextPage}
-            onClick={() => templates.fetchNextPage()}
-          >
-            More templates
-          </button>
-        )}
-      </fieldset>
+      {collection === "harnesses" ? (
+        <details className="template-picker">
+          <summary>
+            Compatible templates
+            <span className="template-selection">
+              {selection ||
+                (draft.compatible_template_ids.length
+                  ? `${draft.compatible_template_ids.length} selected`
+                  : "Choose at least one template")}
+            </span>
+          </summary>
+          {templateOptions}
+        </details>
+      ) : (
+        <fieldset className="template-picker">
+          <legend>Compatible templates</legend>
+          {templateOptions}
+        </fieldset>
+      )}
     </fieldset>
   );
 }

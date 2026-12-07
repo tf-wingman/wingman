@@ -314,7 +314,14 @@ test("A harness for an unimplemented tool can be saved and retried after a lost 
   await page
     .getByRole("textbox", { name: "Name", exact: true })
     .fill("New harness");
-  await page.getByRole("checkbox", { name: "Backend Developer" }).check();
+  const templatePicker = page.locator("summary").filter({ hasText: "Compatible templates" });
+  const template = page.getByRole("checkbox", { name: "Backend Developer" });
+  await expect(template).toBeHidden();
+  await templatePicker.click();
+  await template.check();
+  await templatePicker.click();
+  await expect(template).toBeHidden();
+  await expect(templatePicker).toContainText("Backend Developer");
   const tool = page.getByRole("combobox", { name: "Coding tool connector" });
   const model = page.getByRole("combobox", { name: "Default model" });
   const effort = page.getByRole("combobox", { name: "Reasoning effort" });

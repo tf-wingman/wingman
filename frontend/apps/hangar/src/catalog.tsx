@@ -10,9 +10,11 @@ import {
 import { CopyValue, ErrorNotice, useConnection, type Page } from "@wingman/ui";
 import { CatalogEditor, type CatalogAction } from "./catalog-editor";
 import {
+  useChoices,
   useDefinition,
   type CatalogRecord,
   type Collection,
+  type Template,
 } from "./catalog-model";
 import { Observed, useDirectory } from "./directory";
 import { words } from "./models";
@@ -29,6 +31,7 @@ function CatalogInspector({
 }) {
   const [search] = useSearchParams();
   const detail = useDefinition(collection, id);
+  const { items: templates } = useChoices<Template>("templates");
   const record = detail.data?.data;
   return (
     <aside className="inspector" aria-label="Definition details">
@@ -111,12 +114,12 @@ function CatalogInspector({
               </>
             )}
             <div>
-              <dt>Compatible template IDs</dt>
+              <dt>Compatible templates</dt>
               <dd>
                 <ul>
                   {record.compatible_template_ids.map((value) => (
-                    <li className="mono" key={value}>
-                      {value}
+                    <li key={value}>
+                      {templates.find(({ id }) => id === value)?.name || value}
                     </li>
                   ))}
                 </ul>
