@@ -2348,9 +2348,11 @@ CREATE TABLE hangar.inbound_message (
     arrival_sequence bigint NOT NULL CHECK (arrival_sequence > 0),
     received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     created_at timestamptz NOT NULL DEFAULT now(),
+    is_dm boolean NOT NULL DEFAULT true,
+    topic_id bigint CHECK (topic_id > 0 AND NOT is_dm),
     FOREIGN KEY (account_id, instance_id)
         REFERENCES hangar.chat_account (id, instance_id) ON DELETE RESTRICT,
-    UNIQUE (account_id, platform_message_id),
+    UNIQUE (account_id, dm_id, platform_message_id),
     UNIQUE (instance_id, arrival_sequence)
 );
 
@@ -2857,3 +2859,6 @@ INSERT INTO formation.schema_revision (revision) VALUES (20);
 
 
 INSERT INTO hangar.schema_revision (revision) VALUES (26);
+
+
+INSERT INTO hangar.schema_revision (revision) VALUES (27);

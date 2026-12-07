@@ -110,6 +110,7 @@ def test_populated_upgrade_preserves_history_and_enables_new_follower_delivery(
         "0039_formation_task_follower.sql",
         "0040_formation_task_notice.sql",
         "0041_hangar_antigravity.sql",
+        "0042_hangar_shared_chat.sql",
     ]
     with psycopg.connect(database) as connection:
         assert histories(connection) == before
