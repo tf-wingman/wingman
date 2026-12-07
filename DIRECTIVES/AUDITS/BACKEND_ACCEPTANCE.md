@@ -1,7 +1,10 @@
 # Backend acceptance checkpoint
 
-2026-12-06. Implementation through `04bf290`. This checkpoint covers the backend
-work in stages 1–8. Stages 9–10 and final integration remain unfinished.
+Historical checkpoint: 2026-12-06, implementation through `04bf290`, stages 1–8.
+The final 2026-12-07 backend run passed all 466 checks with no skips. Stages 9–10,
+independent wheel installation, all six clients and the final remote-inclusive
+deployment also passed. See [final acceptance](FINAL_ACCEPTANCE.md) for current
+evidence and the retained proposal/connector qualification boundaries.
 
 ## Recorded runs
 
@@ -58,6 +61,6 @@ listed, rather than only endpoint availability.
 | First PM request and worker-question relay | The plan explicitly labels these workflows as proposals. They remain unimplemented. Ordinary Task creation, following and agent API updates work without approving those proposals. |
 | Ordinary connector errors | The original error and uncertain delivery remain inspectable. No automatic retry/continuation workflow has been invented. |
 | Permanently stalled attached files | Preserve the original message and ordering, expose the stalled transfer and retry state. No new discard/skip policy has been invented. |
-| Stage 9 | Hangar web, then CLI: fixtures and real two-node journeys; membership/catalog commands, read-only inspection, target Config, metrics, all themes, keyboard, responsive/deep-link and terminal checks. |
-| Stage 10 | Formation web, then CLI: every lifecycle status and board lane, historical detail, report/board agreement, Config conflict handling and shared client fixtures. |
-| Final integration | Reconcile all twelve plans and all six clients. Repeat the clean deployment, remote TLS/prefix/origin, independent-client, scale, accessibility and cross-node Task/Conversation/file/board/report journeys after the client work. Backend ASGI scale checks do not replace those client checks. |
+| Stage 9 | Passed; Hangar web/CLI acceptance records and final deployment cover the previously deferred checks. |
+| Stage 10 | Passed; Formation web/CLI acceptance records cover the previously deferred checks, including same-snapshot comparison and final six-theme form captures. |
+| Final integration | Passed; `FINAL_ACCEPTANCE.md` reconciles all twelve plans, clean installs/migrations, six clients, remote TLS/prefix access, scale/accessibility and the real two-node Task/Conversation/file/board/report journey. Client checks supplement the backend ASGI coverage. |
