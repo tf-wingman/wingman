@@ -300,7 +300,12 @@ def test_in_use_profile_edits_bind_only_future_instances(catalog_client, tmp_pat
         )
         changes = {"name": f"New {collection}", "description": "For future bindings"}
         if collection == "harnesses":
-            changes.update(instructions="Additional runtime instruction", default_effort="medium")
+            changes.update(
+                connector="codex",
+                instructions="Additional runtime instruction",
+                default_model="gpt-6.2-sol",
+                default_effort="medium",
+            )
         edited = client.patch(
             route,
             json={"actor": {"kind": "commander"}, "changes": changes},
@@ -312,6 +317,8 @@ def test_in_use_profile_edits_bind_only_future_instances(catalog_client, tmp_pat
     new = client.get(f"/api/v1/instances/{second['instance_id']}").json()
     assert old["bound_revisions"] == {"group": 1, "template": 1, "harness": 1}
     assert new["bound_revisions"] == {"group": 2, "template": 1, "harness": 2}
+    assert old["connector"] == "opencode" and new["connector"] == "codex"
+    assert old["model"] == "openai/gpt-6.1-terra" and new["model"] == "gpt-6.2-sol"
     assert old["effort"] == "low" and new["effort"] == "medium"
     assert old["harness"]["label"] == "Runtime" and new["harness"]["label"] == "New harnesses"
     with psycopg.connect(database) as connection:
