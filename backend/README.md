@@ -104,10 +104,25 @@ OpenCode remains the default coding tool. To use an installed Codex app-server,
 call `POST /coding-tools/codex/probes` on the hosting Hangar node with an actor
 and `Idempotency-Key`. This records its actual model and effort catalog without
 creating an agent or running a model. Clone a compatible harness with
-`connector = "codex"` and defaults from that catalog, then spawn using its ID.
+`connector = "codex"` and select a model and effort, then spawn using its ID.
 Hangar retains the native thread ID across restarts and supplies the saved
 model and effort on each turn. Coding-tool threads remain separate even when
 different tools happen to return the same reference.
+
+The harness editor gets its choices from `GET /coding-tools`, backed by the
+packaged `agent_registry/model_catalog.json`. Profiles can be saved before the
+tool or model is available. Hangar checks availability when creating an instance.
+Profile edits apply to future instances.
+
+From `backend/`, run `uv run python scripts/refresh_model_catalog.py` to refresh
+the JSON in the checkout. It reads OpenCode's public Models and Go catalogs and
+the local OpenCode and Codex model choices without running a model turn.
+Review the Claude Code and Antigravity entries against their documentation:
+
+- https://opencode.ai/docs/console/api/models/
+- https://code.claude.com/docs/en/model-config
+- https://antigravity.google/docs/models/
+- https://antigravity.google/docs/cli/headless/
 
 Run integration checks against a disposable PostgreSQL server with a test
 administration role allowed to create databases and roles. Each test creates

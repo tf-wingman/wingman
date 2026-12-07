@@ -12,8 +12,8 @@ from wingman_wire.http import representation
 from wingman_wire.models import WireModel
 
 from hangar.agent_registry.capabilities import record
-from hangar.agent_registry.catalog import SupportedSetting
 from hangar.agent_registry.catalog_models import Command
+from hangar.agent_registry.model_catalog import CodingTool, SupportedSetting, model_catalog
 from hangar.coding_agent_connector.runtime import CONNECTOR_IDS
 
 
@@ -28,6 +28,10 @@ class ProbeView(WireModel):
 def configure(app):
     app.state.capabilities.append("connector_probe")
     router = APIRouter(prefix=app.state.settings.api_prefix)
+
+    @router.get("/coding-tools", response_model=list[CodingTool])
+    async def coding_tools():
+        return list(model_catalog().values())
 
     @router.post("/coding-tools/{connector}/probes", response_model=ProbeView, status_code=201)
     async def probe(

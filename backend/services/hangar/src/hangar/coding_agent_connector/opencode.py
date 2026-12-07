@@ -227,7 +227,7 @@ class OpenCode:
         try:
             if model is not None:
                 await self._set(session, "model", model)
-            if effort is not None:
+            if effort is not None and (effort != "default" or session.choices("effort")):
                 await self._set(session, "effort", effort)
         except UnsupportedSetting:
             if session.value("model") != previous_model and previous_model is not None:
@@ -235,7 +235,7 @@ class OpenCode:
                 if previous_effort is not None:
                     await self._set(session, "effort", previous_effort)
             raise
-        return {"model": session.value("model"), "effort": session.value("effort")}
+        return {"model": session.value("model"), "effort": session.value("effort") or "default"}
 
     async def detach(self, session: Session):
         await self._session_call("session/close", {"sessionId": session.thread_id})

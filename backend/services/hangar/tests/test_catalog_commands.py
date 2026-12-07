@@ -216,7 +216,7 @@ def test_group_compatibility_and_harness_capabilities(catalog_client):
     for index, overrides in enumerate(
         [
             {"default_model": "nonexistent"},
-            {"default_model": "openai/gpt-6.1-terra", "default_effort": "ultra"},
+            {"default_model": "openai/gpt-6.1-terra", "default_effort": "nonexistent"},
             {"connector": "claude_code"},
         ]
     ):
@@ -230,6 +230,33 @@ def test_group_compatibility_and_harness_capabilities(catalog_client):
             headers={"Idempotency-Key": f"bad-settings-{index}"},
         )
         assert failed.status_code == 422 and failed.json()["fields"], failed.text
+
+
+def test_save_unimplemented_connectors_from_packaged_catalog(catalog_client):
+    client, _ = catalog_client
+    tools = {tool["connector"]: tool for tool in client.get("/api/v1/coding-tools").json()}
+    assert set(tools) == {"opencode", "codex", "claude_code", "antigravity"}
+    source = builtin(client, "harnesses")
+    created = clone(client, "harnesses", source)
+    route = f"/api/v1/harnesses/{created.json()['id']}"
+    for revision, connector in enumerate(("claude_code", "antigravity", "codex"), start=2):
+        model = tools[connector]["models"][0]
+        created = client.patch(
+            route,
+            json={
+                "actor": {"kind": "commander"},
+                "changes": {
+                    "connector": connector,
+                    "default_model": model["model"],
+                    "default_effort": model["efforts"][0],
+                },
+            },
+            headers={"Idempotency-Key": connector, "If-Match": created.headers["etag"]},
+        )
+        assert created.status_code == 200, created.text
+        assert created.json()["connector"] == connector
+        assert created.json()["revision"] == revision
+        assert created.json()["capabilities"] == {}
 
 
 def test_in_use_profile_edits_bind_only_future_instances(catalog_client, tmp_path, database):

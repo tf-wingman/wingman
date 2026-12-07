@@ -9,6 +9,7 @@ from wingman_wire.errors import ApiError
 from wingman_wire.models import Reference, WireModel
 
 from hangar.agent_registry.builtins import BaseGroup, SkillSetup
+from hangar.agent_registry.model_catalog import SupportedSetting
 
 Collection = Literal["templates", "groups", "harnesses"]
 
@@ -40,11 +41,6 @@ class GroupView(Definition):
     source_id: UUID | None
     source_revision: int | None
     live_usage: int
-
-
-class SupportedSetting(WireModel):
-    model: str
-    efforts: list[str]
 
 
 class HarnessView(Definition):

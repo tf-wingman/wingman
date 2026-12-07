@@ -6,7 +6,7 @@ from wingman_wire.errors import ApiError
 
 from hangar.agent_registry.catalog import TABLES, Catalog
 from hangar.agent_registry.catalog_models import GroupDefinition, HarnessDefinition
-from hangar.coding_agent_connector.runtime import CONNECTOR_IDS
+from hangar.agent_registry.model_catalog import model_catalog
 
 
 async def insert(connection, table, values):
@@ -22,7 +22,7 @@ async def insert(connection, table, values):
     ).fetchone()
 
 
-async def validate(connection, collection, values):
+async def validate(connection, collection, values, current):
     templates = await (
         await connection.execute(
             "SELECT t.id,r.id AS revision_id FROM hangar.agent_template t "
@@ -65,22 +65,38 @@ async def validate(connection, collection, values):
             "SELECT id FROM hangar.coding_tool WHERE code=%s", (values.connector,)
         )
     ).fetchone()
-    if not tool or tool["id"] not in CONNECTOR_IDS.values():
+    choices = model_catalog().get(values.connector)
+    if not tool or not choices:
         raise ApiError(
             422,
             "connector_unavailable",
-            "Select a qualified installed connector",
-            fields=[{"path": "connector", "reason": "Connector has not been qualified"}],
+            "Select a coding tool from the catalog",
+            fields=[{"path": "connector", "reason": "Unknown coding tool"}],
         )
-    settings, _ = await Catalog().installed(connection, tool["id"])
-    matched = next((row for row in settings if row["model"] == values.default_model), None)
-    if not matched or values.default_effort not in matched["efforts"]:
-        field = "default_model" if not matched else "default_effort"
+    if current and all(
+        current[field] == getattr(values, field)
+        for field in ("connector", "default_model", "default_effort")
+    ):
+        return {"connector_id": tool["id"]}
+    efforts = {
+        effort
+        for row in choices.models
+        if row.model == values.default_model
+        for effort in row.efforts
+    }
+    if values.default_effort not in efforts:
+        # Existing integrations can also select settings observed by a local probe.
+        observed, _ = await Catalog().installed(connection, tool["id"])
+        for row in observed:
+            if row["model"] == values.default_model:
+                efforts.update(row["efforts"])
+    if values.default_effort not in efforts:
+        field = "default_effort" if efforts else "default_model"
         raise ApiError(
             422,
             "unsupported_setting",
-            "Choose settings observed on an installed coding tool",
-            fields=[{"path": field, "reason": "Unavailable from the installed connector"}],
+            "Choose a model and effort offered for this coding tool",
+            fields=[{"path": field, "reason": "Unavailable for the selected coding tool"}],
         )
     return {"connector_id": tool["id"]}
 
@@ -205,7 +221,7 @@ async def write(
                     "revision": current["revision"],
                 }
             else:
-                native = await validate(connection, collection, values)
+                native = await validate(connection, collection, values, current)
                 revision = current["revision"] + 1 if operation == "edit" else 1
                 if operation in ("add", "clone"):
                     row = await insert(
