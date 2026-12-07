@@ -5,6 +5,7 @@ database, browser, proxy and profile belongs to this disposable run.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import select
@@ -15,6 +16,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -36,10 +38,12 @@ from support.native_review import exercise_review
 class RecordedAPI:
     """TLS forwarding observer: all responses still come from the actual service."""
 
-    def __init__(self, fleet):
+    def __init__(self, fleet, upstream=None):
         self.records = []
+        base = upstream or fleet.formation_url
+        prefix = urlsplit(base).path.rstrip("/") + "/"
         self.peer = httpx.Client(
-            base_url=fleet.formation_url + "/", verify=fleet.context, timeout=30
+            base_url=base.rstrip("/") + "/", verify=fleet.context, timeout=30
         )
         owner = self
 
@@ -54,7 +58,6 @@ class RecordedAPI:
                 self.forward()
 
             def forward(self):
-                prefix = "/formation/api/v1/"
                 assert self.path.startswith(prefix), self.path
                 body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 response = owner.peer.request(
@@ -72,7 +75,13 @@ class RecordedAPI:
                         "method": self.command,
                         "path": self.path,
                         "status": response.status_code,
-                        "body": response.json(),
+                        "body": response.json()
+                        if "application/json"
+                        in response.headers.get("Content-Type", "")
+                        else {
+                            "bytes": len(response.content),
+                            "hash": hashlib.sha256(response.content).hexdigest(),
+                        },
                         "request": json.loads(body) if body else None,
                     }
                 )
@@ -95,7 +104,7 @@ class RecordedAPI:
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
-        self.url = f"https://127.0.0.1:{self.server.server_port}/formation/api/v1"
+        self.url = f"https://127.0.0.1:{self.server.server_port}{prefix.rstrip('/')}"
 
     def close(self):
         self.server.shutdown()
