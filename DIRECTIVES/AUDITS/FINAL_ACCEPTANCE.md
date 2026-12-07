@@ -1,9 +1,11 @@
 # Final implementation validation
 
-2026-12-07. All ten implementation stages have reached their recorded acceptance
-checkpoints. The goal remains active: this ledger tracks final validation and
-does not declare all twelve plans complete. `BACKEND.md` remains the delivery
-checklist. No accepted specification was changed during these checks.
+2026-12-07. Final acceptance passed for the implemented behavior in all twelve
+plans, including the final `BACKEND.md` delivery checklist. All ten stages and
+the integrated deployment have recorded evidence below. Explicit workflow
+proposals retain their proposal status; qualification limits are listed below.
+Accepted SPECS, FE_SPECS and CLI_SPECS are unchanged from the pre-implementation
+review at `e65165e`.
 
 ## Current runs
 
@@ -24,7 +26,7 @@ checklist. No accepted specification was changed during these checks.
 | Hangar terminal regression | `final-hangar-functional.log`, `final-hangar-release/qualification.json` | All six functional scripts passed after the shared terminal changes. Full release check passed at 10,000 records, 500 ms delay, both sizes, 24 theme/depth combinations, attached tmux, suspend/resume and restoration. p95 was 44.49/48.67 ms; both 30-second idle traces emitted zero bytes. |
 | Optimized File Store terminal regression | `final-file-store-optimized.log`, `final-file-store-optimized-release.json`, `final-file-store-optimized-tmux.txt`, `final-file-store-optimized-themes/` | Functional, release, tmux and theme checks passed. p95 was 38.76/38.97 ms at 80×24/160×48 with 500 ms API delay; both idle traces emitted zero bytes. Mouse, resize, suspend/resume and restoration passed. The earlier debug-binary p95 failure remains in `final-file-store-release.log`. |
 | Remote-inclusive clean deployment | `/srv/build/wingman-implementation/final-six-client-6xzlkxfp/qualification.json` | Passed with optimized local clients, isolated service wheels and a fresh database. Native Hangar and File Store clients plus each webapp ran on Buran. Each remaining webapp was tested with the other webapps stopped, including real reads, Commander, visible API endpoint and reversible Config changes with revision readback. |
-| Formation six-theme Config review captures | `frontend/tests/formation/visual.spec.ts` | Added the missing explicit review-form captures, accessibility and keyboard-focus checks. Initial expanded run used the read-only fixture, which has no Config endpoint. Operator-fixture correction and rerun remain pending. |
+| Formation six-theme Config review captures | `frontend/tests/formation/visual.spec.ts`; `/srv/build/wingman-implementation/final-formation-form-themes-fixed.log` | All 45 Formation checks passed again, including six explicit Config review captures, zero Axe violations and keyboard-focus restoration. The initial expanded run's wrong read-only fixture was corrected to the operator fixture. |
 
 The initial isolated-install probe also exposed a harness issue: running Python
 from a directory containing environments named `hangar/` and `formation/` made
@@ -37,22 +39,22 @@ Detailed stage evidence remains in the service acceptance records and client
 README. These references preserve their narrower test scope; a fixture result
 alone does not qualify a live service or a remote computer.
 
-| Plan | Recorded checkpoint / final coverage | Still to close |
+| Plan | Recorded checkpoint / final coverage | Disposition |
 | --- | --- | --- |
-| `BACKEND.md` | Backend acceptance matrix; independent wheel installs, 13 packaged migration/TLS checks and the clean six-client deployment passed. | Complete deferred-check reconciliation. |
-| `BACKEND_API.md` | Common HTTP, schema, receipts, revision, paging and error tests are in the full backend suite. Live clients check metadata and TLS; the six-client traces distinguish read navigation from explicit Config writes. | Green final backend rerun. |
-| `FILE_STORE_BACKEND.md` | Disk/S3 publication, concurrent/checksum/interrupted upload, previews, aliases and exact historical references have backend tests. Both clients retrieved immutable outputs in the final deployment. | Green final backend rerun and final requirement audit. |
-| `HANGAR_BACKEND.md` | Registry, runtime, Conversation, chat, Shared Memory and telemetry are mapped in `BACKEND_ACCEPTANCE.md`. Final clean-deployment Conversation inspection passed. | Green full rerun; retain the connector qualification boundary below. |
-| `FORMATION_BACKEND.md` | Lifecycle, serial turns, scope freeze, interruptions, replacement, libraries, board and reports have backend coverage. Final clean-deployment Task reconciliation passed. | Green full rerun and final requirement audit. |
-| `BACKEND_DISPATCH.md` | Registration, durable acceptance/start/result, steering, stop, removal fences and follower notice coverage is mapped in the backend record. Final six-turn Task/Conversation/history/file agreement passed. | Green full rerun and final requirement audit. |
-| `FILE_STORE_WEB.md` | All 24 browser checks passed again against a live File Store, including scale data. Final shared attachment download and deep link passed. | Remaining remote-client qualification. |
-| `FILE_STORE_CLI.md` | Earlier download/fault/release evidence is in `cli/README.md`; binary rebuilt with current shared terminal code. Final three immutable submission downloads passed; focused Commander check also passed. | Remaining remote-client proof and affected terminal checks after shared changes. |
-| `HANGAR_WEB.md` | All 62 browser checks passed again; actual two-node checkpoint is recorded separately. Final anchored Conversation and reload passed. | Remaining remote-client qualification. |
-| `HANGAR_CLI.md` | Actual node/catalog/Conversation/Config/retirement checkpoint is recorded separately; binary rebuilt with current shared terminal code. Final Task-linked Conversation and Commander passed. | Remaining remote-client proof and affected terminal checks after shared changes. |
-| `FORMATION_WEB.md` | All 45 browser checks passed again; actual-service and Buran browser evidence is in `FORMATION_WEB_ACCEPTANCE.md`. Final attachment and Conversation links passed. | Final overall requirement audit. |
-| `FORMATION_CLI.md` | Terminal release, actual service, same-snapshot web/CLI report and Config conflict, native Buran reader and clean-deployment reconciliation passed. | Final overall requirement audit. |
+| `BACKEND.md` | Backend acceptance matrix; independent wheel installs, 13 packaged migration/TLS checks and the clean six-client deployment passed. | Passed; delivery checklist closed. |
+| `BACKEND_API.md` | Common HTTP, schema, receipts, revisions, paging, UTC timestamps, errors and service ownership passed in the 466-test suite. Actual clients verify metadata/TLS; traces separate read navigation from explicit Config writes. | Passed. |
+| `FILE_STORE_BACKEND.md` | Disk/S3 publication, concurrent/checksum/interrupted uploads, previews, aliases and exact historical references passed. Both clients retrieved immutable outputs in the final deployment. | Passed. |
+| `HANGAR_BACKEND.md` | Registry, two-node membership/restart, distinct runtime threads, native OpenCode/Codex, Conversation, chat, Shared Memory and telemetry passed. Final Conversation inspection also passed. | Passed for qualified connectors; Claude qualification limit retained below. |
+| `FORMATION_BACKEND.md` | Projects/PMs, libraries, immutable assignments, serial lifecycle, scope freeze, interruptions, replacement, board/reports and exact citations passed. Final Task reconciliation passed. | Passed; unaccepted request/relay proposals remain proposals. |
+| `BACKEND_DISPATCH.md` | TLS/WSS registration, durable acceptance/start/result, replay, steering, stop, removal fences and follower notices passed. Final six-turn Task/Conversation/history/file agreement passed. | Passed for the specified Task/notice protocol; proposed request frames remain unimplemented. |
+| `FILE_STORE_WEB.md` | All 24 browser checks passed, including scale, previews/downloads, Config, Commander, themes, accessibility and responsive views. Buran read/download/reload and Config 1→2→3 passed with other webapps off. | Passed. |
+| `FILE_STORE_CLI.md` | Fault/integrity/collision/cancel, Config, Commander and profile journeys passed against the optimized installed artifact. Release/tmux/theme checks and native Buran immutable downloads passed. | Passed. |
+| `HANGAR_WEB.md` | All 62 browser checks and native membership/catalog/Conversation/Config/retirement checkpoints passed. Buran anchored Conversation/reload, Commander and Config restoration passed independently. | Passed. |
+| `HANGAR_CLI.md` | All six functional scripts passed on the optimized artifact. Real node/catalog/Conversation/Config/retirement, terminal release and Buran Task-linked Conversation/Commander passed. | Passed. |
+| `FORMATION_WEB.md` | All 45 checks passed, including added six-theme Config review captures. Actual two-round Task, exact links, same-snapshot reports, Config conflict and Buran browser passed. | Passed. |
+| `FORMATION_CLI.md` | Four functional scripts passed on the optimized artifact. Terminal scale/release, actual service, same-snapshot web comparison, Config conflict, native Buran reader and final clean deployment passed. | Passed. |
 
-## Boundaries and remaining integrated proof
+## Qualification boundaries
 
 - The actual review journeys run two distinct SSH/hostname/workspace namespaces
   on one physical host. Report that scope explicitly; it is not two physical
@@ -73,9 +75,22 @@ alone does not qualify a live service or a remote computer.
   in the plans. They have not been silently promoted into accepted behavior.
   Ordinary-error continuation and permanently stalled attachment disposition
   also retain their recorded specification boundaries.
-- Close the goal only after reviewing the final results against all twelve plans,
-  accounting for deferred checks, and verifying Task history, Conversations,
-  immutable file hashes, board state and report drill-downs agree.
+- The final audit reconciled all twelve indexed plans, the common client gates
+  and previously deferred checks. Task history, Conversations, immutable file
+  hashes, board state and report drill-downs agree. The original specification
+  findings are separately reconciled in `OPEN_SPEC_FINDINGS.md`; their remaining
+  proposal/policy boundaries are not silently treated as approved features.
+
+The final optimized/remote deployment completed Task
+`01a24e1c-e129-713c-aa7e-aeb5935dedd9` through initial submission, two findings,
+two fixes, retesting and Done. Its recorded nodes were
+`wingman-main-378c3598` and `wingman-secondary-6c6efb5d`. The real-turn helper
+verified six prepared Conversation inputs, six results and all six returned
+Formation links. Each immutable eight-byte submission was retrieved and hashed
+after the mutable workspace copy had been overwritten. Both clients and the
+report-selected board resolved the same Task. The remote browser checks restored
+their original Config values, and owned processes, threads, database, browser
+contexts, reserved sockets and SSH forwards closed successfully.
 
 The six-client run completed Task
 `01a24e00-587d-7aac-9bd4-106672221646` at history sequence thirteen. All service
