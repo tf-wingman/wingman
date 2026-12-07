@@ -213,6 +213,31 @@ test("unavailable originals keep metadata and offer download recovery", async ({
   ).toBeVisible();
 });
 
+test("an unavailable content GET keeps the inspector and retries the same download", async ({
+  page,
+}) => {
+  await page.goto(`files/${ledgerHash}?filename=opening-balances.csv`);
+  await page.route(
+    `${api}/files/${ledgerHash}/content?**`,
+    (route) => route.fulfill({ status: 503, json: { message: "Unavailable" } }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Download original" }).click();
+  const error = page
+    .getByRole("alert")
+    .filter({ hasText: "The original is unavailable." });
+  await expect(error).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "opening-balances.csv" }),
+  ).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await error.getByRole("button", { name: "Retry" }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("opening-balances.csv");
+  expect(await readFile((await download.path())!, "utf8")).toBe(ledger);
+  await expect(error).toHaveCount(0);
+});
+
 test("wrong service and incompatible API preserve a usable connection form", async ({
   page,
 }) => {

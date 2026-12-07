@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Link,
@@ -133,7 +133,7 @@ function FileInspector({ hash }: { hash: string }) {
     `files/${hash}/names${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
   );
   const [downloadError, setDownloadError] = useState<Error | null>(null);
-  const [preparing, setPreparing] = useState(false);
+  const downloadFrame = useRef<HTMLIFrameElement>(null);
   const row = detail.data;
   const back = new URLSearchParams(search);
   back.delete("filename");
@@ -149,30 +149,21 @@ function FileInspector({ hash }: { hash: string }) {
     await aliases.refetch();
   }
 
-  async function download() {
-    if (!row) return;
-    setPreparing(true);
+  function download() {
+    const frame = downloadFrame.current;
+    if (!frame || !row) return;
     setDownloadError(null);
-    const route = `files/${hash}/content?filename=${encodeURIComponent(filename || row.display_name)}`;
-    try {
-      const available = await fetch(api.url(route), { method: "HEAD" });
-      if (!available.ok)
-        throw new Error(
-          "The original is unavailable. Retry the download when storage recovers.",
-        );
-      const link = document.createElement("a");
-      link.href = api.url(route);
-      link.download = filename || row.display_name;
-      document.body.append(link);
-      link.click();
-      link.remove();
-    } catch (cause) {
+    // An attachment goes to the browser's download manager. Only an error
+    // document loads in the frame. Arm this after its initial blank load.
+    frame.onload = () =>
       setDownloadError(
-        cause instanceof Error ? cause : new Error(String(cause)),
+        new Error(
+          "The original is unavailable. Retry the download when storage recovers.",
+        ),
       );
-    } finally {
-      setPreparing(false);
-    }
+    frame.src = api.url(
+      `files/${hash}/content?filename=${encodeURIComponent(filename || row.display_name)}`,
+    );
   }
 
   return (
@@ -217,9 +208,15 @@ function FileInspector({ hash }: { hash: string }) {
               </dd>
             </div>
           </dl>
-          <button onClick={download} disabled={preparing}>
+          <iframe
+            ref={downloadFrame}
+            title="Original download"
+            hidden
+            sandbox="allow-downloads"
+          />
+          <button onClick={download}>
             <ArrowDownToLine size={15} aria-hidden="true" />
-            {preparing ? "Preparing…" : "Download original"}
+            Download original
           </button>
           <ErrorNotice error={downloadError} retry={download} />
           <h3>Original names ({row.alias_count})</h3>
