@@ -1,0 +1,71 @@
+# Final implementation validation
+
+2026-12-07. All ten implementation stages have reached their recorded acceptance
+checkpoints. The goal remains active: this ledger tracks final validation and
+does not declare all twelve plans complete. `BACKEND.md` remains the delivery
+checklist. No accepted specification was changed during these checks.
+
+## Current runs
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Backend static checks | `/srv/build/wingman-implementation/final-python-lint.log` | Ruff passed. |
+| Browser static checks | `/srv/build/wingman-implementation/final-web-static.log` | Workspace TypeScript and full ESLint passed. |
+| Rust checks | `/srv/build/wingman-implementation/final-cli-format.log`, `final-rust.log` | Formatting, 87 workspace tests and Clippy with warnings denied passed. |
+| All browser suites | `/srv/build/wingman-implementation/final-web.log` | 24 File Store, 62 Hangar and 45 Formation checks passed: 131 total. Includes the theme/accessibility, responsive and fixture journeys. |
+| Independent wheel installs | `/srv/build/wingman-implementation/final-isolated-p94yxjcr/installation.json`, `final-wheel-install2.log` | Each service environment contains its own service and Wire, without either other service package. Database has its own environment. Dependencies use exported lockfile constraints. |
+| Packaged migration and HTTPS checks | `/srv/build/wingman-implementation/final-isolated-validation.xml` | 13 passed. Imported the installed Database wheel; verified canonical/migration equivalence and seeds, schema compatibility, service grants, and each separately installed service's actual TLS/prefix listener. |
+| Full backend, first final run | `/srv/build/wingman-implementation/final-backend.xml` | 461 passed, five timestamp assertion failures, no skips. Native OpenCode, Codex, model turns and node namespaces were enabled. |
+| Timestamp assertion corrections | `final-removal-fixed.xml`, `final-catalog-fixed.xml` under the same artifact directory | All ten checks in the two affected files passed. Node removal now explicitly reads through a Honolulu session and compares the same instant with the UTC API value. Catalog retirement compares parsed UTC instants, accepting equivalent `Z` and `+00:00` encodings. Service behavior did not change. |
+| Full backend after those corrections | `/srv/build/wingman-implementation/final-backend-rerun.log` and its eventual XML | Running; inspect completion before claiming a green full suite. |
+| Six clients on one fresh deployment | `cli/tests/final_client_acceptance.py`; `/srv/build/wingman-implementation/final-six-client-rerun.log` | Running against the independently installed wheels and a fresh database. First attempt passed the real Task, Formation pair, Hangar Conversation and first file download, then hit a driver expectation about the retained download notice. Corrected to wait for catalog controls. |
+
+The initial isolated-install probe also exposed a harness issue: running Python
+from a directory containing environments named `hangar/` and `formation/` made
+them visible as namespace packages. The successful probe uses isolated Python
+(`-I`) and confirms the installed package set. It did not require a wheel change.
+
+## Plan reconciliation
+
+Detailed stage evidence remains in the service acceptance records and client
+README. These references preserve their narrower test scope; a fixture result
+alone does not qualify a live service or a remote computer.
+
+| Plan | Recorded checkpoint / final coverage | Still to close |
+| --- | --- | --- |
+| `BACKEND.md` | Backend acceptance matrix; final independent wheel installs and 13 packaged migration/TLS checks passed. | Final six-client deployment and complete deferred-check reconciliation. |
+| `BACKEND_API.md` | Common HTTP, schema, receipts, revision, paging and error tests are in the full backend suite. Live clients check metadata and TLS before operation. | Green final backend rerun; final cross-client trace review. |
+| `FILE_STORE_BACKEND.md` | Disk/S3 publication, concurrent/checksum/interrupted upload, previews, aliases and exact historical references have backend tests. | Final immutable outputs and aliases through both clients in the clean deployment. |
+| `HANGAR_BACKEND.md` | Registry, runtime, Conversation, chat, Shared Memory and telemetry are mapped in `BACKEND_ACCEPTANCE.md`. | Green full rerun and final clean-deployment Conversation inspection. Keep the connector qualification boundary below explicit. |
+| `FORMATION_BACKEND.md` | Lifecycle, serial turns, scope freeze, interruptions, replacement, libraries, board and reports have backend coverage. | Green full rerun and clean-deployment reconciliation of the final Task. |
+| `BACKEND_DISPATCH.md` | Registration, durable acceptance/start/result, steering, stop, removal fences and follower notice coverage is mapped in the backend record. | Green full rerun; final six-turn Task/Conversation/history/file agreement. |
+| `FILE_STORE_WEB.md` | All 24 browser checks passed again against a live File Store, including scale data. | Final shared Task attachment and remaining remote-client qualification. |
+| `FILE_STORE_CLI.md` | Earlier download/fault/release evidence is in `cli/README.md`; binary rebuilt with the current shared terminal code. | Final three immutable submission downloads, remaining remote-client proof and affected terminal checks after shared changes. |
+| `HANGAR_WEB.md` | All 62 browser checks passed again; actual two-node checkpoint is recorded separately. | Final anchored Conversation and remaining remote-client qualification. |
+| `HANGAR_CLI.md` | Actual node/catalog/Conversation/Config/retirement checkpoint is recorded separately; binary rebuilt with current shared terminal code. | Final Task-linked Conversation, remaining remote-client proof and affected terminal checks after shared changes. |
+| `FORMATION_WEB.md` | All 45 browser checks passed again; actual-service and Buran browser evidence is in `FORMATION_WEB_ACCEPTANCE.md`. | Final clean-deployment shared attachment and Conversation links. |
+| `FORMATION_CLI.md` | Terminal release, actual service, same-snapshot web/CLI report and Config conflict, and native Buran reader passed; see its acceptance record. | Final clean-deployment reconciliation. |
+
+## Boundaries and remaining integrated proof
+
+- The actual review journeys run two distinct SSH/hostname/workspace namespaces
+  on one physical host. Report that scope explicitly; it is not two physical
+  Hangar servers. Formation's browser and native CLI were independently exercised
+  on Buran over verified HTTPS through loopback-only SSH reverse forwards.
+- Final remote proof for the other two services/clients still needs reconciliation.
+  Native Hangar and File Store client builds on Buran are being prepared; a build
+  alone is not an actual-service qualification.
+- Recheck File Store and Hangar terminal journeys affected by the shared native
+  suspend signal and asynchronous repaint fixes. Formation's release command and
+  its four functional scripts already passed after those changes.
+- Claude Code is not advertised as an available runtime connector. Its installed
+  programmatic handshake was inspected, but authenticated turn/control checks
+  could not run without authenticated access. OpenCode and Codex have native
+  execution coverage. Preserve this limitation in the completion report.
+- The first PM request and worker-question relay are explicitly labeled proposals
+  in the plans. They have not been silently promoted into accepted behavior.
+  Ordinary-error continuation and permanently stalled attachment disposition
+  also retain their recorded specification boundaries.
+- Close the goal only after reviewing the final results against all twelve plans,
+  accounting for deferred checks, and verifying Task history, Conversations,
+  immutable file hashes, board state and report drill-downs agree.
