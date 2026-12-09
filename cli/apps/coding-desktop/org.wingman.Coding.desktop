@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Wingman Coding
+Comment=View instances and conversations across Wingman nodes
+Exec=wingman-coding-desktop
+Icon=applications-development
+Terminal=false
+Categories=Development;
