@@ -4,10 +4,17 @@ import {
   ErrorNotice,
   useConnection,
   useServiceQuery,
+  type Api,
 } from "@wingman/ui";
 import { type Entry, type EntryWindow, words } from "./models";
 
-function TranscriptEntry({ entry }: { entry: Entry }) {
+function TranscriptEntry({
+  entry,
+  fileStore,
+}: {
+  entry: Entry;
+  fileStore?: Api;
+}) {
   const { meta } = useConnection();
   const projectBase = meta?.public_web_bases.formation?.replace(/\/$/, "");
   const filesBase = meta?.public_web_bases.file_store?.replace(/\/$/, "");
@@ -20,11 +27,29 @@ function TranscriptEntry({ entry }: { entry: Entry }) {
           <span>{words(entry.kind)}</span>
           <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
         </header>
-        <div className="coding-message-text">{entry.text}</div>
+        <div className="coding-message-text">
+          {entry.commander_text ?? entry.text}
+        </div>
+        {entry.commander_text != null && (
+          <details className="coding-input-detail">
+            <summary>Prepared input</summary>
+            <div className="coding-message-text">{entry.text}</div>
+          </details>
+        )}
         {(entry.attachments.length > 0 || task || entry.delivery_state) && (
           <footer>
             {entry.attachments.map((file, index) =>
-              filesBase ? (
+              fileStore ? (
+                <a
+                  key={index}
+                  href={fileStore.url(
+                    `files/${file.hash}/content?filename=${encodeURIComponent(file.filename)}`,
+                  )}
+                  title={file.hash}
+                >
+                  {file.filename}
+                </a>
+              ) : filesBase ? (
                 <a
                   key={index}
                   href={`${filesBase}/files/${file.hash}?filename=${encodeURIComponent(file.filename)}`}
@@ -58,7 +83,7 @@ function TranscriptEntry({ entry }: { entry: Entry }) {
   );
 }
 
-export function Transcript({ id }: { id: string }) {
+export function Transcript({ id, fileStore }: { id: string; fileStore?: Api }) {
   const [search, setSearch] = useSearchParams();
   const cursor = search.get("entries");
   const query = new URLSearchParams({ limit: "50" });
@@ -124,7 +149,7 @@ export function Transcript({ id }: { id: string }) {
       )}
       <ol className="coding-messages">
         {entries.data?.items.map((entry) => (
-          <TranscriptEntry key={entry.id} entry={entry} />
+          <TranscriptEntry key={entry.id} entry={entry} fileStore={fileStore} />
         ))}
       </ol>
     </section>

@@ -1,1 +1,1 @@
-window.WINGMAN_CONFIG = { apiBase: "" };
+window.WINGMAN_CONFIG = { apiBase: "", fileStoreApiBase: "" };

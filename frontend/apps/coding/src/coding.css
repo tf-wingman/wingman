@@ -87,6 +87,10 @@
   font-size: 22px;
 }
 
+.coding-new-button {
+  margin: 12px 8px 0;
+}
+
 .coding-views {
   display: flex;
   gap: 14px;
@@ -172,10 +176,74 @@
   display: none;
 }
 
+.coding-thread,
 .coding-thread-heading,
 .coding-transcript {
   max-width: 74ch;
   margin: 0 auto;
+}
+
+.coding-composer {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.coding-composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.coding-composer-actions button:last-child {
+  margin-left: auto;
+}
+
+.coding-composer ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coding-composer li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.coding-turn-status,
+.coding-input-detail {
+  color: var(--muted);
+}
+
+.coding-input-detail {
+  margin-top: 8px;
+}
+
+.coding-input-detail summary {
+  cursor: pointer;
+}
+
+.coding-new-thread,
+.coding-new-thread fieldset {
+  display: grid;
+  gap: 12px;
+}
+
+.coding-new-thread fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
 }
 
 .coding-thread-heading h2 {

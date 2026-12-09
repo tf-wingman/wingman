@@ -56,6 +56,10 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ json: worker });
     if (path === `instances/${previous.id}`)
       return route.fulfill({ json: previous });
+    if (path.endsWith("/coding"))
+      return route.fulfill({
+        json: { actions: [], turn: null, task_id: null },
+      });
     if (path === `conversations/${worker.conversation_id}/entries`) {
       const older = url.searchParams.get("cursor") === "older";
       return route.fulfill({

@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
   createBrowserRouter,
   RouterProvider,
+  useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
@@ -18,7 +21,8 @@ import {
 } from "@wingman/ui";
 import "@wingman/ui/style.css";
 import { type Instance, provider, words } from "./models";
-import { Transcript } from "./transcript";
+import { NewThread } from "./new-thread";
+import { Thread } from "./thread";
 import "./coding.css";
 
 function CodingApp() {
@@ -60,7 +64,11 @@ function CodingApp() {
 
 function Fleet() {
   const { instanceId } = useParams();
+  const { api } = useConnection();
   const [search, setSearch] = useSearchParams();
+  const navigate = useNavigate();
+  const cache = useQueryClient();
+  const [creating, setCreating] = useState(false);
   const lifecycle = search.get("fleet") === "ended" ? "ended" : "open";
   const cursor = search.get("fleetPage");
   const query = new URLSearchParams({ lifecycle, limit: "50" });
@@ -78,6 +86,19 @@ function Fleet() {
   instanceSearch.delete("entries");
   return (
     <div className="coding-workspace" data-instance-selected={!!instanceId}>
+      {creating && (
+        <NewThread
+          close={() => setCreating(false)}
+          opened={(id) => {
+            setCreating(false);
+            void cache.invalidateQueries({
+              queryKey: [api.base, "instances?lifecycle=open&limit=50"],
+              exact: true,
+            });
+            void navigate(`/${id}`);
+          }}
+        />
+      )}
       <aside className="coding-fleet" aria-label="Fleet">
         <div className="coding-fleet-heading">
           <h1>Instances</h1>
@@ -89,6 +110,13 @@ function Fleet() {
             Refresh
           </button>
         </div>
+        <button
+          className="coding-new-button primary"
+          type="button"
+          onClick={() => setCreating(true)}
+        >
+          New thread
+        </button>
         <nav className="coding-views" aria-label="Instance lifecycle">
           <Link to="/" aria-current={lifecycle === "open" ? "page" : undefined}>
             Open
@@ -182,10 +210,14 @@ function Fleet() {
 }
 
 function InstanceDetail({ id }: { id: string }) {
-  const { meta } = useConnection();
-  const query = useServiceQuery<Instance>(
-    `instances/${encodeURIComponent(id)}`,
-  );
+  const { api, meta } = useConnection();
+  const path = `instances/${encodeURIComponent(id)}`;
+  const query = useQuery({
+    queryKey: [api.base, path],
+    queryFn: ({ signal }) => api.get<Instance>(path, signal),
+    refetchInterval: ({ state }) =>
+      state.data?.status === "provisioning" ? 1200 : false,
+  });
   const instance = query.data;
   return (
     <>
@@ -234,14 +266,7 @@ function InstanceDetail({ id }: { id: string }) {
               )}
             </p>
           </header>
-          {instance.conversation_id ? (
-            <Transcript
-              key={instance.conversation_id}
-              id={instance.conversation_id}
-            />
-          ) : (
-            <p className="coding-note">This instance has no conversation.</p>
-          )}
+          <Thread instance={instance} />
         </>
       )}
     </>

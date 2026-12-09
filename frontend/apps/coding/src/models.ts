@@ -14,6 +14,26 @@ export type Instance = {
   status: string;
   reachability: string;
   conversation_id: string | null;
+  ended_at: string | null;
+};
+
+export type Attachment = { filename: string; hash: string };
+
+export type TurnReceipt = {
+  request_id: string;
+  instance_id: string;
+  conversation_id: string;
+  input_entry_id: string;
+  output_entry_id: string | null;
+  state: string;
+  error_code: string | null;
+  created_at: string;
+};
+
+export type CodingState = {
+  actions: string[];
+  turn: TurnReceipt | null;
+  task_id: string | null;
 };
 
 export type Entry = {
@@ -24,7 +44,8 @@ export type Entry = {
   actor: { kind: string; id: string | null };
   actor_label: string | null;
   text: string;
-  attachments: { filename: string; hash: string }[];
+  commander_text?: string | null;
+  attachments: Attachment[];
   task_ref: { task_id: string; entry_id: string | null } | null;
   delivery_state: string | null;
 };
