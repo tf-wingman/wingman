@@ -32,6 +32,7 @@ pub struct Conversation {
 
 #[derive(Deserialize)]
 struct Entry {
+    id: Option<String>,
     sequence: u64,
     kind: String,
     at: String,
@@ -55,6 +56,12 @@ struct TaskReference {
 }
 
 impl Conversation {
+    pub fn contains(&self, id: &str) -> bool {
+        self.items
+            .iter()
+            .any(|entry| entry.id.as_deref() == Some(id))
+    }
+
     pub fn text(&self, prepared: bool) -> String {
         if self.items.is_empty() {
             return "No Conversation entries yet.".into();

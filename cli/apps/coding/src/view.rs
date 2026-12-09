@@ -1,4 +1,4 @@
-use crate::{Action, App, model};
+use crate::{Action, App, live::Control, model};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -7,6 +7,7 @@ use ratatui::{
     widgets::{Block, Clear, List, ListItem, Paragraph},
 };
 use wingman_terminal::{
+    reader::Reader,
     shell::{HitTarget, Shell},
     text::cell,
     theme::Palette,
@@ -18,6 +19,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         format!("{error} · r Retry · c Connection")
     } else if app.write.is_some() {
         "Working…".into()
+    } else if let Some(status) = &app.control_status {
+        status.clone()
     } else if app.job.is_some() && !app.reading {
         "Loading…".into()
     } else if app.composing {
@@ -105,6 +108,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
                 Line::from("a / x      Attach file / Remove last attachment"),
                 Line::from("Ctrl-S     Send or recover submission"),
                 Line::from("p          Toggle prepared input"),
+                Line::from("s / b      Steer / Interrupt active turn"),
+                Line::from("d / u      Requests / Retry control"),
                 Line::from("c          Hangar connection"),
                 Line::from(format!("t          Next theme · {}", app.settings.theme)),
                 Line::from("q          Quit"),
@@ -117,7 +122,29 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         );
         app.targets.clear();
     }
-    if let Some(form) = &app.form {
+    if let Some(dialog) = &mut app.live_dialog {
+        frame.render_widget(Clear, body);
+        let areas = Layout::vertical([Constraint::Min(0), Constraint::Length(5)]).split(body);
+        app.targets = dialog
+            .form
+            .draw(frame, areas[0], palette)
+            .into_iter()
+            .map(|hit| HitTarget {
+                area: hit.area,
+                action: Action::LiveForm(hit.action),
+            })
+            .collect();
+        let detail = Block::bordered().title("Request details · PgUp/PgDn");
+        let text = detail.inner(areas[1]);
+        frame.render_widget(detail.style(palette.base()), areas[1]);
+        dialog.details.resize(text.width.into());
+        let lines = dialog
+            .details
+            .visible(text.height.into())
+            .map(Line::raw)
+            .collect::<Vec<_>>();
+        frame.render_widget(Paragraph::new(lines).style(palette.base()), text);
+    } else if let Some(form) = &app.form {
         app.targets = form
             .draw(frame, body, palette)
             .into_iter()
@@ -244,18 +271,44 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             heading.push(Line::from(cell(&format!("Assigned Task {id}"), width)));
         }
         if let Some(turn) = &state.turn {
+            let state = if turn.stop_reason.as_deref() == Some("cancelled") {
+                "cancelled"
+            } else {
+                &turn.state
+            };
             let status = match &turn.error_code {
-                Some(error) => format!("Turn {} · {error}", turn.state),
-                None => format!("Turn {}", turn.state),
+                Some(error) => format!("Turn {state} · {error}"),
+                None => format!("Turn {state}"),
             };
             heading.push(Line::from(cell(&status, width)));
         }
     }
+    if app.reading
+        && let Some(error) = &app.live.unavailable
+    {
+        heading.push(Line::from(cell(
+            &format!("Live activity offline · {error}"),
+            width,
+        )));
+    }
+    let buttons = if app.reading {
+        turn_buttons(app)
+    } else {
+        vec![]
+    };
+    let live_text = app.reading
+        && !app.live.text.is_empty()
+        && app
+            .transcript
+            .as_ref()
+            .is_none_or(|window| window.next_cursor.is_none());
     let compose = app.reading && (app.can_send() || app.draft().is_some());
     let rows = Layout::vertical([
         Constraint::Length(heading.len() as u16 + 1),
         Constraint::Min(0),
         Constraint::Length(1),
+        Constraint::Length(if live_text { 4 } else { 0 }),
+        Constraint::Length(u16::from(!buttons.is_empty())),
         Constraint::Length(if compose { 6 } else { 0 }),
     ])
     .split(inner);
@@ -305,9 +358,71 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     } else if app.job.is_some() {
         frame.render_widget(Paragraph::new("Loading Conversation…"), rows[1]);
     }
-    if compose {
-        composer(frame, rows[3], app, palette);
+    if live_text {
+        let block = Block::bordered().title("Live activity");
+        let bounds = block.inner(rows[3]);
+        frame.render_widget(block.style(palette.base()), rows[3]);
+        let mut reader = Reader::default();
+        reader.set(&app.live.text, bounds.width.into());
+        reader.end(bounds.height.into());
+        let text = reader
+            .visible(bounds.height.into())
+            .map(Line::raw)
+            .collect::<Vec<_>>();
+        frame.render_widget(Paragraph::new(text).style(palette.base()), bounds);
     }
+    let mut x = rows[4].x;
+    for (label, action) in buttons {
+        let width = (label.len() as u16 + 2).min(rows[4].right().saturating_sub(x));
+        if width == 0 {
+            break;
+        }
+        let area = Rect::new(x, rows[4].y, width, rows[4].height);
+        frame.render_widget(
+            Paragraph::new(label).style(palette.base().fg(palette.accent)),
+            area,
+        );
+        app.targets.push(HitTarget { area, action });
+        x += width;
+    }
+    if compose {
+        composer(frame, rows[5], app, palette);
+    }
+}
+
+fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
+    let mut buttons = vec![];
+    if let Some(state) = &app.coding
+        && let Some(turn) = &state.turn
+    {
+        if app.has_action("steer") {
+            buttons.push((
+                "[s Steer]",
+                Action::Control(Control::Steer, turn.request_id.clone()),
+            ));
+        }
+        if app.has_action("interrupt") {
+            buttons.push((
+                "[b Interrupt]",
+                Action::Control(Control::Interrupt, turn.request_id.clone()),
+            ));
+        }
+        if !state.requests.is_empty() {
+            let label = if app.has_action("answer") {
+                "[d Answer]"
+            } else {
+                "[d Decisions]"
+            };
+            buttons.push((label, Action::Decisions(turn.request_id.clone())));
+        }
+    }
+    if app
+        .scope()
+        .is_some_and(|scope| app.pending_control.contains_key(&scope))
+    {
+        buttons.push(("[u Retry control]", Action::RetryControl));
+    }
+    buttons
 }
 
 fn composer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {

@@ -1,4 +1,5 @@
 mod direct;
+mod live;
 mod model;
 mod view;
 
@@ -8,6 +9,7 @@ use crossterm::event::{
 };
 use direct::{Creation, Draft};
 use futures_util::StreamExt;
+use live::{Control, Dialog, Live, Pending, Receipt, Update};
 use model::{Conversation, Instance, page_path};
 use ratatui::{layout::Position, widgets::ListState};
 use std::{
@@ -45,6 +47,10 @@ enum Action {
     Compose,
     Send,
     Attach,
+    Control(Control, String),
+    Decisions(String),
+    RetryControl,
+    LiveForm(FormAction),
     Form(FormAction),
 }
 
@@ -69,6 +75,7 @@ enum WriteReply {
     Sent(Scope, Result<TurnReceipt>),
     Attached(Scope, Result<Attachment>),
     Created(Result<Instance>),
+    Live(Scope, Result<Receipt>),
 }
 
 #[derive(Clone, Copy)]
@@ -88,6 +95,10 @@ struct App {
     endpoint_identity: String,
     coding_enabled: bool,
     coding: Option<CodingState>,
+    live: Live,
+    live_dialog: Option<Dialog>,
+    pending_control: HashMap<Scope, Pending>,
+    control_status: Option<String>,
     poll_at: Option<Instant>,
     drafts: HashMap<Scope, Draft>,
     composing: bool,
@@ -153,6 +164,10 @@ impl App {
             endpoint_identity: String::new(),
             coding_enabled: false,
             coding: None,
+            live: Live::default(),
+            live_dialog: None,
+            pending_control: HashMap::new(),
+            control_status: None,
             poll_at: None,
             drafts: HashMap::new(),
             composing: false,
@@ -322,48 +337,31 @@ impl App {
                 self.reader
                     .set(&window.text(self.prepared), self.detail_cols);
                 self.pending_end = window.next_cursor.is_none();
+                if let Some(turn) = self.coding.as_ref().and_then(|state| state.turn.as_ref())
+                    && turn
+                        .output_entry_id
+                        .as_deref()
+                        .is_some_and(|id| window.contains(id))
+                {
+                    self.live.text.clear();
+                }
                 self.transcript = Some(window);
             }
             Ok(Reply::Coding(state, instance)) => {
                 if let Some(instance) = instance {
                     self.inspected = Some(*instance);
                 }
-                let previous = self.coding.as_ref().and_then(|s| s.turn.as_ref());
-                let latest = state.turn.as_ref();
-                let new_output = latest.is_some_and(|turn| {
-                    previous.is_none_or(|old| {
-                        old.request_id != turn.request_id
-                            || old.output_entry_id != turn.output_entry_id
-                    })
-                });
-                if let Some(receipt) = latest
-                    && let Some(scope) = self.scope()
-                    && self
-                        .drafts
-                        .get(&scope)
-                        .and_then(|draft| draft.pending.as_ref())
-                        .is_some_and(|pending| pending.request_id.to_string() == receipt.request_id)
-                {
-                    self.drafts.remove(&scope);
-                    self.error = None;
+                if !self.live.connected {
+                    self.apply_coding(state);
                 }
-                let active =
-                    latest.is_some_and(|turn| matches!(turn.state.as_str(), "pending" | "running"));
-                let provisioning = self
+                if self
                     .current()
-                    .is_some_and(|instance| instance.status == "provisioning");
-                let uncertain_send = self.draft().is_some_and(|draft| draft.pending.is_some());
-                self.coding = Some(state);
-                if active || provisioning || uncertain_send {
-                    self.poll_at = Some(Instant::now() + Duration::from_secs(2));
-                }
-                if new_output
-                    && self
-                        .transcript
-                        .as_ref()
-                        .is_none_or(|w| w.next_cursor.is_none())
+                    .is_some_and(|instance| instance.status == "provisioning")
+                    || (!self.live.connected
+                        && (self.active_turn()
+                            || self.draft().is_some_and(|draft| draft.pending.is_some())))
                 {
-                    self.load_transcript(Direction::First);
+                    self.poll_at = Some(Instant::now() + Duration::from_secs(2));
                 }
             }
             Ok(Reply::Catalog(creation)) => {
@@ -376,6 +374,83 @@ impl App {
                     self.poll_at = Some(Instant::now() + Duration::from_secs(5));
                 }
                 self.error = Some(error.to_string());
+            }
+        }
+    }
+
+    fn active_turn(&self) -> bool {
+        self.coding
+            .as_ref()
+            .and_then(|s| s.turn.as_ref())
+            .is_some_and(|turn| matches!(turn.state.as_str(), "pending" | "running"))
+    }
+
+    fn apply_coding(&mut self, state: CodingState) {
+        let previous = self.coding.as_ref().and_then(|s| s.turn.as_ref());
+        let latest = state.turn.as_ref();
+        let changed = latest.is_some_and(|turn| {
+            previous.is_none_or(|old| {
+                old.request_id != turn.request_id
+                    || old.output_entry_id != turn.output_entry_id
+                    || (matches!(old.state.as_str(), "pending" | "running")
+                        && !matches!(turn.state.as_str(), "pending" | "running"))
+            })
+        });
+        if changed
+            && self
+                .transcript
+                .as_ref()
+                .is_none_or(|w| w.next_cursor.is_none())
+        {
+            self.live.refresh_history = true;
+        }
+        if let Some(receipt) = latest
+            && let Some(scope) = self.scope()
+            && self
+                .drafts
+                .get(&scope)
+                .and_then(|draft| draft.pending.as_ref())
+                .is_some_and(|pending| pending.request_id.to_string() == receipt.request_id)
+        {
+            self.drafts.remove(&scope);
+            self.error = None;
+        }
+        self.coding = Some(state);
+    }
+
+    fn on_live_update(&mut self, update: Update) {
+        match update {
+            Update::Snapshot(snapshot) => {
+                self.live.connected = true;
+                self.live.unavailable = None;
+                let turn = snapshot.state.turn.as_ref();
+                let previous = self.coding.as_ref().and_then(|s| s.turn.as_ref());
+                let preserve = turn.zip(previous).is_some_and(|(turn, old)| {
+                    turn.request_id == old.request_id
+                        && turn.output_entry_id.as_deref().is_some_and(|id| {
+                            self.transcript.as_ref().is_none_or(|w| !w.contains(id))
+                        })
+                });
+                if !snapshot.text.is_empty() || !preserve {
+                    self.live.text = snapshot.text;
+                }
+                self.apply_coding(snapshot.state);
+                if self
+                    .current()
+                    .is_none_or(|instance| instance.status != "provisioning")
+                {
+                    self.poll_at = None;
+                }
+            }
+            Update::Disconnected(error) => {
+                self.live.connected = false;
+                self.live.unavailable = Some(error);
+                if let Some(state) = &mut self.coding {
+                    state.actions.clear();
+                }
+                if self.poll_at.is_none() {
+                    self.poll_at = Some(Instant::now());
+                }
             }
         }
     }
@@ -514,6 +589,9 @@ impl App {
         self.reading = true;
         self.inspected = Some(instance);
         if self.coding_enabled {
+            if let Some((client, current)) = self.client.clone().zip(self.current()) {
+                self.live.open(client, current.id.clone());
+            }
             self.poll_at = Some(Instant::now());
         }
         self.transcript = None;
@@ -570,6 +648,10 @@ impl App {
             Action::Compose => self.compose(),
             Action::Send => self.send(),
             Action::Attach => self.attach(),
+            Action::Control(control, id) => self.control_dialog(control, Some(&id)),
+            Action::Decisions(id) => self.decisions_dialog(Some(&id)),
+            Action::RetryControl => self.retry_control(),
+            Action::LiveForm(action) => self.live_form_action(action, column, width),
             Action::Form(action) => self.form_action(action, column, width),
         }
     }
@@ -577,6 +659,12 @@ impl App {
     fn key(&mut self, key: KeyEvent) -> bool {
         if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('c') {
             return false;
+        }
+        if let Some(dialog) = &mut self.live_dialog {
+            if let Some(action) = dialog.key(key) {
+                self.live_form_action(action, 0, 0);
+            }
+            return true;
         }
         if let Some(form) = &mut self.form {
             if let Some(creation) = &mut self.creation {
@@ -644,6 +732,10 @@ impl App {
             KeyCode::Char('n') => self.action(Action::Create, 0, 0),
             KeyCode::Char('i') if self.reading => self.action(Action::Compose, 0, 0),
             KeyCode::Char('a') if self.reading => self.action(Action::Attach, 0, 0),
+            KeyCode::Char('s') if self.reading => self.control_dialog(Control::Steer, None),
+            KeyCode::Char('b') if self.reading => self.control_dialog(Control::Interrupt, None),
+            KeyCode::Char('d') if self.reading => self.decisions_dialog(None),
+            KeyCode::Char('u') if self.reading => self.action(Action::RetryControl, 0, 0),
             KeyCode::Char('x') if self.reading => {
                 if let Some(scope) = self.scope()
                     && let Some(draft) = self.drafts.get_mut(&scope)
@@ -705,11 +797,31 @@ async fn run(args: Arguments) -> Result<()> {
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::from_raw(SUSPEND_SIGNAL))?;
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
+        if app.reading && app.job.is_none() && app.live.refresh_history {
+            app.live.refresh_history = false;
+            if app
+                .transcript
+                .as_ref()
+                .is_none_or(|window| window.next_cursor.is_none())
+            {
+                app.load_transcript(Direction::First);
+            }
+        }
         let palette = Palette::new(&app.settings.theme, depth)?;
         terminal
             .screen
             .draw(|frame| view::draw(frame, &mut app, palette))?;
         tokio::select! {
+            update = async {
+                let updates = app.live.updates.as_mut().expect("event stream receiver");
+                updates.changed().await.map(|()| updates.borrow_and_update().clone())
+            }, if app.live.updates.is_some() => {
+                match update {
+                    Ok(Some(update)) => app.on_live_update(update),
+                    Ok(None) => {}
+                    Err(_) => app.live.updates = None,
+                }
+            }
             result = async { app.job.as_mut().expect("pending read").await }, if app.job.is_some() => {
                 app.job = None;
                 app.reply(result.map_err(|e| anyhow!(e)).and_then(|r| r));
@@ -744,7 +856,9 @@ async fn run(args: Arguments) -> Result<()> {
                         }
                     }
                     Event::Paste(text) => {
-                        if let Some(form) = &mut app.form {
+                        if let Some(dialog) = &mut app.live_dialog {
+                            dialog.paste(&text);
+                        } else if let Some(form) = &mut app.form {
                             let editable = !matches!(app.form_mode, FormMode::Creation)
                                 || (form.focus < 2 && app.creation.as_ref().is_some_and(|c| c.pending.is_none()));
                             if editable {
@@ -793,6 +907,7 @@ async fn run(args: Arguments) -> Result<()> {
         }
     }
     app.stop_read();
+    app.live.close();
     Ok(())
 }
 

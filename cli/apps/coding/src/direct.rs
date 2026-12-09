@@ -195,9 +195,13 @@ impl App {
     }
 
     pub(super) fn can_send(&self) -> bool {
+        self.has_action("send")
+    }
+
+    pub(super) fn has_action(&self, action: &str) -> bool {
         self.coding
             .as_ref()
-            .is_some_and(|state| state.actions.iter().any(|action| action == "send"))
+            .is_some_and(|state| state.actions.iter().any(|a| a == action))
     }
 
     pub(super) fn draft(&self) -> Option<&Draft> {
@@ -213,6 +217,9 @@ impl App {
         self.reading = false;
         self.inspected = None;
         self.coding = None;
+        self.live.close();
+        self.live_dialog = None;
+        self.control_status = None;
         self.poll_at = None;
         self.composing = false;
         self.prepared = false;
@@ -312,14 +319,17 @@ impl App {
 
     pub(super) fn write_reply(&mut self, reply: WriteReply) {
         match reply {
+            WriteReply::Live(scope, result) => self.live_reply(scope, result),
             WriteReply::Sent(scope, Ok(receipt)) => {
                 self.drafts.remove(&scope);
                 if self.reading && self.scope().as_ref() == Some(&scope) {
-                    if let Some(state) = &mut self.coding {
-                        state.actions.clear();
-                        state.turn = Some(receipt);
+                    if !self.live.connected {
+                        if let Some(state) = &mut self.coding {
+                            state.actions.clear();
+                            state.turn = Some(receipt);
+                        }
+                        self.poll_at = Some(Instant::now());
                     }
-                    self.poll_at = Some(Instant::now());
                     self.load_transcript(Direction::First);
                 }
             }
