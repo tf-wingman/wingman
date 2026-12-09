@@ -2,7 +2,10 @@
 
 use serde::Deserialize;
 use std::fmt::Write as _;
-use wingman_client::{api::Reference, coding::Attachment};
+use wingman_client::{
+    api::{Meta, Reference, web_link},
+    coding::Attachment,
+};
 
 #[derive(Clone, Deserialize)]
 pub struct Instance {
@@ -64,7 +67,7 @@ impl Conversation {
             .any(|entry| entry.id.as_deref() == Some(id))
     }
 
-    pub fn text(&self, prepared: bool) -> String {
+    pub fn text(&self, prepared: bool, meta: Option<&Meta>) -> String {
         if self.items.is_empty() {
             return "No Conversation entries yet.".into();
         }
@@ -83,12 +86,29 @@ impl Conversation {
             );
             if let Some(task) = &entry.task_ref {
                 let _ = writeln!(text, "Task {}", task.task_id);
+                let entry = task.entry_id.as_deref().map(|id| ("entry", id));
                 if let Some(id) = &task.entry_id {
                     let _ = writeln!(text, "Task entry {id}");
+                }
+                if let Some(url) = web_link(
+                    meta,
+                    "formation",
+                    &["tasks", &task.task_id],
+                    entry.as_slice(),
+                ) {
+                    let _ = writeln!(text, "{url}");
                 }
             }
             for file in &entry.attachments {
                 let _ = writeln!(text, "Attachment {} · {}", file.filename, file.hash);
+                if let Some(url) = web_link(
+                    meta,
+                    "file_store",
+                    &["files", &file.hash],
+                    &[("filename", &file.filename)],
+                ) {
+                    let _ = writeln!(text, "{url}");
+                }
             }
             text.push('\n');
         }

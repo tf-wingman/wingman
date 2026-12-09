@@ -23,7 +23,7 @@ use std::{
 use tokio::{task::JoinHandle, time::Instant};
 use uuid::Uuid;
 use wingman_client::{
-    api::{Page, ServiceClient},
+    api::{Meta, Page, ServiceClient},
     coding::{Attachment, CodingState, TurnReceipt, upload},
     profile::{self, ConnectionSettings, Service},
 };
@@ -66,7 +66,7 @@ enum Direction {
 }
 
 enum Reply {
-    Connected(ServiceClient, String, String, bool),
+    Connected(ServiceClient, Meta),
     Fleet(Page<Instance>, Option<String>, Direction),
     Transcript(Conversation),
     Coding(CodingState, Option<Box<Instance>>),
@@ -96,6 +96,7 @@ struct App {
     prefs: PathBuf,
     profile: String,
     client: Option<ServiceClient>,
+    meta: Option<Meta>,
     deployment: String,
     endpoint_identity: String,
     coding_enabled: bool,
@@ -176,6 +177,7 @@ impl App {
             prefs,
             profile: args.profile,
             client: None,
+            meta: None,
             deployment: String::new(),
             endpoint_identity: String::new(),
             coding_enabled: false,
@@ -225,6 +227,7 @@ impl App {
     fn connect(&mut self) {
         self.stop_read();
         self.client = None;
+        self.meta = None;
         self.deployment.clear();
         self.endpoint_identity.clear();
         self.coding_enabled = false;
@@ -245,14 +248,7 @@ impl App {
         self.job = Some(tokio::spawn(async move {
             let client = ServiceClient::new(&url, Service::Hangar, ca.as_deref())?;
             let meta = client.connect().await?;
-            Ok(Reply::Connected(
-                client,
-                model::label(&meta.deployment).into(),
-                meta.cluster.as_ref().unwrap_or(&meta.deployment).id.clone(),
-                meta.capabilities
-                    .iter()
-                    .any(|capability| capability == "coding_turns"),
-            ))
+            Ok(Reply::Connected(client, meta))
         }));
     }
 
@@ -322,11 +318,13 @@ impl App {
 
     fn reply(&mut self, result: Result<Reply>) {
         match result {
-            Ok(Reply::Connected(client, deployment, identity, coding)) => {
+            Ok(Reply::Connected(client, meta)) => {
+                let identity = &meta.cluster.as_ref().unwrap_or(&meta.deployment).id;
                 self.endpoint_identity = format!("{}#{identity}", client.base);
-                self.coding_enabled = coding;
+                self.coding_enabled = meta.capabilities.iter().any(|item| item == "coding_turns");
+                self.deployment = model::label(&meta.deployment).into();
                 self.client = Some(client);
-                self.deployment = deployment;
+                self.meta = Some(meta);
                 self.fleet(Direction::First);
             }
             Ok(Reply::Fleet(page, cursor, direction)) => {
@@ -353,8 +351,10 @@ impl App {
                 self.fleet = Some(page);
             }
             Ok(Reply::Transcript(window)) => {
-                self.reader
-                    .set(&window.text(self.prepared), self.detail_cols);
+                self.reader.set(
+                    &window.text(self.prepared, self.meta.as_ref()),
+                    self.detail_cols,
+                );
                 self.pending_end = window.next_cursor.is_none();
                 if let Some(turn) = self.coding.as_ref().and_then(|state| state.turn.as_ref())
                     && turn
@@ -782,8 +782,10 @@ impl App {
             KeyCode::Char('p') if self.reading => {
                 self.prepared = !self.prepared;
                 if let Some(window) = &self.transcript {
-                    self.reader
-                        .set(&window.text(self.prepared), self.detail_cols);
+                    self.reader.set(
+                        &window.text(self.prepared, self.meta.as_ref()),
+                        self.detail_cols,
+                    );
                 }
             }
             KeyCode::Esc if self.menu => self.menu = false,

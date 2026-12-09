@@ -29,6 +29,29 @@ pub struct Meta {
     pub cluster: Option<Reference>,
 }
 
+pub fn web_link(
+    meta: Option<&Meta>,
+    service: &str,
+    path: &[&str],
+    query: &[(&str, &str)],
+) -> Option<Url> {
+    let base = meta?.public_web_bases.get(service)?.as_deref()?;
+    let mut url = Url::parse(base).ok()?;
+    if !matches!(url.scheme(), "https" | "http")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || url.query().is_some()
+    {
+        return None;
+    }
+    url.path_segments_mut().ok()?.pop_if_empty().extend(path);
+    if !query.is_empty() {
+        url.query_pairs_mut().extend_pairs(query);
+    }
+    Some(url)
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Page<T> {
     pub items: Vec<T>,
@@ -215,6 +238,31 @@ impl ServiceClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_links_keep_the_configured_prefix_and_encode_references() {
+        let meta: Meta = serde_json::from_value(serde_json::json!({
+            "service": "hangar",
+            "deployment": {"id": "fleet"},
+            "api_major": 1,
+            "server_time": "",
+            "capabilities": [],
+            "public_web_bases": {"file_store": "https://files.example/store/"}
+        }))
+        .unwrap();
+        let link = web_link(
+            Some(&meta),
+            "file_store",
+            &["files", "ref"],
+            &[("filename", "two words #1.txt")],
+        )
+        .unwrap();
+        assert_eq!(
+            link.as_str(),
+            "https://files.example/store/files/ref?filename=two+words+%231.txt"
+        );
+        assert!(web_link(Some(&meta), "formation", &["tasks", "id"], &[]).is_none());
+    }
 
     #[test]
     fn api_paths_preserve_the_deployment_prefix() {

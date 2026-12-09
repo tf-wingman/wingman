@@ -14,7 +14,7 @@ use std::{
 };
 use tokio::{runtime::Handle, task::AbortHandle};
 use wingman_client::{
-    api::{Meta, Page, Reference, ServiceClient},
+    api::{Meta, Page, Reference, ServiceClient, web_link},
     profile::{self, ConnectionSettings, Service},
 };
 
@@ -918,29 +918,6 @@ fn entry_widget(entry: &Entry, meta: Option<&Meta>) -> gtk::Box {
         }
     }
     panel
-}
-
-fn web_link(
-    meta: Option<&Meta>,
-    service: &str,
-    path: &[&str],
-    query: &[(&str, &str)],
-) -> Option<url::Url> {
-    let base = meta?.public_web_bases.get(service)?.as_deref()?;
-    let mut url = url::Url::parse(base).ok()?;
-    if !matches!(url.scheme(), "https" | "http")
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-        || url.query().is_some()
-    {
-        return None;
-    }
-    url.path_segments_mut().ok()?.pop_if_empty().extend(path);
-    if !query.is_empty() {
-        url.query_pairs_mut().extend_pairs(query);
-    }
-    Some(url)
 }
 
 fn reference_row(name: &str, id: &str, uri: Option<url::Url>) -> gtk::Box {
