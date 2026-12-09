@@ -193,6 +193,39 @@
   background: var(--surface);
 }
 
+.coding-managed {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.coding-managed h3,
+.coding-managed p,
+.coding-managed ul {
+  margin: 0;
+}
+
+.coding-managed header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.coding-managed .coding-composer {
+  margin-top: 0;
+}
+
+.coding-managed-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+}
+
 .coding-composer-actions {
   display: flex;
   flex-wrap: wrap;

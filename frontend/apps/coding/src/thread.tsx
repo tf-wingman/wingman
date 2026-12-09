@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, ErrorNotice, useConnection } from "@wingman/ui";
+import { AttachmentList, AttachmentPicker } from "./attachment-fields";
 import {
   isRejected,
   post,
   turnInProgress,
-  upload,
-  useFileStore,
+  useAttachmentUpload,
+  useConfiguredService,
   useStoredSubmission,
 } from "./coding-api";
 import { useLiveCoding } from "./live";
+import { ManagedWork } from "./managed-work";
 import {
   type Attachment,
   type CodingState,
@@ -25,7 +27,7 @@ type Submission = { key: string; draft: Draft };
 const emptyDraft: Draft = { text: "", attachments: [] };
 
 export function Thread({ instance }: { instance: Instance }) {
-  const { api, meta } = useConnection();
+  const { api } = useConnection();
   const id = instance.id;
   const conversation = instance.conversation_id;
   const turnPath = `instances/${id}/turns`;
@@ -39,7 +41,7 @@ export function Thread({ instance }: { instance: Instance }) {
   );
   const [sendError, setSendError] = useState<string | null>(null);
   const cache = useQueryClient();
-  const files = useFileStore();
+  const files = useConfiguredService("file_store");
   const live = useLiveCoding(
     instance.ended_at ? null : api.url(`instances/${id}/events`),
     id,
@@ -147,14 +149,11 @@ export function Thread({ instance }: { instance: Instance }) {
     },
   });
 
-  const attach = useMutation({
-    mutationFn: (file: File) => upload(files.api!, file),
-    onSuccess: (file) => {
-      setDraft((previous) => ({
-        ...previous,
-        attachments: [...previous.attachments, file],
-      }));
-    },
+  const attach = useAttachmentUpload(files.api, (file) => {
+    setDraft((previous) => ({
+      ...previous,
+      attachments: [...previous.attachments, file],
+    }));
   });
 
   const waitingForSnapshot =
@@ -164,22 +163,11 @@ export function Thread({ instance }: { instance: Instance }) {
   const canSend =
     (state?.actions.includes("send") ?? false) && !waitingForSnapshot;
   const pending = submission !== null;
-  const task = state?.task_id;
-  const tasksBase = meta?.public_web_bases.formation?.replace(/\/$/, "");
   const direct = ["direct", "wingman", "coordinator"].includes(
     instance.base_group,
   );
   return (
     <div className="coding-thread">
-      {task && (
-        <p className="coding-note">
-          {tasksBase ? (
-            <a href={`${tasksBase}/tasks/${task}`}>Task {task}</a>
-          ) : (
-            `Task ${task}`
-          )}
-        </p>
-      )}
       {live.error && (
         <p className="coding-note" role="status">
           {live.error} Retrying live updates.
@@ -220,6 +208,11 @@ export function Thread({ instance }: { instance: Instance }) {
         state={state}
         refresh={() => coding.refetch()}
       />
+      <ManagedWork
+        instance={instance}
+        taskId={state?.task_id ?? null}
+        files={files}
+      />
       {(pending || (direct && !instance.ended_at)) && (
         <form
           className="coding-composer"
@@ -249,47 +242,24 @@ export function Thread({ instance }: { instance: Instance }) {
               }
             />
           </label>
-          {draft.attachments.length > 0 && (
-            <ul>
-              {draft.attachments.map((file, index) => (
-                <li key={index}>
-                  <span>{file.filename}</span>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() =>
-                      setDraft({
-                        ...draft,
-                        attachments: draft.attachments.filter(
-                          (_, position) => position !== index,
-                        ),
-                      })
-                    }
-                  >
-                    Remove {file.filename}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <AttachmentList
+            attachments={draft.attachments}
+            disabled={pending}
+            remove={(index) =>
+              setDraft({
+                ...draft,
+                attachments: draft.attachments.filter(
+                  (_, position) => position !== index,
+                ),
+              })
+            }
+          />
           <div className="coding-composer-actions">
             {files.api && (
-              <label>
-                Attach file
-                <input
-                  type="file"
-                  disabled={
-                    pending ||
-                    attach.isPending ||
-                    draft.attachments.length >= 32
-                  }
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    if (file) attach.mutate(file);
-                    event.currentTarget.value = "";
-                  }}
-                />
-              </label>
+              <AttachmentPicker
+                disabled={pending || draft.attachments.length >= 32}
+                upload={attach}
+              />
             )}
             <button
               type="submit"

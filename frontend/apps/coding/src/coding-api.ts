@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Api, ApiError, type Meta } from "@wingman/ui";
 import type { Attachment } from "./models";
@@ -40,16 +40,22 @@ export function useStoredSubmission<T>(name: string) {
   return [value, save] as const;
 }
 
-export function useFileStore() {
+export function useConfiguredService(
+  serviceName: "file_store" | "formation",
+  enabled = true,
+) {
   const config = window.WINGMAN_CONFIG as
     | (NonNullable<typeof window.WINGMAN_CONFIG> & {
         fileStoreApiBase?: string;
+        formationApiBase?: string;
       })
     | undefined;
-  const base = config?.fileStoreApiBase;
+  const fileStore = serviceName === "file_store";
+  const base = fileStore ? config?.fileStoreApiBase : config?.formationApiBase;
+  const label = fileStore ? "File Store" : "Formation";
   const service = useQuery({
-    queryKey: ["coding-file-store", base],
-    enabled: !!base,
+    queryKey: ["coding-service", serviceName, base],
+    enabled: !!base && enabled,
     queryFn: async ({ signal }) => {
       const url = new URL(base!);
       if (
@@ -61,21 +67,36 @@ export function useFileStore() {
         url.hash
       ) {
         throw new Error(
-          "Configure a File Store API URL without credentials, a query or a fragment.",
+          `Configure a ${label} API URL without credentials, a query or a fragment.`,
         );
       }
       const api = new Api(url.href);
       const observed = await api.get<Meta>("meta", signal);
-      if (observed.service !== "file_store" || observed.api_major !== 1) {
-        throw new Error("The endpoint did not report File Store API 1.");
+      if (observed.service !== serviceName || observed.api_major !== 1) {
+        throw new Error(`The endpoint did not report ${label} API 1.`);
       }
       return api;
     },
   });
-  return { api: service.data, error: service.error, retry: service.refetch };
+  return {
+    api: service.data,
+    error: service.error,
+    retry: service.refetch,
+    checking: service.isFetching,
+  };
 }
 
-export async function upload(api: Api, file: File): Promise<Attachment> {
+export function useAttachmentUpload(
+  api: Api | undefined,
+  added: (file: Attachment) => void,
+) {
+  return useMutation({
+    mutationFn: (file: File) => upload(api!, file),
+    onSuccess: added,
+  });
+}
+
+async function upload(api: Api, file: File): Promise<Attachment> {
   if (!globalThis.crypto?.subtle)
     throw new Error("File hashing requires a secure browser context.");
   const sha = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
