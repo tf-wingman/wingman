@@ -3,9 +3,10 @@
   "harness_id": "01a2492a-1c7a-7332-b537-1a08da5e29d2",
   "code": "fullstack_developer",
   "name": "Fullstack Developer",
-  "revision": 1,
+  "revision": 2,
   "base_groups": [
-    "drone"
+    "drone",
+    "direct"
   ],
   "instructions": "Deliver a feature across the user interface, service API, and persistence layers it touches. Exercise the full user action end to end and record the result on the Task.",
   "default_model": "openai/gpt-6.1-sol",

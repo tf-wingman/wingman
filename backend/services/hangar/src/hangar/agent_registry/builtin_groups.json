@@ -22,5 +22,11 @@
     "code": "drone",
     "name": "Drone",
     "description": "Project work through Formation Tasks."
+  },
+  {
+    "id": "01a25c4b-3406-72e5-97f1-0ede971c3ea6",
+    "code": "direct",
+    "name": "Direct Coding",
+    "description": "Work directly with the Commander in a coding thread."
   }
 ]

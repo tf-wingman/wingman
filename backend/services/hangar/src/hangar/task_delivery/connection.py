@@ -61,7 +61,7 @@ class FormationConnection:
                     "FROM hangar.agent_instance a JOIN hangar.base_group g ON g.id=a.base_group_id "
                     "JOIN hangar.instance_status s ON s.id=a.status_id "
                     "LEFT JOIN hangar.thread_binding b ON b.instance_id=a.id "
-                    "WHERE a.node_id=%s AND a.ended_at IS NULL ORDER BY a.id",
+                    "WHERE a.node_id=%s AND a.ended_at IS NULL AND g.code<>'direct' ORDER BY a.id",
                     (self.settings.node_id,),
                 )
             ).fetchall()

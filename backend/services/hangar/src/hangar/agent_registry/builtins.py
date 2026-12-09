@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import Field
 from wingman_wire.models import WireModel
 
-BaseGroup = Literal["wingman", "coordinator", "project_manager", "drone"]
+BaseGroup = Literal["wingman", "coordinator", "project_manager", "drone", "direct"]
 
 
 class SkillSetup(WireModel):

@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useConnection, type Page, type Reference } from "@wingman/ui";
 
 export type Collection = "groups" | "harnesses";
-export type BaseGroup = "wingman" | "coordinator" | "project_manager" | "drone";
+export type BaseGroup = "wingman" | "coordinator" | "project_manager" | "drone" | "direct";
 type Definition = {
   id: string;
   name: string;

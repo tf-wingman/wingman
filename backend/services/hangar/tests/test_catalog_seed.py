@@ -13,7 +13,7 @@ async def test_repeated_concurrent_seed_preserves_exactly_one_builtin_catalog(ha
     async with hangar_db.transaction() as connection:
         for table, expected in [
             ("agent_template", 11),
-            ("agent_group", 4),
+            ("agent_group", 5),
             ("harness_profile", 11),
         ]:
             count = await (
@@ -50,7 +50,8 @@ async def test_older_node_does_not_downgrade_newly_published_template(hangar_db)
     newer = original.model_copy(deep=True)
     target = next(template for template in newer.templates if template.code == "qa")
     old_text = target.instructions
-    target.revision = 2
+    previous_revision = target.revision
+    target.revision += 1
     target.instructions += "\nAdditional deployment instructions."
     await seed_catalog(hangar_db, newer)
     await seed_catalog(hangar_db, original)
@@ -63,15 +64,15 @@ async def test_older_node_does_not_downgrade_newly_published_template(hangar_db)
             )
         ).fetchall()
         assert [(row["revision"], row["instructions"]) for row in rows] == [
-            (1, old_text),
-            (2, target.instructions),
+            (previous_revision, old_text),
+            (target.revision, target.instructions),
         ]
         current = await (
             await connection.execute(
                 "SELECT revision FROM hangar.agent_template WHERE id=%s", (target.id,)
             )
         ).fetchone()
-        assert current["revision"] == 2
+        assert current["revision"] == target.revision
 
 
 async def test_changing_an_existing_packaged_revision_rolls_back(hangar_db):

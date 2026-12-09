@@ -315,8 +315,8 @@ def test_in_use_profile_edits_bind_only_future_instances(catalog_client, tmp_pat
     second = client.portal.call(spawn, "Second")
     old = client.get(f"/api/v1/instances/{first['instance_id']}").json()
     new = client.get(f"/api/v1/instances/{second['instance_id']}").json()
-    assert old["bound_revisions"] == {"group": 1, "template": 1, "harness": 1}
-    assert new["bound_revisions"] == {"group": 2, "template": 1, "harness": 2}
+    assert old["bound_revisions"] == {"group": 1, "template": 2, "harness": 1}
+    assert new["bound_revisions"] == {"group": 2, "template": 2, "harness": 2}
     assert old["connector"] == "opencode" and new["connector"] == "codex"
     assert old["model"] == "openai/gpt-6.1-terra" and new["model"] == "gpt-6.2-sol"
     assert old["effort"] == "low" and new["effort"] == "medium"

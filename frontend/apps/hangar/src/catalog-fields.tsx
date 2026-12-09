@@ -99,7 +99,7 @@ export function CatalogFields({
                 update("base_group", event.target.value as BaseGroup)
               }
             >
-              {["wingman", "coordinator", "project_manager", "drone"].map(
+              {["wingman", "coordinator", "project_manager", "drone", "direct"].map(
                 (value) => (
                   <option key={value} value={value}>
                     {words(value)}

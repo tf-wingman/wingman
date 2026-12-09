@@ -3,9 +3,10 @@
   "harness_id": "01a2492a-1c13-706b-b1df-9ced6f3b4fe7",
   "code": "frontend_developer",
   "name": "Frontend Developer",
-  "revision": 1,
+  "revision": 2,
   "base_groups": [
-    "drone"
+    "drone",
+    "direct"
   ],
   "instructions": "Implement user-facing screens and interactions for the Task. Cover the relevant loading, empty, error, and success states. Verify the requested behavior in the interface and record the result on the Task.",
   "default_model": "openai/gpt-6.1-sol",

@@ -46,7 +46,9 @@ def test_catalog_pages_and_item_conditionals_through_a_deployment_prefix(
             )
             assert cached.status_code == 304 and not cached.content
         groups = client.get(base + "/groups").json()["items"]
-        assert len(groups) == 4
+        assert len(groups) == 5
+        direct = next(group for group in groups if group["base_group"] == "direct")
+        assert not direct["worker_eligible"] and len(direct["compatible_template_ids"]) == 5
         drones = next(group for group in groups if group["base_group"] == "drone")
         assert drones["worker_eligible"] and len(drones["compatible_template_ids"]) == 9
         assert all(group["origin"] == "built_in" for group in groups)

@@ -78,7 +78,7 @@ class ThreadLossReporter:
                     "FROM hangar.thread_loss l "
                     "JOIN hangar.thread_binding b ON b.id=l.thread_binding_id "
                     "JOIN hangar.agent_instance a ON a.id=b.instance_id "
-                    "WHERE a.node_id=%s AND l.reported_at IS NULL "
+                    "WHERE a.node_id=%s AND a.base_group_id<>5 AND l.reported_at IS NULL "
                     "ORDER BY l.created_at,l.id LIMIT 32",
                     (self.settings.node_id,),
                 )

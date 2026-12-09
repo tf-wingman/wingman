@@ -14,6 +14,7 @@ Each Agent Instance belongs to exactly one group.
 | Coordinator | One per node, including Main | Administers that node and handles node-specific requests from the Commander. |
 | Project Manager | One per Formation project, on any node | Tracks the project's tasks, documents, notes, and status. Wingman and Coordinators work with this agent on project tasks and status. |
 | Drone | As needed | Carries out project work through Formation Tasks. Only Drones can fill the Assignee, Tester, or Fixer fields. |
+| Direct Coding | As needed | Works with the Commander in a coding thread through the Wingman clients. Hangar owns its turns and Conversation. |
 
 Wingman and the Main node's Coordinator are separate agents. Any two agents
 in the cluster can communicate. Groups, instructions, and workflows guide
@@ -45,3 +46,6 @@ Each Drone instance can work on at most one Task in its lifetime. Two Tasks
 that need accounting expertise use separate instances of the Accountant
 template, each with its own thread and Conversation. Formation owns the
 [lifetime worker assignment](FORMATION_TASK.md#lifetime-worker-assignment).
+
+Direct Coding instances use compatible development and testing templates.
+Hangar excludes them from Formation runtime registration and worker assignment.

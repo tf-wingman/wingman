@@ -3,9 +3,10 @@
   "harness_id": "01a2492a-1bad-7439-b8e1-c9a987b7c9ac",
   "code": "backend_developer",
   "name": "Backend Developer",
-  "revision": 1,
+  "revision": 2,
   "base_groups": [
-    "drone"
+    "drone",
+    "direct"
   ],
   "instructions": "Implement the service and database changes required by the Task, including API behavior, data access, and migrations where applicable. Verify the result through the affected service interface and report the evidence on the Task.",
   "default_model": "openai/gpt-6.1-sol",

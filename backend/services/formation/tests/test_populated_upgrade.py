@@ -8,6 +8,7 @@ import pytest
 import tomlkit
 from fastapi.testclient import TestClient
 from formation.app import create_app
+from hangar.agent_registry.builtins import load_catalog
 from psycopg.types.json import Jsonb
 from wingman_db import migrate as deployment
 from wingman_wire.database import SCHEMA_REVISIONS
@@ -26,6 +27,13 @@ def database(empty_database, tmp_path, monkeypatch):
         deployment.migrate(empty_database)
     # Seed the historical agent records against the Hangar revision on that release.
     monkeypatch.setitem(SCHEMA_REVISIONS, "hangar", 25)
+    catalog = load_catalog()
+    catalog.groups = [group for group in catalog.groups if group.code != "direct"]
+    for template in catalog.templates:
+        if "direct" in template.base_groups:
+            template.base_groups.remove("direct")
+            template.revision -= 1
+    monkeypatch.setattr("hangar.agent_registry.seed.load_catalog", lambda: catalog)
     return empty_database
 
 
@@ -111,6 +119,7 @@ def test_populated_upgrade_preserves_history_and_enables_new_follower_delivery(
         "0040_formation_task_notice.sql",
         "0041_hangar_antigravity.sql",
         "0042_hangar_shared_chat.sql",
+        "0043_hangar_direct_group.sql",
     ]
     with psycopg.connect(database) as connection:
         assert histories(connection) == before

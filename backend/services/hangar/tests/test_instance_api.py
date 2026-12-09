@@ -78,7 +78,7 @@ def test_instance_pages_filters_and_historical_binding(database, tmp_path, monke
         ended = client.get(base + "/" + ids[-1])
         assert ended.json()["status"] == "ended" and ended.json()["conversation_id"]
         assert ended.json()["thread_ref"] == f"native-{ids[-1]}"
-        assert ended.json()["bound_revisions"] == {"group": 1, "template": 1, "harness": 2}
+        assert ended.json()["bound_revisions"] == {"group": 1, "template": 2, "harness": 2}
         assert (
             client.get(
                 base + "/" + ids[-1], headers={"If-None-Match": ended.headers["etag"]}
@@ -187,7 +187,7 @@ def test_create_two_native_instances_and_replay_after_restart(database, tmp_path
                 payloads.append(payload)
                 replay = client.post("/api/v1/instances", json=payload, headers=headers)
                 assert replay.status_code == 201 and replay.json()["id"] == row["id"]
-                assert row["conversation_id"] and row["bound_revisions"]["template"] == 1
+                assert row["conversation_id"] and row["bound_revisions"]["template"] == 2
                 assert row["model"] == "openai/gpt-6.1-terra" and row["effort"] == "low"
             assert refs[0]["thread_ref"] != refs[1]["thread_ref"]
             assert refs[0]["conversation_id"] != refs[1]["conversation_id"]
