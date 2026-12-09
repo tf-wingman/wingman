@@ -1,3 +1,4 @@
+mod direct;
 mod model;
 mod view;
 
@@ -5,20 +6,26 @@ use anyhow::{Result, anyhow};
 use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
+use direct::{Creation, Draft};
 use futures_util::StreamExt;
 use model::{Conversation, Instance, page_path};
 use ratatui::{layout::Position, widgets::ListState};
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     io::{self, IsTerminal},
     path::PathBuf,
+    time::Duration,
 };
-use tokio::task::JoinHandle;
+use tokio::{task::JoinHandle, time::Instant};
+use uuid::Uuid;
+use wingman_client::{
+    api::{Page, ServiceClient},
+    coding::{Attachment, CodingState, TurnReceipt, upload},
+    profile::{self, ConnectionSettings, Service},
+};
 use wingman_terminal::{
     Arguments,
-    api::{Page, ServiceClient},
     form::{Form, FormAction},
-    profile::{self, ConnectionSettings, Service},
     reader::Reader,
     shell::{HitTarget, Pointer},
     terminal::{SUSPEND_SIGNAL, TerminalSession},
@@ -34,6 +41,10 @@ enum Action {
     Connection,
     Help,
     Navigate(String),
+    Create,
+    Compose,
+    Send,
+    Attach,
     Form(FormAction),
 }
 
@@ -45,9 +56,26 @@ enum Direction {
 }
 
 enum Reply {
-    Connected(ServiceClient, String),
+    Connected(ServiceClient, String, String, bool),
     Fleet(Page<Instance>, Option<String>, Direction),
     Transcript(Conversation),
+    Coding(CodingState, Option<Box<Instance>>),
+    Catalog(Box<Creation>),
+}
+
+type Scope = (String, String);
+
+enum WriteReply {
+    Sent(Scope, Result<TurnReceipt>),
+    Attached(Scope, Result<Attachment>),
+    Created(Result<Instance>),
+}
+
+#[derive(Clone, Copy)]
+enum FormMode {
+    Connection,
+    Creation,
+    Attachment,
 }
 
 struct App {
@@ -57,6 +85,18 @@ struct App {
     profile: String,
     client: Option<ServiceClient>,
     deployment: String,
+    endpoint_identity: String,
+    coding_enabled: bool,
+    coding: Option<CodingState>,
+    poll_at: Option<Instant>,
+    drafts: HashMap<Scope, Draft>,
+    composing: bool,
+    prepared: bool,
+    file_store: ConnectionSettings,
+    form_mode: FormMode,
+    creation: Option<Creation>,
+    inspected: Option<Instance>,
+    write: Option<JoinHandle<WriteReply>>,
     form: Option<Form>,
     menu: bool,
     help: bool,
@@ -80,6 +120,14 @@ impl App {
     fn new(args: Arguments) -> Result<Self> {
         let path = args.config.map_or_else(profile::default_path, Ok)?;
         let baseline = profile::load(&path, &args.profile, Service::Hangar)?;
+        let mut file_store = profile::load(&path, &args.profile, Service::FileStore)?;
+        file_store.url = profile::resolve_endpoint(
+            None,
+            std::env::var(Service::FileStore.environment_key())
+                .ok()
+                .as_deref(),
+            file_store.url.as_deref(),
+        );
         let prefs = path.with_extension("coding-terminal.toml");
         let saved = profile::load(&prefs, &args.profile, Service::Hangar)?;
         let mut settings = saved.clone();
@@ -102,6 +150,18 @@ impl App {
             profile: args.profile,
             client: None,
             deployment: String::new(),
+            endpoint_identity: String::new(),
+            coding_enabled: false,
+            coding: None,
+            poll_at: None,
+            drafts: HashMap::new(),
+            composing: false,
+            prepared: false,
+            file_store,
+            form_mode: FormMode::Connection,
+            creation: None,
+            inspected: None,
+            write: None,
             form: None,
             menu: false,
             help: false,
@@ -132,6 +192,10 @@ impl App {
         self.stop_read();
         self.client = None;
         self.deployment.clear();
+        self.endpoint_identity.clear();
+        self.coding_enabled = false;
+        self.clear_thread();
+        self.creation = None;
         self.fleet = None;
         self.fleet_cursor = None;
         self.back.clear();
@@ -150,6 +214,10 @@ impl App {
             Ok(Reply::Connected(
                 client,
                 model::label(&meta.deployment).into(),
+                meta.cluster.as_ref().unwrap_or(&meta.deployment).id.clone(),
+                meta.capabilities
+                    .iter()
+                    .any(|capability| capability == "coding_turns"),
             ))
         }));
     }
@@ -212,12 +280,17 @@ impl App {
     }
 
     fn current(&self) -> Option<&Instance> {
+        if self.reading && self.inspected.is_some() {
+            return self.inspected.as_ref();
+        }
         self.fleet.as_ref()?.items.get(self.selection.selected()?)
     }
 
     fn reply(&mut self, result: Result<Reply>) {
         match result {
-            Ok(Reply::Connected(client, deployment)) => {
+            Ok(Reply::Connected(client, deployment, identity, coding)) => {
+                self.endpoint_identity = format!("{}#{identity}", client.base);
+                self.coding_enabled = coding;
                 self.client = Some(client);
                 self.deployment = deployment;
                 self.fleet(Direction::First);
@@ -246,15 +319,72 @@ impl App {
                 self.fleet = Some(page);
             }
             Ok(Reply::Transcript(window)) => {
-                self.reader.set(&window.text(), self.detail_cols);
+                self.reader
+                    .set(&window.text(self.prepared), self.detail_cols);
                 self.pending_end = window.next_cursor.is_none();
                 self.transcript = Some(window);
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Ok(Reply::Coding(state, instance)) => {
+                if let Some(instance) = instance {
+                    self.inspected = Some(*instance);
+                }
+                let previous = self.coding.as_ref().and_then(|s| s.turn.as_ref());
+                let latest = state.turn.as_ref();
+                let new_output = latest.is_some_and(|turn| {
+                    previous.is_none_or(|old| {
+                        old.request_id != turn.request_id
+                            || old.output_entry_id != turn.output_entry_id
+                    })
+                });
+                if let Some(receipt) = latest
+                    && let Some(scope) = self.scope()
+                    && self
+                        .drafts
+                        .get(&scope)
+                        .and_then(|draft| draft.pending.as_ref())
+                        .is_some_and(|pending| pending.request_id.to_string() == receipt.request_id)
+                {
+                    self.drafts.remove(&scope);
+                    self.error = None;
+                }
+                let active =
+                    latest.is_some_and(|turn| matches!(turn.state.as_str(), "pending" | "running"));
+                let provisioning = self
+                    .current()
+                    .is_some_and(|instance| instance.status == "provisioning");
+                let uncertain_send = self.draft().is_some_and(|draft| draft.pending.is_some());
+                self.coding = Some(state);
+                if active || provisioning || uncertain_send {
+                    self.poll_at = Some(Instant::now() + Duration::from_secs(2));
+                }
+                if new_output
+                    && self
+                        .transcript
+                        .as_ref()
+                        .is_none_or(|w| w.next_cursor.is_none())
+                {
+                    self.load_transcript(Direction::First);
+                }
+            }
+            Ok(Reply::Catalog(creation)) => {
+                self.form_mode = FormMode::Creation;
+                self.form = Some(creation.form());
+                self.creation = Some(*creation);
+            }
+            Err(error) => {
+                if self.reading && self.coding_enabled && self.poll_at.is_none() {
+                    self.poll_at = Some(Instant::now() + Duration::from_secs(5));
+                }
+                self.error = Some(error.to_string());
+            }
         }
     }
 
     fn connection_form(&mut self) {
+        if self.write.is_some() {
+            return;
+        }
+        self.form_mode = FormMode::Connection;
         self.form = Some(Form::new(
             "Hangar connection",
             [
@@ -285,9 +415,73 @@ impl App {
         let Some(form) = &mut self.form else {
             return;
         };
+        if matches!(self.form_mode, FormMode::Creation) {
+            let Some(creation) = &mut self.creation else {
+                return;
+            };
+            if self.write.is_some() {
+                return;
+            }
+            match action {
+                FormAction::Focus(index) if (2..5).contains(&index) => {
+                    form.focus = index;
+                    if creation.pending.is_none() {
+                        creation.cycle(form, 1);
+                    }
+                }
+                FormAction::Focus(index) => form.click(index, column, width),
+                FormAction::Cancel if creation.pending.is_none() => {
+                    self.form = None;
+                    self.creation = None;
+                }
+                FormAction::Cancel => {
+                    self.error =
+                        Some("Creation outcome unknown · Create retries the same request".into());
+                }
+                FormAction::Submit => {
+                    let Some(client) = self.client.clone() else {
+                        return;
+                    };
+                    if creation.pending.is_none() {
+                        match creation.draft(form) {
+                            Ok(draft) => creation.pending = Some((Uuid::new_v4(), draft)),
+                            Err(error) => {
+                                self.error = Some(error.to_string());
+                                return;
+                            }
+                        }
+                    }
+                    let (key, draft) = creation.pending.clone().expect("pending creation");
+                    self.error = None;
+                    self.write = Some(tokio::spawn(async move {
+                        WriteReply::Created(draft.create(&client, key).await)
+                    }));
+                }
+            }
+            return;
+        }
         match action {
             FormAction::Focus(index) => form.click(index, column, width),
             FormAction::Cancel => self.form = None,
+            FormAction::Submit if matches!(self.form_mode, FormMode::Attachment) => {
+                let path = PathBuf::from(form.fields[0].1.text());
+                let Some(scope) = self.scope() else { return };
+                let Some(url) = self.file_store.url.clone() else {
+                    return;
+                };
+                let ca = self.file_store.ca_file.clone();
+                self.form = None;
+                self.error = None;
+                self.write = Some(tokio::spawn(async move {
+                    let result = async {
+                        let client = ServiceClient::new(&url, Service::FileStore, ca.as_deref())?;
+                        client.connect().await?;
+                        upload(&client, &path).await
+                    }
+                    .await;
+                    WriteReply::Attached(scope, result)
+                }));
+            }
             FormAction::Submit => {
                 let values = form.values();
                 let url = values[0].trim();
@@ -308,11 +502,20 @@ impl App {
     }
 
     fn enter(&mut self) {
-        if self.current().is_none() {
-            return;
+        self.inspected = None;
+        if let Some(instance) = self.current().cloned() {
+            self.open_thread(instance);
         }
+    }
+
+    fn open_thread(&mut self, instance: Instance) {
         self.stop_read();
+        self.clear_thread();
         self.reading = true;
+        self.inspected = Some(instance);
+        if self.coding_enabled {
+            self.poll_at = Some(Instant::now());
+        }
         self.transcript = None;
         self.reader = Reader::default();
         self.load_transcript(Direction::First);
@@ -339,7 +542,7 @@ impl App {
                 self.history = !self.history;
                 self.fleet = None;
                 self.selection = ListState::default();
-                self.reading = false;
+                self.clear_thread();
                 self.fleet(Direction::First);
             }
             Action::Connection => self.connection_form(),
@@ -363,6 +566,10 @@ impl App {
                     self.enter();
                 }
             }
+            Action::Create => self.create_form(),
+            Action::Compose => self.compose(),
+            Action::Send => self.send(),
+            Action::Attach => self.attach(),
             Action::Form(action) => self.form_action(action, column, width),
         }
     }
@@ -372,6 +579,34 @@ impl App {
             return false;
         }
         if let Some(form) = &mut self.form {
+            if let Some(creation) = &mut self.creation {
+                if self.write.is_some() {
+                    return true;
+                }
+                if key.code == KeyCode::Esc {
+                    self.form_action(FormAction::Cancel, 0, 0);
+                    return true;
+                }
+                if creation.pending.is_some() {
+                    if key.code == KeyCode::Enter {
+                        self.form_action(FormAction::Submit, 0, 0);
+                    }
+                    return true;
+                }
+                if (2..5).contains(&form.focus) {
+                    match key.code {
+                        KeyCode::Left | KeyCode::Up => creation.cycle(form, -1),
+                        KeyCode::Right | KeyCode::Down | KeyCode::Char(' ') => {
+                            creation.cycle(form, 1)
+                        }
+                        KeyCode::Enter | KeyCode::Tab | KeyCode::BackTab => {
+                            form.key(key);
+                        }
+                        _ => {}
+                    }
+                    return true;
+                }
+            }
             if let Some(action) = form.key(key) {
                 self.form_action(action, 0, 0);
             }
@@ -379,6 +614,23 @@ impl App {
         }
         if self.help {
             self.help = false;
+            return true;
+        }
+        if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('s') {
+            self.send();
+            return true;
+        }
+        if self.composing {
+            match key.code {
+                KeyCode::Esc | KeyCode::Tab => self.composing = false,
+                _ => {
+                    if let Some(draft) = self.draft_mut()
+                        && draft.pending.is_none()
+                    {
+                        draft.text.key(key);
+                    }
+                }
+            }
             return true;
         }
         let height = self.detail_rows.max(1);
@@ -389,14 +641,37 @@ impl App {
             KeyCode::Char('c') => self.action(Action::Connection, 0, 0),
             KeyCode::Char('t') => self.action(Action::Theme, 0, 0),
             KeyCode::Char('h') => self.action(Action::History, 0, 0),
+            KeyCode::Char('n') => self.action(Action::Create, 0, 0),
+            KeyCode::Char('i') if self.reading => self.action(Action::Compose, 0, 0),
+            KeyCode::Char('a') if self.reading => self.action(Action::Attach, 0, 0),
+            KeyCode::Char('x') if self.reading => {
+                if let Some(scope) = self.scope()
+                    && let Some(draft) = self.drafts.get_mut(&scope)
+                    && draft.pending.is_none()
+                {
+                    draft.attachments.pop();
+                }
+            }
+            KeyCode::Char('p') if self.reading => {
+                self.prepared = !self.prepared;
+                if let Some(window) = &self.transcript {
+                    self.reader
+                        .set(&window.text(self.prepared), self.detail_cols);
+                }
+            }
             KeyCode::Esc if self.menu => self.menu = false,
             KeyCode::Esc | KeyCode::Left | KeyCode::Tab if self.reading => {
                 self.stop_read();
-                self.reading = false;
+                self.clear_thread();
                 self.error = None;
             }
             KeyCode::Char('r') if self.client.is_none() => self.connect(),
-            KeyCode::Char('r') if self.reading => self.load_transcript(Direction::First),
+            KeyCode::Char('r') if self.reading => {
+                if self.coding_enabled {
+                    self.poll_at = Some(Instant::now());
+                }
+                self.load_transcript(Direction::First);
+            }
             KeyCode::Char('r') => self.fleet(Direction::First),
             KeyCode::Enter | KeyCode::Right | KeyCode::Tab if !self.reading => self.enter(),
             KeyCode::Up | KeyCode::Char('k') if self.reading => self.reader.scroll(-1, height),
@@ -439,6 +714,15 @@ async fn run(args: Arguments) -> Result<()> {
                 app.job = None;
                 app.reply(result.map_err(|e| anyhow!(e)).and_then(|r| r));
             }
+            result = async { app.write.as_mut().expect("pending command").await }, if app.write.is_some() => {
+                app.write = None;
+                match result {
+                    Ok(reply) => app.write_reply(reply),
+                    Err(error) => app.error = Some(error.to_string()),
+                }
+            }
+            _ = async { tokio::time::sleep_until(app.poll_at.expect("scheduled read")).await },
+                if app.job.is_none() && app.poll_at.is_some() && app.form.is_none() => app.poll_thread(),
             _ = terminate.recv() => break,
             _ = suspend.recv() => {
                 drop(events);
@@ -461,7 +745,16 @@ async fn run(args: Arguments) -> Result<()> {
                     }
                     Event::Paste(text) => {
                         if let Some(form) = &mut app.form {
-                            form.paste(&text);
+                            let editable = !matches!(app.form_mode, FormMode::Creation)
+                                || (form.focus < 2 && app.creation.as_ref().is_some_and(|c| c.pending.is_none()));
+                            if editable {
+                                form.paste(&text);
+                            }
+                        } else if app.composing
+                            && let Some(draft) = app.draft_mut()
+                            && draft.pending.is_none()
+                        {
+                            draft.text.insert(&text);
                         }
                     }
                     Event::Resize(_, _) => pointer.clear(),

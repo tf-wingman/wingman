@@ -16,12 +16,16 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     app.targets.clear();
     let status = if let Some(error) = &app.error {
         format!("{error} · r Retry · c Connection")
-    } else if app.job.is_some() {
+    } else if app.write.is_some() {
+        "Working…".into()
+    } else if app.job.is_some() && !app.reading {
         "Loading…".into()
+    } else if app.composing {
+        "Ctrl-S Send · Enter New line · Esc Back to Conversation".into()
     } else if app.reading {
-        "Esc Fleet · ↑↓ Scroll · [ ] Pages · r Latest · ? Help".into()
+        "Esc Fleet · [ ] Pages · p Prepared · r Latest · ? Help".into()
     } else {
-        "↵ Open · PgUp/Dn Pages · h Open/Ended · t Theme · ? Help".into()
+        "↵ Open · n New · PgUp/Dn Pages · h Ended · t Theme · ? Help".into()
     };
     let links = [
         if app.history {
@@ -29,6 +33,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         } else {
             "Show ended"
         },
+        "New direct instance",
         "Connection",
         "Next theme",
         "Help",
@@ -67,6 +72,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         app.targets.retain(|hit| !hit.area.intersects(menu_area));
         for (row, action) in [
             Action::History,
+            Action::Create,
             Action::Connection,
             Action::Theme,
             Action::Help,
@@ -94,6 +100,11 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
                 Line::from("Home / End Start or end"),
                 Line::from("r          Refresh fleet or open latest messages"),
                 Line::from("h          Open / ended instances"),
+                Line::from("n          New direct instance"),
+                Line::from("i          Edit message"),
+                Line::from("a / x      Attach file / Remove last attachment"),
+                Line::from("Ctrl-S     Send or recover submission"),
+                Line::from("p          Toggle prepared input"),
                 Line::from("c          Hangar connection"),
                 Line::from(format!("t          Next theme · {}", app.settings.theme)),
                 Line::from("q          Quit"),
@@ -226,10 +237,26 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     if let Some(project) = &instance.project_id {
         heading.push(Line::from(cell(&format!("Project {project}"), width)));
     }
+    if app.reading
+        && let Some(state) = &app.coding
+    {
+        if let Some(id) = &state.task_id {
+            heading.push(Line::from(cell(&format!("Assigned Task {id}"), width)));
+        }
+        if let Some(turn) = &state.turn {
+            let status = match &turn.error_code {
+                Some(error) => format!("Turn {} · {error}", turn.state),
+                None => format!("Turn {}", turn.state),
+            };
+            heading.push(Line::from(cell(&status, width)));
+        }
+    }
+    let compose = app.reading && (app.can_send() || app.draft().is_some());
     let rows = Layout::vertical([
         Constraint::Length(heading.len() as u16 + 1),
         Constraint::Min(0),
         Constraint::Length(1),
+        Constraint::Length(if compose { 6 } else { 0 }),
     ])
     .split(inner);
     frame.render_widget(
@@ -264,11 +291,91 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             ""
         };
         frame.render_widget(
-            Paragraph::new(format!("{earlier}{later}r Latest"))
-                .style(palette.base().fg(palette.muted)),
+            Paragraph::new(format!(
+                "{earlier}{later}r Latest · {}",
+                if app.prepared {
+                    "Prepared input"
+                } else {
+                    "Conversation"
+                }
+            ))
+            .style(palette.base().fg(palette.muted)),
             rows[2],
         );
     } else if app.job.is_some() {
         frame.render_widget(Paragraph::new("Loading Conversation…"), rows[1]);
     }
+    if compose {
+        composer(frame, rows[3], app, palette);
+    }
+}
+
+fn composer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
+    let pending = app.draft().is_some_and(|draft| draft.pending.is_some());
+    let focused = app.composing;
+    let can_send = app.can_send();
+    let title = if pending {
+        "Submission pending"
+    } else if focused {
+        "Editing message"
+    } else {
+        "Message · i Edit"
+    };
+    let block = Block::bordered().title(title).style(palette.base());
+    let content = block.inner(area);
+    frame.render_widget(block, area);
+    let rows = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(content);
+    let files = if let Some(draft) = app.draft_mut() {
+        draft.text.draw(frame, rows[0], palette, focused);
+        draft
+            .attachments
+            .iter()
+            .map(|file| file.filename.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    } else {
+        String::new()
+    };
+    if can_send && !pending {
+        app.targets.push(HitTarget {
+            area: rows[0],
+            action: Action::Compose,
+        });
+    }
+    let buttons = Layout::horizontal([
+        Constraint::Length(19),
+        Constraint::Length(if can_send && !pending { 12 } else { 0 }),
+        Constraint::Min(0),
+    ])
+    .split(rows[1]);
+    if pending || can_send {
+        let send = if pending {
+            "[Ctrl-S Recover]"
+        } else {
+            "[Ctrl-S Send]"
+        };
+        frame.render_widget(
+            Paragraph::new(send).style(palette.base().fg(palette.accent)),
+            buttons[0],
+        );
+        app.targets.push(HitTarget {
+            area: buttons[0],
+            action: Action::Send,
+        });
+    }
+    if can_send && !pending {
+        frame.render_widget(
+            Paragraph::new("[a Attach]").style(palette.base().fg(palette.accent)),
+            buttons[1],
+        );
+        app.targets.push(HitTarget {
+            area: buttons[1],
+            action: Action::Attach,
+        });
+    }
+    frame.render_widget(
+        Paragraph::new(cell(&files, buttons[2].width.into()))
+            .style(palette.base().fg(palette.muted)),
+        buttons[2],
+    );
 }

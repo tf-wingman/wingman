@@ -2,9 +2,9 @@
 
 use serde::Deserialize;
 use std::fmt::Write as _;
-use wingman_terminal::api::Reference;
+use wingman_client::{api::Reference, coding::Attachment};
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Instance {
     pub id: String,
     pub label: String,
@@ -38,6 +38,7 @@ struct Entry {
     actor: Actor,
     actor_label: Option<String>,
     text: String,
+    commander_text: Option<String>,
     attachments: Vec<Attachment>,
     task_ref: Option<TaskReference>,
 }
@@ -48,29 +49,28 @@ struct Actor {
 }
 
 #[derive(Deserialize)]
-struct Attachment {
-    hash: String,
-    filename: String,
-}
-
-#[derive(Deserialize)]
 struct TaskReference {
     task_id: String,
     entry_id: Option<String>,
 }
 
 impl Conversation {
-    pub fn text(&self) -> String {
+    pub fn text(&self, prepared: bool) -> String {
         if self.items.is_empty() {
             return "No Conversation entries yet.".into();
         }
         let mut text = String::new();
         for entry in &self.items {
             let actor = entry.actor_label.as_deref().unwrap_or(&entry.actor.kind);
+            let content = if prepared {
+                &entry.text
+            } else {
+                entry.commander_text.as_ref().unwrap_or(&entry.text)
+            };
             let _ = writeln!(
                 text,
                 "#{} · {} · {} · {}\n{}",
-                entry.sequence, actor, entry.kind, entry.at, entry.text
+                entry.sequence, actor, entry.kind, entry.at, content
             );
             if let Some(task) = &entry.task_ref {
                 let _ = writeln!(text, "Task {}", task.task_id);
