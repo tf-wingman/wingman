@@ -3,7 +3,7 @@ deployment_id = "${deployment_id}"
 deployment_label = "Local File Store"
 host = "127.0.0.1"
 port = 57412
-browser_origins = ["http://127.0.0.1:58413", "http://localhost:58413"]
+browser_origins = ["http://127.0.0.1:58413", "http://localhost:58413", "http://127.0.0.1:58425", "http://localhost:58425"]
 public_web_bases = { file_store = "http://127.0.0.1:58413" }
 
 [database]

@@ -3,7 +3,7 @@ deployment_id = "${deployment_id}"
 deployment_label = "Local Hangar"
 host = "127.0.0.1"
 port = 57410
-browser_origins = ["http://127.0.0.1:58423", "http://localhost:58423"]
+browser_origins = ["http://127.0.0.1:58423", "http://localhost:58423", "http://127.0.0.1:58425", "http://localhost:58425"]
 public_web_bases = { hangar = "http://127.0.0.1:58423", formation = "http://127.0.0.1:58424", file_store = "http://127.0.0.1:58413" }
 node_id = "${node_id}"
 cluster_id = "${cluster_id}"

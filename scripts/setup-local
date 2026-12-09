@@ -18,6 +18,9 @@ SERVICES = {
     "formation": (57411, 58424),
     "hangar": (57410, 58423),
 }
+WEBAPPS = {name: (name, ports[1]) for name, ports in SERVICES.items()} | {
+    "coding": ("hangar", 58425),
+}
 
 
 def xdg(name, default):
@@ -35,7 +38,7 @@ def create_missing(path, content):
 
 def prepare_config():
     storage = xdg("XDG_DATA_HOME", ".local/share") / "wingman/files"
-    for service, (api_port, _) in SERVICES.items():
+    for service in SERVICES:
         example = ROOT / f"backend/config/examples/{service}.toml"
         config = Template(example.read_text()).substitute(
             deployment_id=uuid4(),
@@ -45,11 +48,18 @@ def prepare_config():
             storage=json.dumps(str(storage))[1:-1],
         )
         create_missing(LOCAL / f"{service}.toml", config)
+    for app, (service, _) in WEBAPPS.items():
+        api_port = SERVICES[service][0]
+        files = (
+            f'  fileStoreApiBase: "http://127.0.0.1:{SERVICES["file-store"][0]}/api/v1",\n'
+            if app == "coding"
+            else ""
+        )
         create_missing(
-            LOCAL / "web" / service / "config.js",
+            LOCAL / "web" / app / "config.js",
             "window.WINGMAN_CONFIG = {\n"
             f'  apiBase: "http://127.0.0.1:{api_port}/api/v1",\n'
-            "  allowInsecureHttp: true,\n};\n",
+            f"{files}  allowInsecureHttp: true,\n}};\n",
         )
 
 
@@ -83,7 +93,7 @@ def install_units():
     frontend = ROOT / "frontend"
     names = []
     backends = []
-    for service, (_, web_port) in SERVICES.items():
+    for service in SERVICES:
         name = f"wingman-{service}.service"
         executable = backend / ".venv/bin" / f"wingman-{service}-server"
         content = service_unit(
@@ -100,22 +110,24 @@ def install_units():
         )
         (units / name).write_text(content)
         backends.append(name)
-        web = f"wingman-web@{service}.service"
+        names.append(name)
+    for app, (service, web_port) in WEBAPPS.items():
+        web = f"wingman-web@{app}.service"
         content = service_unit(
-            f"Wingman {service} webapp",
+            f"Wingman {app} webapp",
             frontend,
             [
                 frontend / "node_modules/.bin/vite",
-                f"apps/{service}",
+                f"apps/{app}",
                 "--port",
                 web_port,
                 "--strictPort",
             ],
             config / "web.env",
-            [name],
+            [f"wingman-{service}.service"],
         )
         (units / web).write_text(content + "Environment=WINGMAN_LOCAL_WEB=1\n")
-        names.extend((name, web))
+        names.append(web)
     (units / "wingman.target").write_text(
         "[Unit]\nDescription=Wingman local stack\n"
         f"Wants={' '.join(names)}\nAfter=network-online.target\n\n"

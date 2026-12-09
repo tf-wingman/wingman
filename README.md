@@ -48,6 +48,10 @@ systemctl --user enable --now wingman.target
 | Formation | http://127.0.0.1:58424 | http://127.0.0.1:57411/api/v1 |
 | Hangar | http://127.0.0.1:58423 | http://127.0.0.1:57410/api/v1 |
 
+The Coding webapp runs at http://127.0.0.1:58425 and uses the Hangar and File
+Store APIs. Existing local installations can add that web origin to the
+`browser_origins` in both service TOMLs.
+
 Open the webapps directly. Each API has Swagger at `/api/v1/docs` and readiness
 at `/health/ready`. See the [backend guide](backend/README.md) for chat setup
 and the [terminal client guide](cli/README.md) for CLI connections.
