@@ -45,6 +45,7 @@ class OpenCode:
         self.turns: dict[str, ActiveTurn] = {}
         self._external_notice = rpc.on_notification
         self.on_text = None
+        self.on_request = None
         rpc.on_notification = self._observe
 
     async def _session_call(self, method, params, **kwargs):
@@ -92,6 +93,31 @@ class OpenCode:
                     self.on_text(turn.dispatch_id, text)
         if self._external_notice:
             self._external_notice(method, params)
+
+    async def request(self, method, params):
+        turn = self.turns.get(params.get("sessionId"))
+        if method != "session/request_permission" or not self.on_request or not turn:
+            raise RemoteError(-32601, "This OpenCode request is unavailable")
+        tool = params["toolCall"]
+        choices = [
+            {"id": item["optionId"], "label": item["name"]}
+            for item in params["options"]
+            if item["kind"] in ("allow_once", "reject_once")
+        ]
+        if not choices:
+            return {"outcome": {"outcome": "cancelled"}}
+        turn.confirm_start()
+        detail = "\n".join(
+            f"{location['path']}" for location in tool.get("locations", []) if location.get("path")
+        )
+        choice = await self.on_request(
+            turn.dispatch_id, tool.get("title") or "OpenCode permission", detail[:8000], choices
+        )
+        return {
+            "outcome": {"outcome": "selected", "optionId": choice}
+            if choice
+            else {"outcome": "cancelled"}
+        }
 
     async def run_turn(
         self,

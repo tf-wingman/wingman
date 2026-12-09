@@ -19,7 +19,7 @@ header identifies one submission. The body contains `text` and optional
 `attachments`, an array of File Store `{hash, filename}` references. Hangar
 admits the turn on its owning node and returns `202` with `request_id`,
 `instance_id`, `conversation_id`, `input_entry_id`, `output_entry_id`,
-`state`, `error_code` and `created_at`. For example, send
+`state`, `error_code`, `stop_reason` and `created_at`. For example, send
 `{"text":"Verify the change","attachments":[]}` with
 `Idempotency-Key: 24b43c20-740c-46a8-b5f7-6435051930db`.
 
@@ -29,6 +29,25 @@ The input's Conversation entry exposes `commander_text` alongside the exact
 prepared `text`. The result stays in Conversation and the caller can detach
 after admission. Earlier unprepared chat input takes precedence on the same
 instance.
+
+For a running Coding turn, `POST /instances/{instance_id}/turns/{request_id}/steer`
+accepts `{"text":"Focus on the failing check"}`. The corresponding
+`/interrupt` action accepts `{}`. Each action uses its own UUID idempotency
+key, separate from the turn's request ID. Both return `202` with `instance_id`,
+`request_id`, `action`, `state`, and a nullable `input_entry_id`.
+The state is `requested`, `delivered`, `target_finished`, `unsupported` or
+`uncertain`. Recover a lost control response by repeating the same request.
+An interrupt request is distinct from the turn's final stop reason.
+
+Coding state and live snapshots include recent `requests` for the current
+turn. A request contains `id`, `request_id`, `question_entry_id`, `prompt`
+with `title`, `detail` and `choices: [{id,label}]`, `closed`, nullable
+`choice` and nullable `answer_entry_id`. Answer a pending request with
+`POST /instances/{instance_id}/turns/{request_id}/requests/{id}/answer` and
+`{"choice":"<offered choice id>"}`. A UUID idempotency key identifies one
+answer. The first committed answer wins and the same key recovers its receipt.
+A second decision receives a conflict. A restart closes requests whose native
+execution cannot be confirmed.
 
 `GET /instances/{instance_id}/events` opens a server-sent event stream routed
 to the owning Hangar. A `snapshot` event contains the Coding state and the

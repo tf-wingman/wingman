@@ -31,6 +31,7 @@ class Codex:
         }
         self.external_notice = rpc.on_notification
         self.on_text = None
+        self.on_request = None
         rpc.on_notification = self.observe
 
     def observe(self, method, params):
@@ -46,6 +47,55 @@ class Codex:
                 self.on_text(turn.dispatch_id, params["delta"])
         if self.external_notice:
             self.external_notice(method, params)
+
+    async def request(self, method, params):
+        titles = {
+            "item/commandExecution/requestApproval": "Command approval",
+            "item/fileChange/requestApproval": "File change approval",
+        }
+        turn = self.turns.get(params.get("threadId"))
+        if not self.on_request or not turn or turn.turn_id != params.get("turnId"):
+            raise RemoteError(-32601, "This Codex request is unavailable")
+        if method == "item/tool/requestUserInput":
+            questions = params["questions"]
+            if any(question.get("isSecret") for question in questions):
+                raise RemoteError(-32601, "Use the provider credential flow for secret input")
+            answers = {}
+            for question in questions:
+                choices = [
+                    {"id": option["label"], "label": option["label"]}
+                    for option in question.get("options") or []
+                ]
+                answer = await self.on_request(
+                    turn.dispatch_id,
+                    question["header"],
+                    question["question"],
+                    choices,
+                    allow_text=question["isOther"] or not choices,
+                )
+                if answer is None:
+                    break
+                answers[question["id"]] = {"answers": [answer]}
+            return {"answers": answers}
+        if method not in titles:
+            raise RemoteError(-32601, "This Codex request is unavailable")
+        detail = "\n".join(
+            f"{label} {params[field]}"
+            for label, field in (
+                ("Command", "command"),
+                ("Directory", "cwd"),
+                ("Write access", "grantRoot"),
+                ("Reason", "reason"),
+            )
+            if isinstance(params.get(field), str) and params[field]
+        )
+        choice = await self.on_request(
+            turn.dispatch_id,
+            titles[method],
+            detail[:8000],
+            [{"id": "accept", "label": "Allow once"}, {"id": "decline", "label": "Decline"}],
+        )
+        return {"decision": choice or "decline"}
 
     @property
     def supported_settings(self):

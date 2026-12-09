@@ -12,6 +12,8 @@ from pydantic import Field, model_validator
 from wingman_wire.errors import ApiError
 from wingman_wire.models import Attachment, WireModel
 
+from hangar.agent_harness.control import Control, ControlInput, ControlReceipt, apply
+from hangar.agent_harness.decisions import Answer, Decision
 from hangar.agent_harness.turn import CommanderText, accept_commander_text, read
 from hangar.agent_registry.gateway import NodeGateway
 from hangar.agent_registry.instances import InstanceDirectory
@@ -36,6 +38,7 @@ class TurnReceipt(WireModel):
     output_entry_id: UUID | None
     state: str
     error_code: str | None
+    stop_reason: str | None
     created_at: datetime
 
     @classmethod
@@ -44,9 +47,10 @@ class TurnReceipt(WireModel):
 
 
 class CodingState(WireModel):
-    actions: list[Literal["send"]]
+    actions: list[Literal["send", "steer", "interrupt", "answer"]]
     turn: TurnReceipt | None
     task_id: UUID | None
+    requests: list[Decision]
 
 
 class CodingActivity(CodingState):
@@ -90,15 +94,31 @@ def configure(app):
                     "AND t.state_id IN (1,2,4)) AS pending,"
                     "EXISTS (SELECT 1 FROM hangar.inbound_message m JOIN hangar.inbound_delivery d "
                     "ON d.message_id=m.id WHERE m.instance_id=a.id AND d.state_id<>3) "
-                    "AS chat_pending FROM hangar.agent_instance a "
+                    "AS chat_pending,(SELECT o.capabilities->'steering' = 'true'::jsonb "
+                    "FROM hangar.connector_observation o "
+                    "JOIN hangar.coding_tool c ON c.id=o.connector_id "
+                    "WHERE o.node_id=a.node_id AND c.code=%s "
+                    "ORDER BY o.observed_at DESC,o.id DESC LIMIT 1) AS steering "
+                    "FROM hangar.agent_instance a "
                     "JOIN hangar.node n ON n.id=a.node_id WHERE a.id=%s",
-                    (instance_id,),
+                    (instance["connector"], instance_id),
                 )
             ).fetchone()
             turn = (
                 await read(connection, row["request_id"], row["node_id"])
                 if row["request_id"]
                 else None
+            )
+            requests = (
+                await (
+                    await connection.execute(
+                        "SELECT * FROM hangar.coding_request WHERE turn_id=%s "
+                        "ORDER BY (closed_at IS NULL) DESC,created_at DESC,id DESC LIMIT 50",
+                        (turn["id"],),
+                    )
+                ).fetchall()
+                if turn
+                else []
             )
         can_send = (
             instance["base_group"] in ("direct", "wingman", "coordinator")
@@ -109,10 +129,32 @@ def configure(app):
                 row["spawning_fenced"] or row["deleted_at"] or row["pending"] or row["chat_pending"]
             )
         )
+        actions = ["send"] if can_send else []
+        if (
+            turn
+            and turn["state"] in ("pending", "running")
+            and any(request["closed_at"] is None for request in requests)
+            and (row["node_id"] == settings.node_id or instance["reachability"] == "reachable")
+        ):
+            actions.append("answer")
+        if (
+            turn
+            and turn["state"] == "running"
+            and turn["commander_text"] is not None
+            and turn["dispatch_id"] is None
+            and not row["spawning_fenced"]
+            and not row["deleted_at"]
+            and (row["node_id"] == settings.node_id or instance["reachability"] == "reachable")
+        ):
+            actions.append("interrupt")
+            # The verified Codex interface supports turn-targeted steering.
+            if instance["connector"] == "codex" or row["steering"]:
+                actions.append("steer")
         return CodingState(
-            actions=["send"] if can_send else [],
+            actions=actions,
             turn=TurnReceipt.from_turn(turn) if turn else None,
             task_id=row["task_id"],
+            requests=[Decision.from_row(request, turn["request_id"]) for request in requests],
         )
 
     @router.get("/instances/{instance_id}/events")
@@ -205,5 +247,74 @@ def configure(app):
         if turn["instance_id"] != instance_id or turn["commander_text"] is None:
             raise ApiError(404, "unknown_turn", "No Coding turn belongs to this instance and key")
         return TurnReceipt.from_turn(turn)
+
+    @router.post(
+        "/instances/{instance_id}/turns/{request_id}/{action}",
+        response_model=ControlReceipt,
+        status_code=202,
+    )
+    async def control(
+        instance_id: UUID,
+        request_id: UUID,
+        action: Control,
+        body: ControlInput,
+        idempotency_key: Annotated[UUID, Header()],
+    ):
+        database, settings = app.state.database, app.state.settings
+        async with database.transaction() as connection:
+            node_id = await owner(connection, instance_id, settings.cluster_id)
+        if node_id == settings.node_id:
+            return await apply(
+                app.state.harness, instance_id, request_id, action, body, idempotency_key
+            )
+        status, result = await NodeGateway(database, settings).call(
+            node_id,
+            "POST",
+            f"instances/{instance_id}/turns/{request_id}/{action}",
+            body=body.model_dump(mode="json"),
+            key=str(idempotency_key),
+        )
+        if status >= 400:
+            raise ApiError(status, **result)
+        receipt = ControlReceipt.model_validate(result)
+        if (
+            receipt.instance_id != instance_id
+            or receipt.request_id != request_id
+            or receipt.action != action
+        ):
+            raise ApiError(503, "node_api_mismatch", "The owner returned another control")
+        return receipt
+
+    @router.post(
+        "/instances/{instance_id}/turns/{request_id}/requests/{decision_id}/answer",
+        response_model=Decision,
+    )
+    async def answer(
+        instance_id: UUID,
+        request_id: UUID,
+        decision_id: UUID,
+        body: Answer,
+        idempotency_key: Annotated[UUID, Header()],
+    ):
+        database, settings = app.state.database, app.state.settings
+        async with database.transaction() as connection:
+            node_id = await owner(connection, instance_id, settings.cluster_id)
+        if node_id == settings.node_id:
+            return await app.state.harness.decisions.answer(
+                instance_id, request_id, decision_id, body.choice, idempotency_key
+            )
+        status, result = await NodeGateway(database, settings).call(
+            node_id,
+            "POST",
+            f"instances/{instance_id}/turns/{request_id}/requests/{decision_id}/answer",
+            body=body.model_dump(mode="json"),
+            key=str(idempotency_key),
+        )
+        if status >= 400:
+            raise ApiError(status, **result)
+        decision = Decision.model_validate(result)
+        if decision.id != decision_id or decision.request_id != request_id:
+            raise ApiError(503, "node_api_mismatch", "The owner returned another request")
+        return decision
 
     app.include_router(router)

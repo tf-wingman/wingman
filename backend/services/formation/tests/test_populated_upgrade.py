@@ -40,7 +40,8 @@ def database(empty_database, tmp_path, monkeypatch):
 def histories(connection):
     return {
         table: connection.execute(
-            f"SELECT to_jsonb(t) - 'commander_text' FROM {table} t ORDER BY id"
+            "SELECT to_jsonb(t) - 'commander_text' "
+            f"FROM {table} t ORDER BY id"
         ).fetchall()
         for table in (
             "formation.project",
@@ -123,6 +124,7 @@ def test_populated_upgrade_preserves_history_and_enables_new_follower_delivery(
         "0042_hangar_shared_chat.sql",
         "0043_hangar_direct_group.sql",
         "0044_hangar_coding_input.sql",
+        "0045_hangar_coding_request.sql",
     ]
     with psycopg.connect(database) as connection:
         assert histories(connection) == before

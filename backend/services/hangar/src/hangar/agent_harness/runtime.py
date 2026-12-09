@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from wingman_wire.errors import ApiError
 from wingman_wire.models import Attachment
 
+from hangar.agent_harness.decisions import Decisions
 from hangar.agent_harness.turn import accept_commander_text, read
 from hangar.agent_registry.creation import InstanceCreation
 from hangar.agent_registry.lifecycle import record_thread_loss
@@ -30,7 +31,11 @@ class AgentHarness:
         self.changed = asyncio.Event()
         self.files = files or AttachmentCache(settings)
         self.live_text = {}
-        self.runtime.on_text = self._text
+        self.live_targets = {}
+        self.decisions = Decisions(database, settings)
+        if self.runtime is not None:
+            self.runtime.on_text = self._text
+            self.runtime.on_request = self.decisions.ask
 
     def _text(self, request_id, text):
         if request_id in self.live_text:
@@ -129,6 +134,7 @@ class AgentHarness:
             # No pool connection or row lock is held while the model does its work.
             started = asyncio.Event()
             self.live_text[str(request_id)] = ""
+            self.live_targets[request_id] = (provider, session)
             native = asyncio.create_task(
                 provider.run_turn(
                     session,
@@ -149,6 +155,8 @@ class AgentHarness:
                 await self._complete(turn, result)
             finally:
                 self.live_text.pop(str(request_id), None)
+                self.live_targets.pop(request_id, None)
+                self.decisions.expire(request_id)
                 evidence.cancel()
                 if not native.done():
                     native.cancel()
@@ -338,6 +346,12 @@ class AgentHarness:
 
     async def recover_interrupted(self):
         async with self.database.transaction() as connection:
+            await connection.execute(
+                "UPDATE hangar.coding_request r SET closed_at=now() FROM hangar.thread_turn t "
+                "JOIN hangar.agent_instance a ON a.id=t.instance_id "
+                "WHERE r.turn_id=t.id AND r.closed_at IS NULL AND a.node_id=%s",
+                (self.settings.node_id,),
+            )
             turns = await (
                 await connection.execute(
                     "SELECT t.request_id FROM hangar.thread_turn t "

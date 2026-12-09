@@ -14,6 +14,7 @@ from hangar.agent_harness.runtime import AgentHarness
 from hangar.agent_harness.turn import CommanderText, accept_commander_text
 from hangar.coding_agent_connector.jsonrpc import RequestTimeout
 from hangar.coding_agent_connector.opencode import ThreadMissing, TurnResult
+from hangar.coding_agent_connector.types import SteeringResult
 from httpx import ASGITransport, AsyncClient
 from wingman_wire.errors import ApiError, install_errors
 
@@ -24,9 +25,17 @@ class Provider:
         self.release = asyncio.Event()
         self.failure = None
         self.calls = []
+        self.controls = []
 
     async def settings(self, session, **kwargs):
         return kwargs
+
+    async def steer(self, session, prompt, request_id):
+        self.controls.append((session.thread_id, request_id, prompt))
+        return SteeringResult("delivered")
+
+    async def interrupt(self, session, request_id):
+        self.controls.append((session.thread_id, request_id, "interrupt"))
 
     async def run_turn(self, session, prompt, dispatch, *, timeout, on_started):
         self.calls.append((session.thread_id, prompt, dispatch))
@@ -106,6 +115,48 @@ async def test_coding_endpoint_recovers_the_same_conversation_and_never_routes_t
             snapshot = json.loads(event.text.split("data: ", 1)[1])
             assert snapshot["text"] == "Live progress"
             assert snapshot["turn"]["request_id"] == key
+            question = asyncio.create_task(
+                runtime.on_request(
+                    key,
+                    "File approval",
+                    "Write report?",
+                    [
+                        {"id": "allow", "label": "Allow once"},
+                        {"id": "deny", "label": "Decline"},
+                    ],
+                )
+            )
+            for _ in range(30):
+                decision_state = (
+                    await client.get(f"/api/v1/instances/{administrator}/coding")
+                ).json()
+                if decision_state["requests"]:
+                    break
+                await asyncio.sleep(0.01)
+            decision = decision_state["requests"][0]
+            assert "answer" in decision_state["actions"]
+            answer_path = f"{url}/{key}/requests/{decision['id']}/answer"
+            answer_keys = [{"Idempotency-Key": str(uuid4())} for _ in range(2)]
+            answers = await asyncio.gather(
+                client.post(answer_path, json={"choice": "allow"}, headers=answer_keys[0]),
+                client.post(answer_path, json={"choice": "deny"}, headers=answer_keys[1]),
+            )
+            assert sorted(response.status_code for response in answers) == [200, 409]
+            winner = 0 if answers[0].status_code == 200 else 1
+            choice = await asyncio.wait_for(question, 2)
+            assert choice == answers[winner].json()["choice"]
+            repeated = await client.post(
+                answer_path, json={"choice": choice}, headers=answer_keys[winner]
+            )
+            assert repeated.json() == answers[winner].json()
+            control_headers = {"Idempotency-Key": str(uuid4())}
+            arguments = {"json": {"text": "Refine the test"}, "headers": control_headers}
+            control = f"{url}/{key}/steer"
+            result = await client.post(control, **arguments)
+            assert result.status_code == 202, result.text
+            assert result.json()["state"] == "delivered"
+            assert (await client.post(control, **arguments)).json() == result.json()
+            assert len(runtime.client.controls) == 1
             runtime.client.release.set()
             await app.state.harness.process(request_id)
             event = await client.get(events)
@@ -116,6 +167,11 @@ async def test_coding_endpoint_recovers_the_same_conversation_and_never_routes_t
             assert replay.json() == receipt
             assert receipt["state"] == "completed" and receipt["output_entry_id"]
             assert len(runtime.client.calls) == 1
+            late = await client.post(
+                f"{url}/{key}/interrupt", json={}, headers={"Idempotency-Key": str(uuid4())}
+            )
+            assert late.status_code == 409
+            assert len(runtime.client.controls) == 1
             assert (
                 await client.post(url, json={"text": "Changed wording"}, headers=headers)
             ).status_code == 409
