@@ -122,6 +122,16 @@ class Stopped(WireModel):
     observed_at: datetime
 
 
+class ProjectRequest(WireModel):
+    type: Literal["project_request"]
+    request_id: UUID
+    project_id: UUID
+    manager_id: UUID
+    actor: Actor
+    source_conversation_ref: UUID | None
+    payload: AppendagePayload
+
+
 class Notice(WireModel):
     type: Literal["notice"]
     dispatch_id: UUID
@@ -133,7 +143,7 @@ class Notice(WireModel):
 
 
 Frame = Annotated[
-    Register | Registered | Dispatch | Delivery | Stop | Stopped | Notice,
+    Register | Registered | Dispatch | Delivery | Stop | Stopped | Notice | ProjectRequest,
     Field(discriminator="type"),
 ]
 FRAME_ADAPTER = TypeAdapter(Frame)

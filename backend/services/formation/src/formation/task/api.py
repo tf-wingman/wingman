@@ -8,6 +8,7 @@ from pydantic import Field
 from wingman_wire.http import representation
 from wingman_wire.models import Page, WireModel
 from wingman_wire.paging import Snapshots
+from wingman_wire.protocol import HistoryEntry
 
 from formation.task.annotation import Annotation, append_annotation
 from formation.task.board import board
@@ -15,6 +16,7 @@ from formation.task.cancellation import Cancellation, cancel
 from formation.task.control import TaskCommand
 from formation.task.create import TaskCreate, create
 from formation.task.follower import Follow, Following, set_following
+from formation.task.handoff import ENTRY_SQL, wire
 from formation.task.models import TaskCreated, TaskDetail, TaskHistoryEntry
 from formation.task.outcome import Appended, Outcome, append_outcome
 from formation.task.read_models import BoardQuery, BoardView, TaskCard, TaskFilters, TasksQuery
@@ -197,5 +199,32 @@ def configure(app):
                 limit=query.limit,
             )
         return representation(request, Page[TaskHistoryEntry].model_validate(result))
+
+    @router.get("/tasks/{task_id}/questions", response_model=Page[HistoryEntry])
+    async def get_questions(
+        task_id: UUID, request: Request, query: Annotated[HistoryQuery, Query()]
+    ):
+        database = app.state.database
+        async with database.transaction() as connection:
+            rows = None
+            if not query.cursor:
+                questions = await (
+                    await connection.execute(
+                        ENTRY_SQL + "WHERE e.task_id=%s AND k.code='question' AND NOT EXISTS "
+                        "(SELECT 1 FROM formation.task_entry a WHERE a.task_id=e.task_id "
+                        "AND a.kind_id=13 AND a.links->>'question_entry_id'=e.id::text) "
+                        "ORDER BY e.sequence",
+                        (task_id,),
+                    )
+                ).fetchall()
+                rows = [wire(row).model_dump(mode="json") for row in questions]
+            result = await Snapshots(database).page(
+                connection,
+                {"task_questions": str(task_id)},
+                rows,
+                cursor=query.cursor,
+                limit=query.limit,
+            )
+        return representation(request, result)
 
     app.include_router(router)

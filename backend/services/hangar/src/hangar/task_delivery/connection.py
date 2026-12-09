@@ -16,6 +16,7 @@ from wingman_wire.protocol import (
     Delivery,
     Dispatch,
     Notice,
+    ProjectRequest,
     Register,
     Registered,
     Stop,
@@ -25,6 +26,7 @@ from wingman_wire.transport import websocket_url
 from hangar.task_delivery.admission import accept_start
 from hangar.task_delivery.notice import accept_notice
 from hangar.task_delivery.outbox import TaskOutbox
+from hangar.task_delivery.project_request import accept as accept_project_request
 from hangar.task_delivery.state import STATE, refresh
 from hangar.task_delivery.stopping import StopController
 from hangar.task_delivery.updates import UpdateController
@@ -192,6 +194,19 @@ class FormationConnection:
                 if not self.registered.is_set():
                     raise ServiceMismatch("Formation notified before accepting registration")
                 await self.notice(frame)
+            elif isinstance(frame, ProjectRequest):
+                if not self.registered.is_set():
+                    raise ServiceMismatch("Formation dispatched before accepting registration")
+                try:
+                    await accept_project_request(
+                        self.database, self.settings, frame, files=self.harness.files
+                    )
+                except ApiError as error:
+                    self.last_error = error.body.code
+                    if not error.body.retryable:
+                        await self.socket.close(code=1008, reason=error.body.code)
+                else:
+                    self.harness.start(frame.request_id)
             elif isinstance(frame, Dispatch):
                 if not self.registered.is_set():
                     raise ServiceMismatch("Formation dispatched before accepting registration")

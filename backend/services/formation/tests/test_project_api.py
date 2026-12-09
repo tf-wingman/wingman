@@ -4,6 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import psycopg
+from hangar.task_delivery.project_request import accept
+from wingman_wire.database import Database
+from wingman_wire.protocol import ProjectRequest
 
 
 def test_project_create_read_and_duplicate_request(formation_client, project_agents, database):
@@ -127,3 +130,90 @@ def test_different_request_keys_cannot_duplicate_a_reserved_project(
         assert connection.execute(
             "SELECT count(*) FROM formation.operation_receipt"
         ).fetchone() == (1,)
+
+
+def test_formation_dispatches_one_manager_turn_and_links_its_tasks(
+    formation_client, project_agents, database
+):
+    client, agents = formation_client, project_agents
+    assert (
+        client.post(
+            "/api/v1/projects", json=agents.payload, headers={"Idempotency-Key": "create"}
+        ).status_code
+        == 201
+    )
+    collection = f"/api/v1/projects/{agents.project_id}/requests"
+    submission = {
+        "actor": {"kind": "commander"},
+        "payload": {"comment": "Plan the review", "attachments": []},
+    }
+    first = client.post(collection, json=submission, headers={"Idempotency-Key": "plan"})
+    assert first.status_code == 202, first.text
+    receipt = first.json()
+    assert receipt["state"] == "queued"
+    assert (
+        client.post(collection, json=submission, headers={"Idempotency-Key": "plan"}).json()
+        == receipt
+    )
+    request_url = f"{collection}/{receipt['request_id']}"
+
+    async def deliver(body):
+        db = Database(agents.settings)
+        await db.open()
+        try:
+            frame = ProjectRequest.model_validate(body)
+            await accept(db, agents.settings, frame)
+            await accept(db, agents.settings, frame)
+        finally:
+            await db.pool.close()
+
+    with client.websocket_connect(
+        f"/api/v1/runtime/nodes/{agents.settings.node_id}/connection"
+    ) as ws:
+        ws.send_json(
+            {
+                "type": "register",
+                "node_id": str(agents.settings.node_id),
+                "cluster_id": str(agents.settings.cluster_id),
+                "protocol_major": 1,
+                "registration_id": str(uuid4()),
+                "part": 0,
+                "final": True,
+                "instances": [
+                    {
+                        "agent_id": str(agents.manager),
+                        "base_group": "project_manager",
+                        "status": "idle",
+                        "thread_state": "available",
+                    }
+                ],
+            }
+        )
+        assert ws.receive_json()["type"] == "registered"
+        frame = ws.receive_json()
+        assert frame["type"] == "project_request" and frame["request_id"] == receipt["request_id"]
+        client.portal.call(deliver, frame)
+    state = client.get(request_url).json()
+    assert state["state"] == "pending" and state["input_entry_id"]
+    assert client.get(collection).json()["items"] == [state]
+    with psycopg.connect(database) as conn:
+        assert conn.execute(
+            "SELECT commander_text FROM hangar.conversation_entry WHERE dispatch_id=%s",
+            (receipt["request_id"],),
+        ).fetchall() == [("Plan the review",)]
+    task = client.post(
+        "/api/v1/tasks",
+        headers={"Idempotency-Key": "planned-task"},
+        json={
+            "actor": {"kind": "agent", "id": str(agents.manager)},
+            "project_id": str(agents.project_id),
+            "creator_id": str(agents.manager),
+            "assignee_id": str(agents.drone),
+            "tester_id": None,
+            "fixer_id": None,
+            "project_request_id": receipt["request_id"],
+            "payload": {"title": "Review", "description": "Check the ledger.", "attachments": []},
+        },
+    )
+    assert task.status_code == 201, task.text
+    assert client.get(request_url).json()["task_ids"] == [task.json()["task_id"]]

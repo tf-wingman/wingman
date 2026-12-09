@@ -3,7 +3,7 @@ deployment_id = "${deployment_id}"
 deployment_label = "Local Formation"
 host = "127.0.0.1"
 port = 57411
-browser_origins = ["http://127.0.0.1:58424", "http://localhost:58424"]
+browser_origins = ["http://127.0.0.1:58424", "http://localhost:58424", "http://127.0.0.1:58425", "http://localhost:58425"]
 public_web_bases = { formation = "http://127.0.0.1:58424", file_store = "http://127.0.0.1:58413" }
 file_store_url = "http://127.0.0.1:57412/api/v1"
 

@@ -17,3 +17,8 @@ these directories. A file created or edited on one node can therefore be
 missing or different at the same path on another node.
 
 Each project has a [Project Library](FORMATION_LIBRARY.md) for its reference documents.
+
+The Commander and administrator agents can submit requests to the designated
+Project Manager. Formation records the request before dispatch. Hangar admits
+it to the manager's Conversation. Formation links any Tasks the manager
+creates for the request using their recorded request ID.

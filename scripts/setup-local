@@ -52,6 +52,7 @@ def prepare_config():
         api_port = SERVICES[service][0]
         files = (
             f'  fileStoreApiBase: "http://127.0.0.1:{SERVICES["file-store"][0]}/api/v1",\n'
+            f'  formationApiBase: "http://127.0.0.1:{SERVICES["formation"][0]}/api/v1",\n'
             if app == "coding"
             else ""
         )

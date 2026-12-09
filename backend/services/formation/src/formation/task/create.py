@@ -25,6 +25,7 @@ class TaskCreate(WireModel):
     fixer_id: UUID | None
     related_task_ids: list[UUID] = Field(default_factory=list)
     payload: TaskPayload
+    project_request_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def fixed_roles(self):
@@ -115,6 +116,16 @@ async def create_locked(connection, request: TaskCreate):
         raise ApiError(
             409, "invalid_creator", "Creator must be a live agent in the Project cluster"
         )
+    if request.project_request_id:
+        project_request = await (
+            await connection.execute(
+                "SELECT 1 FROM formation.project_request WHERE id=%s AND project_id=%s "
+                "AND manager_id=%s",
+                (request.project_request_id, request.project_id, request.creator_id),
+            )
+        ).fetchone()
+        if not project_request:
+            raise ApiError(409, "project_request_mismatch", "Use your own Project request")
     for agent_id in worker_ids:
         agent = by_id.get(agent_id)
         if (
@@ -154,14 +165,15 @@ async def create_locked(connection, request: TaskCreate):
     task = await (
         await connection.execute(
             "INSERT INTO formation.task "
-            "(project_id,creator_id,testing_required,original_payload,effective_payload) "
-            "VALUES (%s,%s,%s,%s,%s) RETURNING id",
+            "(project_id,creator_id,testing_required,original_payload,effective_payload,"
+            "project_request_id) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
             (
                 request.project_id,
                 request.creator_id,
                 request.tester_id is not None,
                 Jsonb(request.payload.model_dump(mode="json")),
                 Jsonb(request.payload.model_dump(mode="json")),
+                request.project_request_id,
             ),
         )
     ).fetchone()
