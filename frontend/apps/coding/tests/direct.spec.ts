@@ -151,6 +151,8 @@ test("creates a direct thread and recovers a lost admission response with the sa
         });
       case `instances/${instance.id}`:
         return route.fulfill({ json: instance });
+      case `instances/${instance.id}/events`:
+        return route.fulfill({ status: 503 });
       case `instances/${instance.id}/coding`:
         return route.fulfill({
           json: {

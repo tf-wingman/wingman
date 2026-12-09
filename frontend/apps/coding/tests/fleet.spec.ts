@@ -56,6 +56,7 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ json: worker });
     if (path === `instances/${previous.id}`)
       return route.fulfill({ json: previous });
+    if (path.endsWith("/events")) return route.fulfill({ status: 503 });
     if (path.endsWith("/coding"))
       return route.fulfill({
         json: { actions: [], turn: null, task_id: null },

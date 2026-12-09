@@ -27,13 +27,41 @@ export type TurnReceipt = {
   output_entry_id: string | null;
   state: string;
   error_code: string | null;
+  stop_reason?: string | null;
   created_at: string;
+};
+
+export type Decision = {
+  id: string;
+  request_id: string;
+  question_entry_id: string;
+  prompt: {
+    title: string;
+    detail: string;
+    choices: { id: string; label: string }[];
+    allow_text: boolean;
+  };
+  choice: string | null;
+  answer_entry_id: string | null;
+  closed: boolean;
 };
 
 export type CodingState = {
   actions: string[];
   turn: TurnReceipt | null;
   task_id: string | null;
+  requests?: Decision[];
+};
+
+export type CodingSnapshot = CodingState & { text: string };
+
+export type ControlReceipt = {
+  instance_id: string;
+  request_id: string;
+  action: "interrupt" | "steer";
+  state:
+    "requested" | "delivered" | "target_finished" | "unsupported" | "uncertain";
+  input_entry_id: string | null;
 };
 
 export type Entry = {

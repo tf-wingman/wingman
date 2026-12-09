@@ -9,6 +9,7 @@ import {
   useFileStore,
   useStoredSubmission,
 } from "./coding-api";
+import { useLiveCoding } from "./live";
 import {
   type Attachment,
   type CodingState,
@@ -17,6 +18,7 @@ import {
   words,
 } from "./models";
 import { Transcript } from "./transcript";
+import { TurnControls } from "./turn-controls";
 
 type Draft = { text: string; attachments: Attachment[] };
 type Submission = { key: string; draft: Draft };
@@ -38,23 +40,34 @@ export function Thread({ instance }: { instance: Instance }) {
   const [sendError, setSendError] = useState<string | null>(null);
   const cache = useQueryClient();
   const files = useFileStore();
+  const live = useLiveCoding(
+    instance.ended_at ? null : api.url(`instances/${id}/events`),
+    id,
+  );
   const coding = useQuery({
     queryKey: codingKey,
     queryFn: ({ signal }) => api.get<CodingState>(codingPath, signal),
     refetchInterval: (query) =>
-      instance.ended_at
+      instance.ended_at || live.snapshot
         ? false
         : turnInProgress(query.state.data?.turn?.state) ||
             instance.status === "provisioning"
           ? 1200
           : 5000,
   });
-  const turn = coding.data?.turn;
+  const state = live.snapshot ?? coding.data;
+  const turn = state?.turn;
   const turnRequest = turn?.request_id;
   const turnOutput = turn?.output_entry_id;
   const turnState = turn?.state;
+  const decisionEntries = state?.requests
+    ?.map(
+      ({ question_entry_id, answer_entry_id }) =>
+        `${question_entry_id}/${answer_entry_id ?? ""}`,
+    )
+    .join(":");
   useEffect(() => {
-    if (!turnRequest || !conversation) return;
+    if (!conversation) return;
     void cache.invalidateQueries({
       predicate: ({ queryKey }) =>
         queryKey[0] === api.base &&
@@ -66,7 +79,16 @@ export function Thread({ instance }: { instance: Instance }) {
       queryKey: [api.base, `instances/${id}`],
       exact: true,
     });
-  }, [api.base, cache, conversation, id, turnRequest, turnOutput, turnState]);
+  }, [
+    api.base,
+    cache,
+    conversation,
+    id,
+    turnRequest,
+    turnOutput,
+    turnState,
+    decisionEntries,
+  ]);
 
   function checkReceipt(receipt: TurnReceipt, request: Submission) {
     if (receipt.request_id !== request.key || receipt.instance_id !== id) {
@@ -135,9 +157,14 @@ export function Thread({ instance }: { instance: Instance }) {
     },
   });
 
-  const canSend = coding.data?.actions.includes("send") ?? false;
+  const waitingForSnapshot =
+    send.data &&
+    send.data.request_id !== turnRequest &&
+    (!turn || turn.created_at < send.data.created_at);
+  const canSend =
+    (state?.actions.includes("send") ?? false) && !waitingForSnapshot;
   const pending = submission !== null;
-  const task = coding.data?.task_id;
+  const task = state?.task_id;
   const tasksBase = meta?.public_web_bases.formation?.replace(/\/$/, "");
   const direct = ["direct", "wingman", "coordinator"].includes(
     instance.base_group,
@@ -153,22 +180,46 @@ export function Thread({ instance }: { instance: Instance }) {
           )}
         </p>
       )}
-      <ErrorNotice error={coding.error} retry={() => coding.refetch()} />
+      {live.error && (
+        <p className="coding-note" role="status">
+          {live.error} Retrying live updates.
+        </p>
+      )}
+      {!live.snapshot && (
+        <ErrorNotice error={coding.error} retry={() => coding.refetch()} />
+      )}
       {conversation ? (
         <Transcript
           key={conversation}
           id={conversation}
           fileStore={files.api}
+          live={
+            live.snapshot?.text
+              ? {
+                  text: live.snapshot.text,
+                  outputId: turnOutput,
+                  active: turnInProgress(turnState),
+                }
+              : undefined
+          }
         />
       ) : (
         <p className="coding-note">This instance has no conversation.</p>
       )}
       {turn && (
         <p role="status" className="coding-turn-status">
-          Turn {words(turn.state).toLowerCase()}
+          Turn{" "}
+          {turn.stop_reason === "cancelled"
+            ? "cancelled"
+            : words(turn.state).toLowerCase()}
           {turn.error_code && ` · ${words(turn.error_code)}`}
         </p>
       )}
+      <TurnControls
+        instanceId={id}
+        state={state}
+        refresh={() => coding.refetch()}
+      />
       {(pending || (direct && !instance.ended_at)) && (
         <form
           className="coding-composer"

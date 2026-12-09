@@ -83,7 +83,15 @@ function TranscriptEntry({
   );
 }
 
-export function Transcript({ id, fileStore }: { id: string; fileStore?: Api }) {
+export function Transcript({
+  id,
+  fileStore,
+  live,
+}: {
+  id: string;
+  fileStore?: Api;
+  live?: { text: string; outputId?: string | null; active: boolean };
+}) {
   const [search, setSearch] = useSearchParams();
   const cursor = search.get("entries");
   const query = new URLSearchParams({ limit: "50" });
@@ -91,6 +99,12 @@ export function Transcript({ id, fileStore }: { id: string; fileStore?: Api }) {
   const entries = useServiceQuery<EntryWindow>(
     `conversations/${id}/entries?${query}`,
   );
+  const showLive =
+    live &&
+    (live.active ||
+      (!cursor &&
+        live.outputId &&
+        !entries.data?.items.some((entry) => entry.id === live.outputId)));
 
   function selectWindow(value: string | null) {
     const next = new URLSearchParams(search);
@@ -144,7 +158,7 @@ export function Transcript({ id, fileStore }: { id: string; fileStore?: Api }) {
           Loading conversation…
         </p>
       )}
-      {entries.data?.items.length === 0 && (
+      {entries.data?.items.length === 0 && !showLive && (
         <p className="coding-note">No messages yet.</p>
       )}
       <ol className="coding-messages">
@@ -152,6 +166,14 @@ export function Transcript({ id, fileStore }: { id: string; fileStore?: Api }) {
           <TranscriptEntry key={entry.id} entry={entry} fileStore={fileStore} />
         ))}
       </ol>
+      {showLive && (
+        <div className="coding-message coding-live-message">
+          <strong>
+            {live.active ? "Live output" : "Finishing transcript…"}
+          </strong>
+          <div className="coding-message-text">{live.text}</div>
+        </div>
+      )}
     </section>
   );
 }

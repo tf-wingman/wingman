@@ -225,6 +225,48 @@
   color: var(--muted);
 }
 
+.coding-turn-controls,
+.coding-decision {
+  display: grid;
+  gap: 8px;
+}
+
+.coding-turn-controls {
+  margin-top: 12px;
+  justify-items: start;
+}
+
+.coding-decision {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.coding-decision h4,
+.coding-decision p,
+.coding-turn-controls > p {
+  margin: 0;
+}
+
+.coding-turn-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.coding-turn-form label {
+  flex: 1 1 180px;
+}
+
+.coding-live-message strong {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .coding-input-detail {
   margin-top: 8px;
 }
