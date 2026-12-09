@@ -2,7 +2,8 @@
 
 use crate::profile::Service;
 use anyhow::{Context, Result, bail};
-use reqwest::{Client, Method, Response};
+pub use reqwest::Method;
+use reqwest::{Client, Response};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::fmt;
@@ -189,7 +190,7 @@ impl ServiceClient {
             .context("Invalid service command response")
     }
 
-    async fn check(response: Response) -> Result<Response> {
+    pub(crate) async fn check(response: Response) -> Result<Response> {
         if response.status().is_success() {
             return Ok(response);
         }

@@ -1,6 +1,6 @@
 //! Service-owned configuration and aggregate data, independent of a client view.
 
-use crate::api::{ServiceClient, Versioned};
+use crate::api::{Method, ServiceClient, Versioned};
 use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -171,7 +171,7 @@ impl PendingCommand {
     pub async fn apply(&self) -> Result<Value> {
         self.client
             .command(
-                reqwest::Method::PATCH,
+                Method::PATCH,
                 &self.path,
                 &self.body,
                 &self.key,

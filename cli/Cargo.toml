@@ -11,3 +11,4 @@ license = "MIT"
 [workspace.dependencies]
 clap = { version = "4", features = ["derive", "env"] }
 wingman-terminal = { path = "crates/wingman-terminal" }
+wingman-client = { path = "crates/wingman-client" }

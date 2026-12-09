@@ -3,17 +3,17 @@
 use clap::{CommandFactory, FromArgMatches, Parser};
 use std::path::PathBuf;
 
-pub mod api;
 pub mod cache;
 pub mod form;
 pub mod operator;
-pub mod profile;
 pub mod reader;
 pub mod shell;
 pub mod terminal;
 pub mod text;
 pub mod textarea;
 pub mod theme;
+
+pub use wingman_client::{api, profile};
 
 #[derive(Debug, Parser)]
 #[command(version, about = "Inspect a Wingman service from the terminal")]
