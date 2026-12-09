@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-service="coding">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Coding · Wingman</title>
+    <script>
+      const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+      const saved = localStorage.getItem("wingman-coding-theme");
+      document.documentElement.dataset.theme =
+        /^(material|monokai|solarized)-(light|dark)$/.test(saved)
+          ? saved
+          : dark
+            ? "material-dark"
+            : "material-light";
+    </script>
+    <script src="%BASE_URL%config.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

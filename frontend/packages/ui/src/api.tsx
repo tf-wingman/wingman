@@ -85,6 +85,7 @@ export class Api {
 
 type Connection = {
   service: Service;
+  preferences: string;
   api: Api;
   meta: Meta | undefined;
   endpoint: string;
@@ -111,14 +112,16 @@ export function useServiceQuery<T>(path: string, enabled = true) {
 
 function Connected({
   service,
+  preferences,
   children,
 }: {
   service: Service;
+  preferences: string;
   children: ReactNode;
 }) {
   const [endpoint, setEndpoint] = useState(
     () =>
-      localStorage.getItem(`wingman-${service}-endpoint`) ||
+      localStorage.getItem(`wingman-${preferences}-endpoint`) ||
       window.WINGMAN_CONFIG?.apiBase ||
       "",
   );
@@ -152,12 +155,13 @@ function Connected({
     const normalized = value.trim().replace(/\/$/, "");
     setEndpoint(normalized);
     setAttempt((value) => value + 1);
-    localStorage.setItem(`wingman-${service}-endpoint`, normalized);
+    localStorage.setItem(`wingman-${preferences}-endpoint`, normalized);
   };
   return (
     <ConnectionContext.Provider
       value={{
         service,
+        preferences,
         api,
         meta: meta.data,
         endpoint,
@@ -173,9 +177,11 @@ function Connected({
 
 export function ServiceProvider({
   service,
+  preferences = service,
   children,
 }: {
   service: Service;
+  preferences?: string;
   children: ReactNode;
 }) {
   const [client] = useState(
@@ -193,7 +199,9 @@ export function ServiceProvider({
   );
   return (
     <QueryClientProvider client={client}>
-      <Connected service={service}>{children}</Connected>
+      <Connected service={service} preferences={preferences}>
+        {children}
+      </Connected>
     </QueryClientProvider>
   );
 }

@@ -47,7 +47,7 @@ export function ConnectionForm({ disabled = false }: { disabled?: boolean }) {
 }
 
 export function ThemePicker() {
-  const { service } = useConnection();
+  const { preferences } = useConnection();
   const [theme, setTheme] = useState(
     document.documentElement.dataset.theme || "material-light",
   );
@@ -59,7 +59,10 @@ export function ThemePicker() {
         onChange={(event) => {
           setTheme(event.target.value);
           document.documentElement.dataset.theme = event.target.value;
-          localStorage.setItem(`wingman-${service}-theme`, event.target.value);
+          localStorage.setItem(
+            `wingman-${preferences}-theme`,
+            event.target.value,
+          );
         }}
       >
         {themes.map(([value, label]) => (
