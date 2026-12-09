@@ -102,6 +102,21 @@ def test_only_the_pm_can_amend_working_scope_and_submission_freezes_it(
     assert submitted.status_code == 201
     tester = active(database, task_id)
     assert tester.handoff.frozen_scope.payload.model_dump(mode="json") == original | amendment
+    comment = annotate(
+        client, task_id, key="review-comment", comment="Check the signed ledger during review."
+    )
+    assert comment.status_code == 201, comment.text
+    with psycopg.connect(database) as connection:
+        update = Dispatch.model_validate(
+            connection.execute(
+                "SELECT body FROM formation.dispatch "
+                "WHERE operation='update' AND source_entry_id=%s",
+                (comment.json()["entry_id"],),
+            ).fetchone()[0]
+        )
+        assert update.agent_id == tester.agent_id
+        assert update.target_start_dispatch_id == tester.dispatch_id
+        assert update.history[0].actor.kind == "commander"
     late = annotate(
         client,
         task_id,

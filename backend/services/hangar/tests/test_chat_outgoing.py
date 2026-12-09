@@ -4,13 +4,14 @@ import asyncio
 import hashlib
 from contextlib import AsyncExitStack
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import psycopg
 import pytest
 from hangar.agent_harness.runtime import AgentHarness
 from hangar.agent_harness.turn import CommanderText
-from hangar.chat_adapter.inbox import receive
+from hangar.chat_adapter.inbox import destination, receive
 from hangar.chat_adapter.outgoing import Outgoing, enqueue
 from hangar.chat_adapter.transport import TransportError
 from hangar.coding_agent_connector.jsonrpc import RequestTimeout
@@ -109,6 +110,61 @@ async def test_direct_reply_uses_source_and_unsolicited_chooses_latest_dm_at_sen
     await data.outbox.process(followup)
     assert data.sinks[data.telegram].calls[0][:2] == (f"dm-{data.telegram}", "Exact reply")
     assert data.sinks[data.discord].calls[0][:2] == (f"dm-{data.discord}", "Follow-up")
+
+
+async def test_coding_reply_stays_in_conversation_with_two_reachable_chat_destinations(
+    chat_output, administrator
+):
+    data = chat_output
+    database = data.job.database
+    runtime = Runtime()
+    runtime.client.release.set()
+    harness = AgentHarness(database, data.settings, runtime)
+    discord = await receive(
+        database,
+        data.settings,
+        incoming(data.discord, sender="owner_discord", text="A Discord turn"),
+    )
+    try:
+        replies = {}
+        for original, text in ((data.original, "Original text"), (discord, "A Discord turn")):
+            result = await harness.commander_text(
+                CommanderText(
+                    request_id=original["id"],
+                    instance_id=administrator,
+                    text=text,
+                    source_message_id=original["id"],
+                )
+            )
+            assert result["state"] == "completed"
+            replies[original["id"]] = result["output"]
+        coding = await harness.commander_text(
+            CommanderText(
+                request_id=uuid4(),
+                instance_id=administrator,
+                text="A Coding-only turn",
+                coding_client=True,
+            )
+        )
+        assert coding["state"] == "completed" and coding["source_message_id"] is None
+        assert coding["output_entry_id"]
+        async with database.transaction() as connection:
+            assert (await destination(connection, administrator))["platform"] == "discord"
+            messages = await (
+                await connection.execute(
+                    "SELECT id,source_message_id FROM hangar.outgoing_message WHERE instance_id=%s",
+                    (administrator,),
+                )
+            ).fetchall()
+        assert {message["source_message_id"] for message in messages} == set(replies)
+        assert len(messages) == 2
+        for message in messages:
+            await data.outbox.process(message["id"])
+        for account, original in ((data.telegram, data.original), (data.discord, discord)):
+            calls = data.sinks[account].calls
+            assert len(calls) == 1 and calls[0][:2] == (f"dm-{account}", replies[original["id"]])
+    finally:
+        await harness.close()
 
 
 async def test_parallel_workers_send_once_without_holding_any_pool_slots(chat_output):
