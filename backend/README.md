@@ -147,9 +147,18 @@ uv run ruff format --check .
 uv build --all-packages
 ```
 
-On a test node with the Claude adapter installed and authenticated, exercise a
-Formation Task, its approval, and a direct Coding turn against the disposable
-database configured in `WINGMAN_TEST_DATABASE_URL`:
+On a test node with authenticated Codex and OpenCode, run the Coding release
+provider check against the disposable database configured in
+`WINGMAN_TEST_DATABASE_URL`.
+
+```sh
+WINGMAN_TEST_OPENCODE=1 WINGMAN_TEST_LLM=1 WINGMAN_TEST_CODEX=1 uv run pytest \
+  services/formation/tests/test_direct_task_native.py -k 'normal and (codex or opencode)'
+```
+
+The installed Claude adapter has an optional live integration check. It
+exercises a Formation Task, its approval and a direct Coding turn on an
+authenticated test node.
 
 ```sh
 WINGMAN_TEST_OPENCODE=1 WINGMAN_TEST_LLM=1 WINGMAN_TEST_CLAUDE=1 uv run pytest \
