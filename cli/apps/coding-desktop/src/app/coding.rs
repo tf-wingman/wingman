@@ -1,3 +1,5 @@
+mod live;
+
 use super::*;
 use std::{collections::HashMap, time::Duration};
 use wingman_client::{
@@ -36,6 +38,7 @@ pub(super) struct Composer {
     state: RefCell<Option<CodingState>>,
     request: Request,
     read_error: RefCell<Option<String>>,
+    live: live::Live,
 }
 
 impl Composer {
@@ -63,11 +66,21 @@ impl Composer {
         let status = text("");
         let attachments = text("");
         let task = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let live = live::Live::new();
         container.append(&task);
+        container.append(&live.activity);
+        container.append(&live.decisions);
         container.append(&status);
         container.append(&frame);
         container.append(&attachments);
-        container.append(&buttons(&[&send, &attach, &clear_files]));
+        container.append(&buttons(&[
+            &send,
+            &live.steer,
+            &live.interrupt,
+            &live.recover,
+            &attach,
+            &clear_files,
+        ]));
         Self {
             container,
             input,
@@ -82,6 +95,7 @@ impl Composer {
             state: RefCell::default(),
             request: Request::default(),
             read_error: RefCell::default(),
+            live,
         }
     }
 
@@ -93,6 +107,7 @@ impl Composer {
 
 impl Desktop {
     pub(super) fn wire_coding(self: &Rc<Self>) {
+        self.wire_live();
         self.on_click(&self.coding.send, Self::send_input);
         self.on_click(&self.coding.attach, Self::pick_attachment);
         self.on_click(&self.coding.clear_files, |app| {
@@ -118,7 +133,10 @@ impl Desktop {
             let Some(app) = app.upgrade() else {
                 return gtk::glib::ControlFlow::Break;
             };
-            if app.coding.container.is_visible() && app.coding.request.pending.borrow().is_none() {
+            if app.coding.container.is_visible()
+                && !app.coding.live.connected.get()
+                && app.coding.request.pending.borrow().is_none()
+            {
                 app.refresh_coding();
             }
             gtk::glib::ControlFlow::Continue
@@ -146,6 +164,7 @@ impl Desktop {
 
     pub(super) fn open_composer(self: &Rc<Self>) {
         self.coding.request.cancel();
+        self.reset_live();
         self.coding.state.take();
         self.coding.read_error.take();
         let text = self
@@ -171,6 +190,7 @@ impl Desktop {
         self.render_composer();
         if self.coding.container.is_visible() {
             self.refresh_coding();
+            self.subscribe_live();
         }
     }
 
@@ -213,16 +233,24 @@ impl Desktop {
                     .append(&reference_row("Assigned Task", task, uri));
             }
         }
-        let changed = state.turn.as_ref().is_some_and(|turn| {
-            previous
-                .as_ref()
-                .and_then(|state| state.turn.as_ref())
-                .is_none_or(|old| old.request_id != turn.request_id || old.state != turn.state)
-        });
+        let changed = state
+            .turn
+            .as_ref()
+            .filter(|turn| !matches!(turn.state.as_str(), "pending" | "running"))
+            .is_some_and(|turn| {
+                previous
+                    .as_ref()
+                    .and_then(|state| state.turn.as_ref())
+                    .is_none_or(|old| {
+                        old.request_id != turn.request_id
+                            || old.state != turn.state
+                            || old.output_entry_id != turn.output_entry_id
+                    })
+            });
         *previous = Some(state);
         drop(previous);
+        self.show_decisions();
         if changed
-            && self.transcript_request.pending.borrow().is_none()
             && self
                 .transcript
                 .borrow()
@@ -265,7 +293,11 @@ impl Desktop {
             (
                 format!(
                     "Turn {}{}",
-                    turn.state,
+                    if turn.stop_reason.as_deref() == Some("cancelled") {
+                        "cancelled"
+                    } else {
+                        &turn.state
+                    },
                     turn.error_code
                         .as_ref()
                         .map(|code| format!(" · {code}"))
@@ -277,6 +309,7 @@ impl Desktop {
             (String::new(), false)
         };
         set_status(&self.coding.status, &status, error);
+        self.render_live_controls(state.as_ref(), target.as_ref());
         let files = draft
             .map(|draft| {
                 draft
