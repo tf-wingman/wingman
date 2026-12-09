@@ -2941,6 +2941,8 @@ dependencies = [
  "serde",
  "tokio",
  "url",
+ "uuid",
+ "wingman-client",
  "wingman-terminal",
 ]
 
@@ -2954,6 +2956,8 @@ dependencies = [
  "serde",
  "tokio",
  "url",
+ "uuid",
+ "wingman-client",
  "wingman-terminal",
 ]
 

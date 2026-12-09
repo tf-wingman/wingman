@@ -15,6 +15,8 @@ pub struct CodingState {
     pub actions: Vec<String>,
     pub turn: Option<TurnReceipt>,
     pub task_id: Option<String>,
+    #[serde(default)]
+    pub requests: Vec<Decision>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -26,7 +28,132 @@ pub struct TurnReceipt {
     pub output_entry_id: Option<String>,
     pub state: String,
     pub error_code: Option<String>,
+    pub stop_reason: Option<String>,
     pub created_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Decision {
+    pub id: String,
+    pub request_id: String,
+    pub question_entry_id: String,
+    pub prompt: DecisionPrompt,
+    pub choice: Option<String>,
+    pub answer_entry_id: Option<String>,
+    pub closed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct DecisionPrompt {
+    pub title: String,
+    pub detail: String,
+    pub choices: Vec<Choice>,
+    #[serde(default)]
+    pub allow_text: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CodingSnapshot {
+    #[serde(flatten)]
+    pub state: CodingState,
+    pub text: String,
+}
+
+pub async fn events(
+    client: &ServiceClient,
+    instance: &str,
+    mut on_snapshot: impl FnMut(CodingSnapshot),
+) -> Result<()> {
+    let mut response = client
+        .response(&format!("instances/{instance}/events"))
+        .await?;
+    let mut buffer = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        buffer.extend_from_slice(&chunk);
+        while let Some(end) = buffer.windows(2).position(|pair| pair == b"\n\n") {
+            let frame = std::str::from_utf8(&buffer[..end]).context("Invalid Coding event")?;
+            let mut kind = "";
+            let mut data = "";
+            for line in frame.lines() {
+                if let Some(value) = line.strip_prefix("event: ") {
+                    kind = value;
+                }
+                if let Some(value) = line.strip_prefix("data: ") {
+                    data = value;
+                }
+            }
+            if kind == "snapshot" {
+                on_snapshot(serde_json::from_str(data).context("Invalid Coding snapshot")?);
+            }
+            if kind == "unavailable" {
+                let error: crate::api::ApiFailure = serde_json::from_str(data)?;
+                bail!("{}", error.message);
+            }
+            buffer.drain(..end + 2);
+        }
+        if buffer.len() > 8 * 1024 * 1024 {
+            bail!("Coding event exceeds the buffer limit");
+        }
+    }
+    bail!("Coding event stream disconnected")
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ControlReceipt {
+    pub instance_id: String,
+    pub request_id: String,
+    pub action: String,
+    pub state: String,
+    pub input_entry_id: Option<String>,
+}
+
+pub async fn control(
+    client: &ServiceClient,
+    instance: &str,
+    request_id: &str,
+    key: Uuid,
+    text: Option<&str>,
+) -> Result<ControlReceipt> {
+    let (action, body) = match text {
+        Some(text) => ("steer", json!({"text": text})),
+        None => ("interrupt", json!({})),
+    };
+    client
+        .command(
+            Method::POST,
+            &format!("instances/{instance}/turns/{request_id}/{action}"),
+            &body,
+            &key.to_string(),
+            None,
+        )
+        .await
+}
+
+pub async fn answer(
+    client: &ServiceClient,
+    instance: &str,
+    request: &Decision,
+    key: Uuid,
+    choice: &str,
+) -> Result<Decision> {
+    client
+        .command(
+            Method::POST,
+            &format!(
+                "instances/{instance}/turns/{}/requests/{}/answer",
+                request.request_id, request.id
+            ),
+            &json!({"choice": choice}),
+            &key.to_string(),
+            None,
+        )
+        .await
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
