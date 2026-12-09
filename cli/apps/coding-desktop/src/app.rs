@@ -1,3 +1,6 @@
+mod coding;
+mod creation;
+
 use crate::theme;
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -10,7 +13,7 @@ use std::{
     rc::Rc,
 };
 use tokio::{runtime::Handle, task::AbortHandle};
-use wingman_terminal::{
+use wingman_client::{
     api::{Meta, Page, Reference, ServiceClient},
     profile::{self, ConnectionSettings, Service},
 };
@@ -72,6 +75,8 @@ struct Instance {
     group: Reference,
     workspace: String,
     connector: String,
+    #[serde(default)]
+    base_group: String,
     model: String,
     status: String,
     reachability: String,
@@ -82,12 +87,6 @@ struct Instance {
 #[derive(Deserialize)]
 struct Actor {
     kind: String,
-}
-
-#[derive(Deserialize)]
-struct Attachment {
-    hash: String,
-    filename: String,
 }
 
 #[derive(Deserialize)]
@@ -104,7 +103,8 @@ struct Entry {
     actor: Actor,
     actor_label: Option<String>,
     text: String,
-    attachments: Vec<Attachment>,
+    commander_text: Option<String>,
+    attachments: Vec<wingman_client::coding::Attachment>,
     task_ref: Option<TaskReference>,
 }
 
@@ -160,6 +160,8 @@ struct Desktop {
     connection_label: gtk::Label,
     filter: gtk::DropDown,
     rows: gtk::ListBox,
+    new_instance: gtk::Button,
+    coding: coding::Composer,
     fleet_status: gtk::Label,
     back_page: gtk::Button,
     next_page: gtk::Button,
@@ -254,6 +256,9 @@ impl Desktop {
         let filter = gtk::DropDown::from_strings(&["Open instances", "Ended instances"]);
         filter.update_property(&[gtk::accessible::Property::Label("Instance lifecycle")]);
         sidebar.append(&filter);
+        let new_instance = gtk::Button::with_label("New direct instance");
+        new_instance.set_sensitive(false);
+        sidebar.append(&new_instance);
         let fleet_status = text("");
         fleet_status.add_css_class("muted");
         sidebar.append(&fleet_status);
@@ -296,6 +301,9 @@ impl Desktop {
             &latest_entries,
         ]));
 
+        let coding = coding::Composer::new();
+        content.append(&coding.container);
+
         let desktop = Rc::new(Self {
             runtime,
             connection,
@@ -316,6 +324,8 @@ impl Desktop {
             connection_label,
             filter,
             rows,
+            new_instance,
+            coding,
             fleet_status,
             back_page,
             next_page,
@@ -329,6 +339,7 @@ impl Desktop {
             latest_entries,
         });
         desktop.wire();
+        desktop.wire_coding();
         desktop.fleet_buttons(false);
         desktop.transcript_buttons(false);
         desktop.setup_theme(&themes);
@@ -349,6 +360,7 @@ impl Desktop {
             }
         });
         self.on_click(&self.connect_button, Self::connect);
+        self.on_click(&self.new_instance, Self::create_instance);
         self.on_click(&self.refresh, Self::refresh_fleet);
         self.on_click(&self.back_page, |app| app.page_fleet(false));
         self.on_click(&self.next_page, |app| app.page_fleet(true));
@@ -430,6 +442,8 @@ impl Desktop {
             )
         });
         self.fleet_request.cancel();
+        self.save_draft();
+        self.new_instance.set_sensitive(false);
         self.client.take();
         self.meta.take();
         self.reset_selection();
@@ -464,6 +478,11 @@ impl Desktop {
                         } else {
                             set_status(&app.connection_label, label, false);
                         }
+                        app.new_instance.set_sensitive(
+                            meta.capabilities
+                                .iter()
+                                .any(|capability| capability == "coding_turns"),
+                        );
                         app.meta.replace(Some(meta));
                         app.client.replace(Some(client));
                         app.refresh_fleet();
@@ -487,9 +506,10 @@ impl Desktop {
         self.fleet_buttons(false);
     }
 
-    fn reset_selection(&self) {
+    fn reset_selection(self: &Rc<Self>) {
         self.transcript_request.cancel();
         self.selected.take();
+        self.open_composer();
         self.transcript.take();
         self.split.set_show_content(false);
         self.instance_title.set_text("Select an instance");
@@ -592,7 +612,13 @@ impl Desktop {
         let Some(instance) = fleet.items.iter().find(|instance| instance.id == id) else {
             return;
         };
-        self.selected.replace(Some(instance.clone()));
+        let instance = instance.clone();
+        drop(fleet);
+        self.open_instance(instance);
+    }
+
+    fn open_instance(self: &Rc<Self>, instance: Instance) {
+        self.save_draft();
         self.transcript_request.cancel();
         self.transcript.take();
         clear(&self.entries);
@@ -616,9 +642,10 @@ impl Desktop {
             instance.reachability,
             instance.workspace
         ));
+        self.selected.replace(Some(instance));
         self.split.set_show_content(true);
-        drop(fleet);
         self.highlight_selection();
+        self.open_composer();
         self.load_transcript(None);
     }
 
@@ -854,9 +881,16 @@ fn entry_widget(entry: &Entry, meta: Option<&Meta>) -> gtk::Box {
     ));
     title.add_css_class("row-title");
     panel.append(&title);
-    let content = text(&entry.text);
+    let content = text(entry.commander_text.as_deref().unwrap_or(&entry.text));
     content.set_selectable(true);
     panel.append(&content);
+    if entry.commander_text.is_some() {
+        let prepared = text(&entry.text);
+        prepared.set_selectable(true);
+        let expander = gtk::Expander::new(Some("Prepared input"));
+        expander.set_child(Some(&prepared));
+        panel.append(&expander);
+    }
     for file in &entry.attachments {
         let path = ["files", file.hash.as_str()];
         let query = [("filename", file.filename.as_str())];
