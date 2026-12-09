@@ -20,6 +20,8 @@ Each row has two independently deliverable clients. Start with the web journeys 
 | File Store | [Web implementation](FILE_STORE_WEB.md) | [CLI implementation](FILE_STORE_CLI.md) |
 | Formation | [Web implementation](FORMATION_WEB.md) | [CLI implementation](FORMATION_CLI.md) |
 
+The [Wingman Coding client plan](CODING_CLIENTS.md) covers a fleet-wide coding workspace for web, native Linux desktop and native Linux terminal, with a common feature set and six themes.
+
 ### Client sequencing
 
 1. For the chosen service, agree its slice of the [backend requests](../NOTES/BE_4_FE.md) and capture representative success, empty, stale, conflict and error responses. Use these fixtures to develop the clients while the service owner implements its schema changes and API.
