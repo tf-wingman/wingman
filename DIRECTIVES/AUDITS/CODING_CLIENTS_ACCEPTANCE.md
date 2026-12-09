@@ -20,7 +20,7 @@ version `0.1.0`. The browser ran the production Vite bundle.
 | Clients and themes | Nine Chromium tests cover the prefixed build, deep links, narrow layout, all six saved themes, File Store attachments and targeted live and managed commands, including uploading an attachment with an exact Task answer. Native checks used the installed GTK launcher under Wayland and terminal PTYs and tmux. The shared Rust tests cover all six palettes at four color depths. The minimum contrast for the shared web body and muted text tokens across the background, surface and selection tokens was 4.72:1. |
 | Native desktop interaction | Keyboard input selected all six themes in a private Wayland session. The app restored Solarized Dark on relaunch. The native file chooser accepted a keyboard-entered path, uploaded the file to the HTTPS fixture and displayed its filename. The fixture received bytes matching the selected file. |
 | Terminal workload | At 10,000 records, 50 rows per request and 500 ms simulated API latency, p95 input-to-paint was 4.5 ms at 80×24 and 7.3 ms at 160×48. Both settled 30-second traces had zero redraws. |
-| Installed connectors | Live Codex and OpenCode checks passed. The Codex native Formation test also completed a real Task. The installed Claude ACP bridge opened and resumed the same native thread using a synthetic model endpoint. The same fixture also drove a Formation Task through a Claude edit approval and a direct Coding turn through Hangar, verifying the saved Conversations and receipt replay. Authenticated Claude Code qualification remains pending because the tested hosts have no usable Claude sign-in. |
+| Installed connectors | Live release qualification passed for Codex and OpenCode. Both completed a real Formation Task and a direct Coding turn. The direct turn had one input and one result in its stored Conversation, the same receipt on replay and a matching live snapshot. OpenCode also passed dispatch reconnection, stop and resume, and steering. Claude Code support is implemented through the installed ACP adapter. Earlier fixture verification covered direct turns, native thread resumption and a Formation edit approval. |
 
 The latest regression runs passed 473 backend tests, 91 Rust tests and nine
 Coding browser tests. Twenty-three opt-in backend cases were skipped in the
@@ -44,3 +44,6 @@ The current-build approval race and lost-response evidence are in
 The refreshed two-host run is under `current-fleet.NVHXe3QJ/` with
 `browser.log`, `desktop.log`, `terminal.log`, `stale-control.json` and
 `outage.log`.
+The five passing Codex and OpenCode cases are under
+`provider-release.Gv5V6GUX/`, with `test.log`, `controls.log` and
+`qualification.json` for each case.
