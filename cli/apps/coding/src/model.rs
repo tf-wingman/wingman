@@ -1,0 +1,113 @@
+//! Hangar records displayed in the fleet and Conversation views.
+
+use serde::Deserialize;
+use std::fmt::Write as _;
+use wingman_terminal::api::Reference;
+
+#[derive(Deserialize)]
+pub struct Instance {
+    pub id: String,
+    pub label: String,
+    pub node: Reference,
+    pub group: Reference,
+    pub workspace: String,
+    pub connector: String,
+    pub model: String,
+    pub status: String,
+    pub reachability: String,
+    pub project_id: Option<String>,
+    pub conversation_id: Option<String>,
+}
+
+pub fn label(reference: &Reference) -> &str {
+    reference.label.as_deref().unwrap_or(&reference.id)
+}
+
+#[derive(Deserialize)]
+pub struct Conversation {
+    items: Vec<Entry>,
+    pub previous_cursor: Option<String>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    sequence: u64,
+    kind: String,
+    at: String,
+    actor: Actor,
+    actor_label: Option<String>,
+    text: String,
+    attachments: Vec<Attachment>,
+    task_ref: Option<TaskReference>,
+}
+
+#[derive(Deserialize)]
+struct Actor {
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct Attachment {
+    hash: String,
+    filename: String,
+}
+
+#[derive(Deserialize)]
+struct TaskReference {
+    task_id: String,
+    entry_id: Option<String>,
+}
+
+impl Conversation {
+    pub fn text(&self) -> String {
+        if self.items.is_empty() {
+            return "No Conversation entries yet.".into();
+        }
+        let mut text = String::new();
+        for entry in &self.items {
+            let actor = entry.actor_label.as_deref().unwrap_or(&entry.actor.kind);
+            let _ = writeln!(
+                text,
+                "#{} · {} · {} · {}\n{}",
+                entry.sequence, actor, entry.kind, entry.at, entry.text
+            );
+            if let Some(task) = &entry.task_ref {
+                let _ = writeln!(text, "Task {}", task.task_id);
+                if let Some(id) = &task.entry_id {
+                    let _ = writeln!(text, "Task entry {id}");
+                }
+            }
+            for file in &entry.attachments {
+                let _ = writeln!(text, "Attachment {} · {}", file.filename, file.hash);
+            }
+            text.push('\n');
+        }
+        text
+    }
+}
+
+pub fn page_path(resource: &str, lifecycle: Option<&str>, cursor: Option<&str>) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("limit", "50");
+    if let Some(lifecycle) = lifecycle {
+        query.append_pair("lifecycle", lifecycle);
+    }
+    if let Some(cursor) = cursor {
+        query.append_pair("cursor", cursor);
+    }
+    format!("{resource}?{}", query.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_path_retains_the_lifecycle_and_encodes_the_server_cursor() {
+        assert_eq!(
+            page_path("instances", Some("ended"), Some("a+/=?")),
+            "instances?limit=50&lifecycle=ended&cursor=a%2B%2F%3D%3F"
+        );
+    }
+}

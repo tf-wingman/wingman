@@ -1,0 +1,16 @@
+[package]
+name = "wingman-coding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+crossterm = { version = "0.29", features = ["event-stream"] }
+futures-util = "0.3.34"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29", "std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal"] }
+url = "2.5.9"
+wingman-terminal.workspace = true
