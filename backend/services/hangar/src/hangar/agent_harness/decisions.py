@@ -61,42 +61,44 @@ class Decisions:
         key = UUID(request_id)
         waiter = asyncio.get_running_loop().create_future()
         request = Prompt(title=title, detail=detail, choices=choices, allow_text=allow_text)
-        async with self.database.transaction() as connection:
-            turn = await read(connection, key, self.settings.node_id)
-            if turn["state"] not in ("pending", "running") or (
-                turn["commander_text"] is None and turn["dispatch_id"] is None
-            ):
-                raise RemoteError(-32601, "This turn does not accept interactive decisions")
-            question = await append(
-                connection,
-                turn["conversation_id"],
-                EntryDraft(
-                    kind="question",
-                    actor={"kind": "agent", "id": turn["instance_id"]},
-                    text=f"{title}\n{detail}".rstrip(),
-                    attachments=[],
-                    task_id=turn["task_id"],
-                ),
-            )
-            row = await (
-                await connection.execute(
-                    "INSERT INTO hangar.coding_request (turn_id,question_entry_id,prompt) "
-                    "VALUES (%s,%s,%s) RETURNING id",
-                    (turn["id"], question["id"], Jsonb(request.model_dump(mode="json"))),
-                )
-            ).fetchone()
-            decision_id = row["id"]
-            self.waiters[decision_id] = (key, waiter)
+        decision_id = None
         try:
+            async with self.database.transaction() as connection:
+                turn = await read(connection, key, self.settings.node_id)
+                if turn["state"] not in ("pending", "running") or (
+                    turn["commander_text"] is None and turn["dispatch_id"] is None
+                ):
+                    raise RemoteError(-32601, "This turn does not accept interactive decisions")
+                question = await append(
+                    connection,
+                    turn["conversation_id"],
+                    EntryDraft(
+                        kind="question",
+                        actor={"kind": "agent", "id": turn["instance_id"]},
+                        text=f"{title}\n{detail}".rstrip(),
+                        attachments=[],
+                        task_id=turn["task_id"],
+                    ),
+                )
+                row = await (
+                    await connection.execute(
+                        "INSERT INTO hangar.coding_request (turn_id,question_entry_id,prompt) "
+                        "VALUES (%s,%s,%s) RETURNING id",
+                        (turn["id"], question["id"], Jsonb(request.model_dump(mode="json"))),
+                    )
+                ).fetchone()
+                decision_id = row["id"]
+                self.waiters[decision_id] = (key, waiter)
             return await waiter
         finally:
-            self.waiters.pop(decision_id, None)
-            async with self.database.transaction() as connection:
-                await connection.execute(
-                    "UPDATE hangar.coding_request SET closed_at=now() "
-                    "WHERE id=%s AND closed_at IS NULL",
-                    (decision_id,),
-                )
+            if decision_id is not None:
+                self.waiters.pop(decision_id, None)
+                async with self.database.transaction() as connection:
+                    await connection.execute(
+                        "UPDATE hangar.coding_request SET closed_at=now() "
+                        "WHERE id=%s AND closed_at IS NULL",
+                        (decision_id,),
+                    )
 
     async def answer(self, instance_id, request_id, decision_id, choice, key):
         try:
