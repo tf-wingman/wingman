@@ -9,6 +9,7 @@ version `0.1.0`. The browser ran the production Vite bundle.
 | Check | Evidence |
 | --- | --- |
 | Physical fleet and direct work | Both Hangar nodes appeared in the directory. The browser started a turn on Endurance through Atlantis, the installed GTK app displayed the pending request, and the installed terminal approved it. After reconnecting, the browser read the committed result. A second run approved a remote request in GTK and opened its result in tmux. |
+| Current-build physical rerun | The web bundle and independently installed desktop and terminal clients on Atlantis reopened the same Conversation from a real Endurance turn. The owner rejected a late interrupt and an interrupt addressed to a different instance while a new approval stayed live. Stopping and restarting Endurance preserved the original result ID. Both Hangar nodes used the current Project receipt schema. |
 | Physical owner outage | Stopping the isolated Endurance Hangar produced an unavailable live stream while Atlantis still served the stored Conversation. Restarting Endurance preserved the exact result entry. |
 | Physical managed work | A browser request went through Formation to a real OpenCode Project Manager on Atlantis. Its receipt linked one Task. An Endurance Drone completed it, and the browser reopened the receipt and the Drone's Conversation. |
 | Coordinator receipts | A live OpenCode Coordinator turn on an isolated Atlantis stack committed one Project and one manager request, and the manager completed it. A service test verified that an unrelated request with the same key stays out of the turn receipt and that a rejected manager turn preserves the Project receipt. The Coding browser test verified that the two statuses render separately. |
@@ -40,3 +41,6 @@ test logs are `desktop-themes.5WP4Dcgi/output4.log` and
 The current-build approval race and lost-response evidence are in
 `approval-race.UGZsq9no/`, including `race-responses.jsonl`,
 `lost-ack-proof.json` and `native-export.json`.
+The refreshed two-host run is under `current-fleet.NVHXe3QJ/` with
+`browser.log`, `desktop.log`, `terminal.log`, `stale-control.json` and
+`outage.log`.
