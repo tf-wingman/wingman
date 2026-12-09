@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import datetime
+from hashlib import sha256
 from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
@@ -189,7 +190,8 @@ def configure(app):
                 body = CodingActivity(**current.model_dump(), text=text).model_dump_json()
                 now = monotonic()
                 if body != last:
-                    yield f"event: snapshot\ndata: {body}\n\n"
+                    cursor = sha256(body.encode()).hexdigest()
+                    yield f"event: snapshot\nid: {cursor}\ndata: {body}\n\n"
                     last, last_sent = body, now
                 elif now - last_sent >= 10:
                     yield ": keepalive\n\n"

@@ -113,6 +113,9 @@ async def test_coding_endpoint_recovers_the_same_conversation_and_never_routes_t
             runtime.on_text(key, "Live progress")
             event = await client.get(events)
             snapshot = json.loads(event.text.split("data: ", 1)[1])
+            cursor = event.text.splitlines()[1].removeprefix("id: ")
+            assert len(cursor) == 64
+            assert (await client.get(events)).text == event.text
             assert snapshot["text"] == "Live progress"
             assert snapshot["turn"]["request_id"] == key
             question = asyncio.create_task(
@@ -159,7 +162,8 @@ async def test_coding_endpoint_recovers_the_same_conversation_and_never_routes_t
             assert len(runtime.client.controls) == 1
             runtime.client.release.set()
             await app.state.harness.process(request_id)
-            event = await client.get(events)
+            event = await client.get(events, headers={"Last-Event-ID": cursor})
+            assert event.text.splitlines()[1] != f"id: {cursor}"
             snapshot = json.loads(event.text.split("data: ", 1)[1])
             assert snapshot["text"] == "" and snapshot["turn"]["output_entry_id"]
             receipt = (await client.get(f"{url}/{key}")).json()

@@ -52,8 +52,9 @@ execution cannot be confirmed.
 
 `GET /instances/{instance_id}/events` opens a server-sent event stream routed
 to the owning Hangar. A `snapshot` event contains the Coding state and the
-bounded live `text` for its turn. Each connection begins with a fresh
-snapshot. When the turn has an `output_entry_id`, read that committed entry
+bounded live `text` for its turn. Its SSE `id` identifies that snapshot.
+Each connection begins with a fresh snapshot, including on reconnect with
+`Last-Event-ID`. When the turn has an `output_entry_id`, read that committed entry
 from Conversation and replace the live text. An `unavailable` event carries
 a standard API error if the owning Hangar could not provide the stream.
 
