@@ -1,5 +1,11 @@
 # Hangar API payloads
 
+## Instance directory
+
+`GET /instances` accepts `lifecycle=open` or `lifecycle=ended` along with the other
+instance filters. Open instances include idle, provisioning and unreachable instances.
+The lifecycle filter is part of the snapshot scope and travels with each page request.
+
 ## Task input over the Formation connection
 
 Each request carries a stable `dispatch_id`, the operation (start a turn or

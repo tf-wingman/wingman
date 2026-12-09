@@ -21,6 +21,7 @@ class InstanceQuery(WireModel):
     group_id: UUID | None = None
     template_id: UUID | None = None
     status: InstanceStatus | None = None
+    lifecycle: Literal["open", "ended"] | None = None
 
 
 class BoundRevisions(WireModel):
@@ -64,6 +65,10 @@ class InstanceDirectory:
         if instance_id:
             where.append(sql.SQL("a.id=%s"))
             values.append(instance_id)
+        if filters.get("lifecycle") == "open":
+            where.append(sql.SQL("a.ended_at IS NULL"))
+        if filters.get("lifecycle") == "ended":
+            where.append(sql.SQL("a.ended_at IS NOT NULL"))
         for field, column in [
             ("node_id", "a.node_id"),
             ("group_id", "g.group_id"),

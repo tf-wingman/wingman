@@ -88,6 +88,8 @@ def test_instance_pages_filters_and_historical_binding(database, tmp_path, monke
         for filters, total in [
             ({"status": "idle"}, 2),
             ({"status": "ended"}, 1),
+            ({"lifecycle": "open"}, 3),
+            ({"lifecycle": "ended"}, 1),
             ({"node_id": str(node_id)}, 4),
             ({"group_id": str(group_id)}, 4),
             ({"template_id": str(template_id)}, 4),
