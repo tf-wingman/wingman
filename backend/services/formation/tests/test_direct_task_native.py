@@ -455,12 +455,15 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
         report = formation_client.get("reports", params={"snapshot": board["snapshot"]}).json()
         assert report["cohort_size"] == 1 and sum(row["done_count"] for row in report["daily"]) == 1
         assert report["median_elapsed"]["value"] > 0
-        if connector == "claude_code":
+        direct_receipt = None
+        if scenario == "normal":
             direct = spawn("direct", "backend_developer")
-            path = f"instances/{direct['id']}/turns"
+            instance_path = f"instances/{direct['id']}"
+            path = f"{instance_path}/turns"
             turn_id = str(uuid4())
             headers = {"Idempotency-Key": turn_id}
-            message = {"text": "Reply exactly CLAUDE_CODING_OK without calling any tools."}
+            marker = "CLAUDE_CODING_OK" if connector == "claude_code" else "DIRECT_CODING_OK"
+            message = {"text": f"Reply exactly {marker} without calling any tools."}
             sent = hangar_client.post(path, json=message, headers=headers)
             assert sent.status_code == 202, sent.text
             deadline = time.monotonic() + 60
@@ -479,7 +482,15 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
                 receipt["output_entry_id"],
             ]
             assert conversation[0]["commander_text"] == message["text"]
-            assert conversation[-1]["text"].strip() == "CLAUDE_CODING_OK"
+            assert conversation[-1]["text"].strip() == marker
+            with hangar_client.stream("GET", f"{instance_path}/events") as response:
+                assert response.status_code == 200
+                lines = response.iter_lines()
+                assert next(lines) == "event: snapshot"
+                assert next(lines).startswith("id: ")
+                snapshot = json.loads(next(lines).removeprefix("data: "))
+                assert snapshot["turn"] == receipt
+            direct_receipt = receipt
         (tmp_path / "qualification.json").write_text(
             json.dumps(
                 {
@@ -488,6 +499,7 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
                     "status": detail["status"],
                     "dispatch_id": task["dispatch_id"],
                     "native_thread": drone["thread_ref"],
+                    "direct_coding_receipt": direct_receipt,
                     "history": [entry["kind"] for entry in history],
                     "board_snapshot": board["snapshot"],
                     "done_cohort": report["cohort_size"],
