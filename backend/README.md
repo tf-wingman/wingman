@@ -112,6 +112,11 @@ harness, select Codex and its model and effort, then spawn using the profile ID.
 To inspect an installed Codex app-server, call `POST /coding-tools/codex/probes`
 on its Hangar node with an actor and `Idempotency-Key`. The probe records the
 node's model and effort catalog without creating an agent or running a model.
+For Claude Code profiles, install the Claude Agent SDK adapter on the Hangar
+node's PATH with `npm install -g @agentclientprotocol/claude-agent-acp@0.90.0`
+and authenticate it on that node. Hangar checks the adapter's advertised model
+and effort when starting work. The adapter persists a new thread on its first
+prompt. A restart before the first prompt can leave the thread unavailable.
 Hangar retains the native thread ID across restarts and supplies the saved
 model and effort on each turn. Coding-tool threads remain separate even when
 different tools happen to return the same reference.

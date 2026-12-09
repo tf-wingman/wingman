@@ -38,6 +38,7 @@ insufficient to confirm loss. Formation applies the
 | --- | --- |
 | Codex | `codex app-server` using JSON-RPC over stdio. |
 | OpenCode | `opencode acp` using the Agent Client Protocol over stdio. |
+| Claude Code | `claude-agent-acp` using the Agent Client Protocol over stdio. |
 
 https://learn.chatgpt.com/docs/app-server
 

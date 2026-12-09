@@ -4,11 +4,12 @@ import asyncio
 from contextlib import AsyncExitStack
 from pathlib import Path
 
+from hangar.coding_agent_connector.claude import ClaudeCode
 from hangar.coding_agent_connector.codex import Codex
 from hangar.coding_agent_connector.opencode import OpenCode
 
-CONNECTOR_IDS = {"opencode": 1, "codex": 2}
-PROVIDERS = {1: OpenCode, 2: Codex}
+CONNECTOR_IDS = {"opencode": 1, "codex": 2, "claude_code": 3}
+PROVIDERS = {1: OpenCode, 2: Codex, 3: ClaudeCode}
 
 
 class ConnectorRuntime:
