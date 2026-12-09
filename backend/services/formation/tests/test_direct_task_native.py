@@ -1,4 +1,4 @@
-"""Real TLS services, WSS dispatch and OpenCode execute one Direct Task through Done."""
+"""Real TLS services and installed providers execute a Formation Task through Done."""
 
 import asyncio
 import getpass
@@ -46,6 +46,14 @@ def port():
             marks=pytest.mark.skipif(
                 os.environ.get("WINGMAN_TEST_CODEX") != "1",
                 reason="Enable installed Codex qualification",
+            ),
+        ),
+        pytest.param(
+            "normal",
+            "claude_code",
+            marks=pytest.mark.skipif(
+                os.environ.get("WINGMAN_TEST_CLAUDE") != "1",
+                reason="Enable installed Claude Code qualification",
             ),
         ),
     ],
@@ -165,25 +173,34 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
         def spawn(group, code):
             template = templates[code]
             harness_id = template["recommended_profile"]["id"]
-            tool = connector if group == "drone" else "opencode"
+            tool = connector if group in ("drone", "direct") else "opencode"
+            model = "openai/gpt-6.1-terra" if group == "drone" else "openai/gpt-6.1-sol"
             if tool == "codex":
+                model = "gpt-6.1-terra"
                 probe = hangar_client.post(
-                    "coding-tools/codex/probes",
+                    f"coding-tools/{tool}/probes",
                     json={"actor": {"kind": "commander"}},
-                    headers={"Idempotency-Key": "codex-probe"},
+                    headers={"Idempotency-Key": f"{tool}-probe"},
                 )
                 assert probe.status_code == 201, probe.text
+                assert any(
+                    setting["model"] == model and "low" in setting["efforts"]
+                    for setting in probe.json()["supported_settings"]
+                ), probe.text
+            elif tool == "claude_code":
+                model = "claude-haiku-5-5"
+            if tool != "opencode":
                 profile = hangar_client.get(f"harnesses/{harness_id}").json()
                 cloned = hangar_client.post(
                     f"harnesses/{harness_id}/clones",
-                    headers={"Idempotency-Key": "codex-worker"},
+                    headers={"Idempotency-Key": f"{tool}-{group}-profile"},
                     json={
                         "actor": {"kind": "commander"},
                         "source_revision": profile["revision"],
                         "overrides": {
-                            "name": "Codex Direct Task worker",
-                            "connector": "codex",
-                            "default_model": "gpt-6.1-terra",
+                            "name": f"{tool} {group} qualification",
+                            "connector": tool,
+                            "default_model": model,
                             "default_effort": "low",
                         },
                     },
@@ -198,11 +215,9 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
                 "template_id": template["id"],
                 "harness_id": harness_id,
                 "workspace": str(workspace),
-                "model": "openai/gpt-6.1-terra" if group == "drone" else "openai/gpt-6.1-sol",
+                "model": model,
                 "effort": "low",
             }
-            if tool == "codex":
-                request["model"] = "gpt-6.1-terra"
             if group == "project_manager":
                 request["project_id"] = str(project_id)
             response = hangar_client.post(
@@ -323,10 +338,27 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
             )
             assert amended.status_code == 201, amended.text
         deadline = time.monotonic() + 120
+        decided = set()
         while time.monotonic() < deadline:
             detail = formation_client.get(route).json()
             if detail["status"] in ("done", "failed", "blocked", "cancelled"):
                 break
+            if connector == "claude_code":
+                instance_route = f"instances/{drone['id']}"
+                state = hangar_client.get(f"{instance_route}/coding").json()
+                for decision in state["requests"]:
+                    if decision["closed"] or decision["id"] in decided:
+                        continue
+                    assert decision["prompt"]["detail"].strip() == str(workspace / "receipt.txt")
+                    assert any(item["id"] == "allow-once" for item in decision["prompt"]["choices"])
+                    answered = hangar_client.post(
+                        f"{instance_route}/turns/{decision['request_id']}/requests/"
+                        f"{decision['id']}/answer",
+                        headers={"Idempotency-Key": str(uuid4())},
+                        json={"choice": "allow-once"},
+                    )
+                    assert answered.status_code == 200, answered.text
+                    decided.add(decision["id"])
             time.sleep(0.1)
         assert detail["status"] == "done", detail
         assert (workspace / "receipt.txt").read_bytes() == (expected_marker + "\n").encode()
@@ -358,11 +390,17 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
         transcript = hangar_client.get(
             "conversations/" + drone["conversation_id"] + "/entries"
         ).json()["items"]
+        turns = [entry for entry in transcript if entry["kind"] not in ("question", "answer")]
         assert (
-            len(transcript) == (4 if stop else 3 if steer else 2)
-            and transcript[0]["kind"] == "input"
-            and transcript[1]["kind"] == ("input" if steer else "result")
+            len(turns) == (4 if stop else 3 if steer else 2)
+            and turns[0]["kind"] == "input"
+            and turns[1]["kind"] == ("input" if steer else "result")
         )
+        if connector == "claude_code":
+            assert decided
+            assert [entry["kind"] for entry in transcript if entry not in turns] == [
+                kind for _ in decided for kind in ("question", "answer")
+            ]
         assert json.loads(transcript[-1]["text"])["kind"] == "done"
         assert transcript[-1]["task_ref"]["entry_id"] == history[-1]["id"]
         with psycopg.connect(database) as connection:
@@ -390,7 +428,7 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
             native = json.loads(exported.stdout)
             message_types = [message["type"] for message in native["messages"]]
             assert message_types.count("user") == (2 if stop or steer else 1), message_types
-        else:
+        elif connector == "codex":
 
             async def inspect_native():
                 runtime = ConnectorRuntime()
@@ -417,6 +455,31 @@ def test_real_direct_task_and_acceptance_disconnect(database, tmp_path, scenario
         report = formation_client.get("reports", params={"snapshot": board["snapshot"]}).json()
         assert report["cohort_size"] == 1 and sum(row["done_count"] for row in report["daily"]) == 1
         assert report["median_elapsed"]["value"] > 0
+        if connector == "claude_code":
+            direct = spawn("direct", "backend_developer")
+            path = f"instances/{direct['id']}/turns"
+            turn_id = str(uuid4())
+            headers = {"Idempotency-Key": turn_id}
+            message = {"text": "Reply exactly CLAUDE_CODING_OK without calling any tools."}
+            sent = hangar_client.post(path, json=message, headers=headers)
+            assert sent.status_code == 202, sent.text
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                receipt = hangar_client.get(f"{path}/{turn_id}").json()
+                if receipt["state"] not in ("pending", "running"):
+                    break
+                time.sleep(0.1)
+            assert receipt["state"] == "completed", receipt
+            assert hangar_client.post(path, json=message, headers=headers).json() == receipt
+            conversation = hangar_client.get(
+                f"conversations/{direct['conversation_id']}/entries"
+            ).json()["items"]
+            assert [entry["id"] for entry in conversation] == [
+                receipt["input_entry_id"],
+                receipt["output_entry_id"],
+            ]
+            assert conversation[0]["commander_text"] == message["text"]
+            assert conversation[-1]["text"].strip() == "CLAUDE_CODING_OK"
         (tmp_path / "qualification.json").write_text(
             json.dumps(
                 {

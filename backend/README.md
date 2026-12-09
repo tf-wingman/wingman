@@ -146,3 +146,15 @@ uv run ruff check .
 uv run ruff format --check .
 uv build --all-packages
 ```
+
+On a test node with the Claude adapter installed and authenticated, exercise a
+Formation Task, its approval, and a direct Coding turn against the disposable
+database configured in `WINGMAN_TEST_DATABASE_URL`:
+
+```sh
+WINGMAN_TEST_OPENCODE=1 WINGMAN_TEST_LLM=1 WINGMAN_TEST_CLAUDE=1 uv run pytest \
+  'services/formation/tests/test_direct_task_native.py::test_real_direct_task_and_acceptance_disconnect[normal-claude_code]'
+```
+
+The fixture uses OpenCode for the idle administrator and manager bindings.
+It answers only the Claude approval for writing its own temporary receipt file.
