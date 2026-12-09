@@ -1,4 +1,5 @@
 mod live;
+mod managed;
 
 use super::*;
 use std::{collections::HashMap, time::Duration};
@@ -33,7 +34,7 @@ pub(super) struct Composer {
     clear_files: gtk::Button,
     status: gtk::Label,
     attachments: gtk::Label,
-    task: gtk::Box,
+    managed: managed::Managed,
     drafts: RefCell<HashMap<Target, Draft>>,
     state: RefCell<Option<CodingState>>,
     request: Request,
@@ -65,9 +66,9 @@ impl Composer {
         let clear_files = gtk::Button::with_label("Clear attachments");
         let status = text("");
         let attachments = text("");
-        let task = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let managed = managed::Managed::new();
         let live = live::Live::new();
-        container.append(&task);
+        container.append(&managed.panel);
         container.append(&live.activity);
         container.append(&live.decisions);
         container.append(&status);
@@ -90,7 +91,7 @@ impl Composer {
             clear_files,
             status,
             attachments,
-            task,
+            managed,
             drafts: RefCell::default(),
             state: RefCell::default(),
             request: Request::default(),
@@ -108,6 +109,7 @@ impl Composer {
 impl Desktop {
     pub(super) fn wire_coding(self: &Rc<Self>) {
         self.wire_live();
+        self.wire_managed();
         self.on_click(&self.coding.send, Self::send_input);
         self.on_click(&self.coding.attach, Self::pick_attachment);
         self.on_click(&self.coding.clear_files, |app| {
@@ -165,6 +167,7 @@ impl Desktop {
     pub(super) fn open_composer(self: &Rc<Self>) {
         self.coding.request.cancel();
         self.reset_live();
+        self.reset_managed();
         self.coding.state.take();
         self.coding.read_error.take();
         let text = self
@@ -186,7 +189,7 @@ impl Desktop {
         self.coding
             .container
             .set_visible(supported && self.target().is_some());
-        clear(&self.coding.task);
+        self.sync_managed();
         self.render_composer();
         if self.coding.container.is_visible() {
             self.refresh_coding();
@@ -222,17 +225,6 @@ impl Desktop {
     fn update_coding(self: &Rc<Self>, state: CodingState) {
         self.coding.read_error.take();
         let mut previous = self.coding.state.borrow_mut();
-        let old_task = previous.as_ref().and_then(|state| state.task_id.as_deref());
-        if state.task_id.as_deref() != old_task {
-            clear(&self.coding.task);
-            if let Some(task) = state.task_id.as_deref() {
-                let meta = self.meta.borrow();
-                let uri = web_link(meta.as_ref(), "formation", &["tasks", task], &[]);
-                self.coding
-                    .task
-                    .append(&reference_row("Assigned Task", task, uri));
-            }
-        }
         let changed = state
             .turn
             .as_ref()
@@ -249,6 +241,7 @@ impl Desktop {
             });
         *previous = Some(state);
         drop(previous);
+        self.sync_managed();
         self.show_decisions();
         if changed
             && self
@@ -276,6 +269,7 @@ impl Desktop {
             )
         });
         let pending = draft.is_some_and(|draft| draft.pending.is_some());
+        let managed = self.managed_editor();
         let sending = draft.is_some_and(|draft| draft.sending);
         let uploading = draft.is_some_and(|draft| draft.uploading);
         let count = draft.map_or(0, |draft| draft.attachments.len());
@@ -310,6 +304,7 @@ impl Desktop {
         };
         set_status(&self.coding.status, &status, error);
         self.render_live_controls(state.as_ref(), target.as_ref());
+        self.render_managed();
         let files = draft
             .map(|draft| {
                 draft
@@ -323,8 +318,10 @@ impl Desktop {
         set_status(&self.coding.attachments, &files, false);
         self.coding
             .input_frame
-            .set_visible(direct || send_allowed || pending);
-        self.coding.input.set_editable(!pending);
+            .set_visible(direct || send_allowed || pending || managed.is_some());
+        self.coding
+            .input
+            .set_editable(!pending && managed.is_none_or(|locked| !locked));
         self.coding
             .send
             .set_visible(direct || send_allowed || pending);
@@ -339,14 +336,16 @@ impl Desktop {
                 && (pending
                     || send_allowed && (count > 0 || !self.coding.message().trim().is_empty())),
         );
-        self.coding.attach.set_visible(direct || send_allowed);
         self.coding
             .attach
-            .set_sensitive(!pending && !uploading && count < 32);
+            .set_visible(direct || send_allowed || managed.is_some());
+        self.coding.attach.set_sensitive(
+            !pending && !uploading && count < 32 && managed.is_none_or(|locked| !locked),
+        );
         self.coding.clear_files.set_visible(count > 0);
         self.coding
             .clear_files
-            .set_sensitive(!pending && !uploading);
+            .set_sensitive(!pending && !uploading && managed.is_none_or(|locked| !locked));
     }
 
     fn send_input(self: &Rc<Self>) {
