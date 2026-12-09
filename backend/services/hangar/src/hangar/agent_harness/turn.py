@@ -21,18 +21,21 @@ class CommanderText(WireModel):
     text: str
     attachments: list[Attachment] = Field(default_factory=list)
     source_message_id: UUID | None = None
+    coding_client: bool = False
 
     @model_validator(mode="after")
     def content(self):
         if not self.text and not self.attachments:
             raise ValueError("Supply message text or an attachment")
+        if self.coding_client and self.source_message_id:
+            raise ValueError("Coding input has its own reply destination")
         return self
 
 
 async def read(connection, request_id, node_id):
     row = await (
         await connection.execute(
-            "SELECT t.*,s.code AS state,v.id AS conversation_id,i.text AS prompt,"
+            "SELECT t.*,s.code AS state,v.id AS conversation_id,i.text AS prompt,i.commander_text,"
             "i.task_id,i.dispatch_id,i.source_message_id,d.operation AS delivery_operation,"
             "a.workspace,a.node_id,b.provider_thread_ref,b.connector_id,o.text AS output "
             "FROM hangar.thread_turn t JOIN hangar.turn_state s ON s.id=t.state_id "
@@ -106,8 +109,9 @@ async def accept_commander_text(
         instance = await bound_instance(connection, settings, request.instance_id)
         if not instance:
             raise ApiError(404, "unknown_instance", "No instance belongs to this node")
-        if instance["base_group_id"] not in (1, 2):
-            raise ApiError(409, "task_input_required", "Only Wingman and Coordinator receive DMs")
+        roles = (1, 2, 5) if request.coding_client else (1, 2)
+        if instance["base_group_id"] not in roles:
+            raise ApiError(409, "task_input_required", "Use this instance's Formation workflow")
         if (
             instance["status_id"] != 2
             or not instance["provider_thread_ref"]
@@ -123,6 +127,18 @@ async def accept_commander_text(
         ).fetchone()
         if active:
             raise ApiError(409, "turn_pending", "A turn is already pending, active or uncertain")
+        if request.coding_client:
+            earlier = await (
+                await connection.execute(
+                    "SELECT 1 FROM hangar.inbound_message m JOIN hangar.inbound_delivery d "
+                    "ON d.message_id=m.id WHERE m.instance_id=%s AND d.state_id<>3 LIMIT 1",
+                    (request.instance_id,),
+                )
+            ).fetchone()
+            if earlier:
+                raise ApiError(
+                    409, "message_not_ready", "Earlier chat input or attached files are pending"
+                )
         if request.source_message_id:
             source = await next_ready(connection, request.instance_id)
             if source is None or source["id"] != request.source_message_id:
@@ -157,6 +173,7 @@ async def accept_commander_text(
             EntryDraft(
                 kind="input",
                 actor={"kind": "commander"},
+                commander_text=request.text if request.coding_client else None,
                 text=prepare(
                     instance,
                     text,
@@ -167,7 +184,7 @@ async def accept_commander_text(
                                 service_guidance(
                                     settings,
                                     request.instance_id,
-                                    user_facing=True,
+                                    user_facing=not request.coding_client,
                                     source_message_id=request.source_message_id,
                                 ),
                                 source_guidance(
@@ -175,6 +192,10 @@ async def accept_commander_text(
                                 )
                                 if request.source_message_id
                                 else recall_guidance(settings),
+                                "Use the template as guidance for direct coding for the Commander. "
+                                "Report progress and results here in this Conversation."
+                                if instance["base_group_id"] == 5
+                                else "",
                             ],
                         )
                     ),

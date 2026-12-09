@@ -6,11 +6,14 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
+from hangar.agent_harness.api import configure
 from hangar.agent_harness.runtime import AgentHarness
 from hangar.agent_harness.turn import CommanderText, accept_commander_text
 from hangar.coding_agent_connector.jsonrpc import RequestTimeout
 from hangar.coding_agent_connector.opencode import ThreadMissing, TurnResult
-from wingman_wire.errors import ApiError
+from httpx import ASGITransport, AsyncClient
+from wingman_wire.errors import ApiError, install_errors
 
 
 class Provider:
@@ -56,6 +59,65 @@ def request_for(instance_id):
 
 def harness(job, runtime):
     return AgentHarness(job.database, job.settings, runtime)
+
+
+async def test_coding_endpoint_recovers_the_same_conversation_and_never_routes_to_a_bot(
+    creation_job, administrator
+):
+    job, runtime = creation_job, Runtime()
+    app = FastAPI()
+    app.state.settings = job.settings
+    app.state.database = job.database
+    app.state.capabilities = []
+    app.state.harness = harness(job, runtime)
+    configure(app)
+    install_errors(app)
+    async with job.database.transaction() as connection:
+        await connection.execute(
+            "INSERT INTO hangar.chat_account (instance_id,platform_id,external_account_id) "
+            "VALUES (%s,1,'test-agent')",
+            (administrator,),
+        )
+    request_id = uuid4()
+    key = str(request_id)
+    url = f"/api/v1/instances/{administrator}/turns"
+    headers = {"Idempotency-Key": key}
+    try:
+        async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as client:
+            response = await client.post(url, json={"text": "Commander wording"}, headers=headers)
+            assert response.status_code == 202, response.text
+            assert response.json()["state"] == "pending"
+            await asyncio.wait_for(runtime.client.started.wait(), 2)
+            runtime.client.release.set()
+            await app.state.harness.process(request_id)
+            receipt = (await client.get(f"{url}/{key}")).json()
+            replay = await client.post(url, json={"text": "Commander wording"}, headers=headers)
+            assert replay.json() == receipt
+            assert receipt["state"] == "completed" and receipt["output_entry_id"]
+            assert len(runtime.client.calls) == 1
+            assert (
+                await client.post(url, json={"text": "Changed wording"}, headers=headers)
+            ).status_code == 409
+            assert (
+                await client.get(f"/api/v1/instances/{job.instance_id}/turns/{key}")
+            ).status_code == 404
+        async with job.database.transaction() as connection:
+            entry = await (
+                await connection.execute(
+                    "SELECT commander_text,text FROM hangar.conversation_entry WHERE id=%s",
+                    (receipt["input_entry_id"],),
+                )
+            ).fetchone()
+            assert entry["commander_text"] == "Commander wording"
+            assert entry["text"] != entry["commander_text"]
+            assert not await (
+                await connection.execute(
+                    "SELECT 1 FROM hangar.outgoing_message WHERE instance_id=%s", (administrator,)
+                )
+            ).fetchone()
+    finally:
+        runtime.client.release.set()
+        await app.state.harness.close()
 
 
 async def test_completion_replay_and_caller_disconnect_never_repeat_native_work(

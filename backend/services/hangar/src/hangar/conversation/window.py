@@ -130,6 +130,7 @@ async def window(database, connection, cluster_id, conversation_id, query):
                 actor={"kind": row["actor_kind"], "id": row["actor_agent_id"]},
                 actor_label=frozen["actor_label"],
                 text=row["text"],
+                commander_text=row["commander_text"],
                 attachments=row["attachments"],
                 source_message_id=row["source_message_id"],
                 dispatch_id=row["dispatch_id"],

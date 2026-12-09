@@ -6,6 +6,30 @@
 instance filters. Open instances include idle, provisioning and unreachable instances.
 The lifecycle filter is part of the snapshot scope and travels with each page request.
 
+## Coding turn admission
+
+`GET /instances/{instance_id}/coding` returns the current `actions` array,
+the most recent Coding `turn` receipt or null, and the lifetime worker
+`task_id` or null. The `send` action is available when Hangar can admit a
+direct turn. Hangar rechecks it during admission.
+
+`POST /instances/{instance_id}/turns` accepts a Commander message for a Direct
+Coding instance, Wingman or a Coordinator. The UUID in the `Idempotency-Key`
+header identifies one submission. The body contains `text` and optional
+`attachments`, an array of File Store `{hash, filename}` references. Hangar
+admits the turn on its owning node and returns `202` with `request_id`,
+`instance_id`, `conversation_id`, `input_entry_id`, `output_entry_id`,
+`state`, `error_code` and `created_at`. For example, send
+`{"text":"Verify the change","attachments":[]}` with
+`Idempotency-Key: 24b43c20-740c-46a8-b5f7-6435051930db`.
+
+`GET /instances/{instance_id}/turns/{request_id}` reads that receipt from any
+node in the cluster. Replaying the same request returns its recorded state.
+The input's Conversation entry exposes `commander_text` alongside the exact
+prepared `text`. The result stays in Conversation and the caller can detach
+after admission. Earlier unprepared chat input takes precedence on the same
+instance.
+
 ## Task input over the Formation connection
 
 Each request carries a stable `dispatch_id`, the operation (start a turn or

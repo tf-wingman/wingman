@@ -14,6 +14,7 @@ class EntryDraft(WireModel):
     kind: EntryKind
     actor: Actor
     text: str
+    commander_text: str | None = None
     attachments: list[Attachment]
     source_message_id: UUID | None = None
     dispatch_id: UUID | None = None
@@ -48,11 +49,11 @@ async def append(connection, conversation_id, draft: EntryDraft):
     row = await (
         await connection.execute(
             "INSERT INTO hangar.conversation_entry "
-            "(conversation_id,sequence,kind_id,actor_kind_id,actor_agent_id,text,at,"
+            "(conversation_id,sequence,kind_id,actor_kind_id,actor_agent_id,text,commander_text,at,"
             "source_message_id,dispatch_id,task_id,source_task_entry_id,provider_turn_ref) "
             "VALUES (%s,%s,(SELECT id FROM hangar.conversation_entry_kind WHERE code=%s),"
             "(SELECT id FROM hangar.conversation_actor_kind WHERE code=%s),"
-            "%s,%s,%s,%s,%s,%s,%s,%s) "
+            "%s,%s,%s,%s,%s,%s,%s,%s,%s) "
             "RETURNING id,sequence,at",
             (
                 conversation_id,
@@ -61,6 +62,7 @@ async def append(connection, conversation_id, draft: EntryDraft):
                 draft.actor.kind,
                 draft.actor.id,
                 draft.text,
+                draft.commander_text,
                 head["latest_at"],
                 draft.source_message_id,
                 draft.dispatch_id,

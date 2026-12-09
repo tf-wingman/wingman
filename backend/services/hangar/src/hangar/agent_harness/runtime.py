@@ -232,7 +232,7 @@ class AgentHarness:
             await queue(
                 connection, turn, output["id"], result.text, validation_error=validation_error
             )
-            if turn.get("delivery_operation") != "notice":
+            if turn.get("delivery_operation") != "notice" and turn["commander_text"] is None:
                 await enqueue_chat(connection, turn["instance_id"], output["id"])
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
@@ -269,7 +269,7 @@ class AgentHarness:
                 ),
             )
             await queue(connection, turn, output["id"], text, error_kind="provider_safety_stop")
-            if turn.get("delivery_operation") != "notice":
+            if turn.get("delivery_operation") != "notice" and turn["commander_text"] is None:
                 await enqueue_chat(connection, turn["instance_id"], output["id"])
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
@@ -314,7 +314,7 @@ class AgentHarness:
                 text,
                 error_kind="provider_safety_stop" if kind == "safety_error" else "execution_error",
             )
-            if turn.get("delivery_operation") != "notice":
+            if turn.get("delivery_operation") != "notice" and turn["commander_text"] is None:
                 await enqueue_chat(connection, turn["instance_id"], output["id"])
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=%s,output_entry_id=%s,error_code=%s,"

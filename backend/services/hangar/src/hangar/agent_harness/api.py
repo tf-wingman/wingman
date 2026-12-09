@@ -1,0 +1,155 @@
+"""Coding clients admit work on the owner and read its durable receipt."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Header
+from pydantic import Field, model_validator
+from wingman_wire.errors import ApiError
+from wingman_wire.models import Attachment, WireModel
+
+from hangar.agent_harness.turn import CommanderText, accept_commander_text, read
+from hangar.agent_registry.gateway import NodeGateway
+from hangar.agent_registry.instances import InstanceDirectory
+
+
+class CodingInput(WireModel):
+    text: str = Field(max_length=150_000)
+    attachments: list[Attachment] = Field(default_factory=list, max_length=32)
+
+    @model_validator(mode="after")
+    def content(self):
+        if not self.text.strip() and not self.attachments:
+            raise ValueError("Supply message text or an attachment")
+        return self
+
+
+class TurnReceipt(WireModel):
+    request_id: UUID
+    instance_id: UUID
+    conversation_id: UUID
+    input_entry_id: UUID
+    output_entry_id: UUID | None
+    state: str
+    error_code: str | None
+    created_at: datetime
+
+    @classmethod
+    def from_turn(cls, turn):
+        return cls(**{field: turn[field] for field in cls.model_fields})
+
+
+class CodingState(WireModel):
+    actions: list[Literal["send"]]
+    turn: TurnReceipt | None
+    task_id: UUID | None
+
+
+async def owner(connection, instance_id, cluster_id):
+    row = await (
+        await connection.execute(
+            "SELECT node_id FROM hangar.agent_instance WHERE id=%s AND cluster_id=%s",
+            (instance_id, cluster_id),
+        )
+    ).fetchone()
+    if not row:
+        raise ApiError(404, "unknown_instance", "Instance does not belong to this cluster")
+    return row["node_id"]
+
+
+def configure(app):
+    router = APIRouter(prefix=app.state.settings.api_prefix)
+    app.state.capabilities.append("coding_turns")
+    directory = InstanceDirectory(app.state.settings)
+
+    @router.get("/instances/{instance_id}/coding", response_model=CodingState)
+    async def state(instance_id: UUID):
+        settings = app.state.settings
+        async with app.state.database.transaction() as connection:
+            instance = await directory.read(connection, instance_id)
+            row = await (
+                await connection.execute(
+                    "SELECT a.node_id,n.spawning_fenced,n.deleted_at,"
+                    "(SELECT task_id FROM formation.worker_assignment w "
+                    "WHERE w.agent_id=a.id LIMIT 1) AS task_id,"
+                    "(SELECT t.request_id FROM hangar.thread_turn t "
+                    "JOIN hangar.conversation_entry i ON i.id=t.input_entry_id "
+                    "WHERE t.instance_id=a.id AND i.commander_text IS NOT NULL "
+                    "ORDER BY t.created_at DESC,t.id DESC LIMIT 1) AS request_id,"
+                    "EXISTS (SELECT 1 FROM hangar.thread_turn t WHERE t.instance_id=a.id "
+                    "AND t.state_id IN (1,2,4)) AS pending,"
+                    "EXISTS (SELECT 1 FROM hangar.inbound_message m JOIN hangar.inbound_delivery d "
+                    "ON d.message_id=m.id WHERE m.instance_id=a.id AND d.state_id<>3) "
+                    "AS chat_pending FROM hangar.agent_instance a "
+                    "JOIN hangar.node n ON n.id=a.node_id WHERE a.id=%s",
+                    (instance_id,),
+                )
+            ).fetchone()
+            turn = (
+                await read(connection, row["request_id"], row["node_id"])
+                if row["request_id"]
+                else None
+            )
+        can_send = (
+            instance["base_group"] in ("direct", "wingman", "coordinator")
+            and instance["status"] == "idle"
+            and instance["thread_ref"]
+            and (row["node_id"] == settings.node_id or instance["reachability"] == "reachable")
+            and not (
+                row["spawning_fenced"] or row["deleted_at"] or row["pending"] or row["chat_pending"]
+            )
+        )
+        return CodingState(
+            actions=["send"] if can_send else [],
+            turn=TurnReceipt.from_turn(turn) if turn else None,
+            task_id=row["task_id"],
+        )
+
+    @router.post("/instances/{instance_id}/turns", response_model=TurnReceipt, status_code=202)
+    async def send(
+        instance_id: UUID, body: CodingInput, idempotency_key: Annotated[UUID, Header()]
+    ):
+        database, settings = app.state.database, app.state.settings
+        async with database.transaction() as connection:
+            node_id = await owner(connection, instance_id, settings.cluster_id)
+        if node_id != settings.node_id:
+            status, result = await NodeGateway(database, settings).call(
+                node_id,
+                "POST",
+                f"instances/{instance_id}/turns",
+                body=body.model_dump(mode="json"),
+                key=str(idempotency_key),
+            )
+            if status >= 400:
+                raise ApiError(status, **result)
+            receipt = TurnReceipt.model_validate(result)
+            if receipt.instance_id != instance_id or receipt.request_id != idempotency_key:
+                raise ApiError(503, "node_api_mismatch", "The owner returned another turn")
+            return receipt
+        harness = app.state.harness
+        turn = await accept_commander_text(
+            database,
+            settings,
+            CommanderText(
+                request_id=idempotency_key,
+                instance_id=instance_id,
+                text=body.text,
+                attachments=body.attachments,
+                coding_client=True,
+            ),
+            attachment_directory=getattr(harness.files, "directory", None),
+        )
+        harness.start(idempotency_key)
+        return TurnReceipt.from_turn(turn)
+
+    @router.get("/instances/{instance_id}/turns/{request_id}", response_model=TurnReceipt)
+    async def receipt(instance_id: UUID, request_id: UUID):
+        async with app.state.database.transaction() as connection:
+            node_id = await owner(connection, instance_id, app.state.settings.cluster_id)
+            turn = await read(connection, request_id, node_id)
+        if turn["instance_id"] != instance_id or turn["commander_text"] is None:
+            raise ApiError(404, "unknown_turn", "No Coding turn belongs to this instance and key")
+        return TurnReceipt.from_turn(turn)
+
+    app.include_router(router)
