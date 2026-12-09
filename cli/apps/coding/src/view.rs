@@ -7,6 +7,7 @@ use ratatui::{
     widgets::{Block, Clear, List, ListItem, Paragraph},
 };
 use wingman_terminal::{
+    form::{Form, FormAction},
     reader::Reader,
     shell::{HitTarget, Shell},
     text::cell,
@@ -21,6 +22,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         "Working…".into()
     } else if let Some(status) = &app.control_status {
         status.clone()
+    } else if let Some(notice) = &app.managed.notice {
+        notice.clone()
     } else if app.job.is_some() && !app.reading {
         "Loading…".into()
     } else if app.composing {
@@ -110,6 +113,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
                 Line::from("p          Toggle prepared input"),
                 Line::from("s / b      Steer / Interrupt active turn"),
                 Line::from("d / u      Requests / Retry control"),
+                Line::from("w          Project or Task workflow"),
                 Line::from("c          Hangar connection"),
                 Line::from(format!("t          Next theme · {}", app.settings.theme)),
                 Line::from("q          Quit"),
@@ -122,28 +126,26 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         );
         app.targets.clear();
     }
-    if let Some(dialog) = &mut app.live_dialog {
-        frame.render_widget(Clear, body);
-        let areas = Layout::vertical([Constraint::Min(0), Constraint::Length(5)]).split(body);
-        app.targets = dialog
-            .form
-            .draw(frame, areas[0], palette)
-            .into_iter()
-            .map(|hit| HitTarget {
-                area: hit.area,
-                action: Action::LiveForm(hit.action),
-            })
-            .collect();
-        let detail = Block::bordered().title("Request details · PgUp/PgDn");
-        let text = detail.inner(areas[1]);
-        frame.render_widget(detail.style(palette.base()), areas[1]);
-        dialog.details.resize(text.width.into());
-        let lines = dialog
-            .details
-            .visible(text.height.into())
-            .map(Line::raw)
-            .collect::<Vec<_>>();
-        frame.render_widget(Paragraph::new(lines).style(palette.base()), text);
+    if let Some(dialog) = &mut app.managed.dialog {
+        app.targets = overlay(
+            frame,
+            body,
+            palette,
+            (&dialog.form, &mut dialog.details),
+            "Formation details · PgUp/PgDn",
+            7,
+            Action::ManagedForm,
+        );
+    } else if let Some(dialog) = &mut app.live_dialog {
+        app.targets = overlay(
+            frame,
+            body,
+            palette,
+            (&dialog.form, &mut dialog.details),
+            "Request details · PgUp/PgDn",
+            5,
+            Action::LiveForm,
+        );
     } else if let Some(form) = &app.form {
         app.targets = form
             .draw(frame, body, palette)
@@ -154,6 +156,38 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
             })
             .collect();
     }
+}
+
+fn overlay(
+    frame: &mut Frame,
+    body: Rect,
+    palette: Palette,
+    content: (&Form, &mut Reader),
+    title: &str,
+    height: u16,
+    action: fn(FormAction) -> Action,
+) -> Vec<HitTarget<Action>> {
+    frame.render_widget(Clear, body);
+    let areas = Layout::vertical([Constraint::Min(0), Constraint::Length(height)]).split(body);
+    let (form, reader) = content;
+    let targets = form
+        .draw(frame, areas[0], palette)
+        .into_iter()
+        .map(|hit| HitTarget {
+            area: hit.area,
+            action: action(hit.action),
+        })
+        .collect();
+    let block = Block::bordered().title(title);
+    let details = block.inner(areas[1]);
+    frame.render_widget(block.style(palette.base()), areas[1]);
+    reader.resize(details.width.into());
+    let lines = reader
+        .visible(details.height.into())
+        .map(Line::raw)
+        .collect::<Vec<_>>();
+    frame.render_widget(Paragraph::new(lines).style(palette.base()), details);
+    targets
 }
 
 fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
@@ -267,7 +301,10 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     if app.reading
         && let Some(state) = &app.coding
     {
-        if let Some(id) = &state.task_id {
+        if let Some(id) = &state.task_id
+            && app.managed.records.is_none()
+            && !app.managed.loading()
+        {
             heading.push(Line::from(cell(&format!("Assigned Task {id}"), width)));
         }
         if let Some(turn) = &state.turn {
@@ -281,6 +318,22 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
                 None => format!("Turn {state}"),
             };
             heading.push(Line::from(cell(&status, width)));
+        }
+    }
+    if app.reading {
+        heading.extend(
+            app.managed
+                .summary()
+                .into_iter()
+                .map(|text| Line::from(cell(&text, width))),
+        );
+        if let Some(count) = app
+            .draft()
+            .map(|draft| draft.attachments.len())
+            .filter(|count| *count > 0)
+            && app.managed.project_enabled()
+        {
+            heading.push(Line::from(format!("Project attachments · {count}")));
         }
     }
     if app.reading
@@ -302,7 +355,8 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             .transcript
             .as_ref()
             .is_none_or(|window| window.next_cursor.is_none());
-    let compose = app.reading && (app.can_send() || app.draft().is_some());
+    let compose = app.reading
+        && (app.can_send() || (app.draft().is_some() && !app.managed.project_enabled()));
     let rows = Layout::vertical([
         Constraint::Length(heading.len() as u16 + 1),
         Constraint::Min(0),
@@ -414,6 +468,12 @@ fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
                 "[d Decisions]"
             };
             buttons.push((label, Action::Decisions(turn.request_id.clone())));
+        }
+    }
+    if let Some(target) = &app.managed.target {
+        buttons.push(("[w Work]", Action::Manage(target.clone())));
+        if app.managed.project_enabled() {
+            buttons.push(("[a Attach]", Action::Attach));
         }
     }
     if app

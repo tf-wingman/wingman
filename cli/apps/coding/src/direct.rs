@@ -218,6 +218,7 @@ impl App {
         self.inspected = None;
         self.coding = None;
         self.live.close();
+        self.managed.clear();
         self.live_dialog = None;
         self.control_status = None;
         self.poll_at = None;
@@ -300,8 +301,11 @@ impl App {
     pub(super) fn attach(&mut self) {
         if !self.reading
             || self.write.is_some()
-            || !self.can_send()
+            || (!self.can_send() && !self.managed.project_enabled())
             || self.draft().is_some_and(|draft| draft.pending.is_some())
+            || self
+                .scope()
+                .is_some_and(|scope| self.pending_managed.contains_key(&scope))
         {
             return;
         }
@@ -320,6 +324,7 @@ impl App {
     pub(super) fn write_reply(&mut self, reply: WriteReply) {
         match reply {
             WriteReply::Live(scope, result) => self.live_reply(scope, result),
+            WriteReply::Managed(scope, result) => self.managed_reply(scope, result),
             WriteReply::Sent(scope, Ok(receipt)) => {
                 self.drafts.remove(&scope);
                 if self.reading && self.scope().as_ref() == Some(&scope) {

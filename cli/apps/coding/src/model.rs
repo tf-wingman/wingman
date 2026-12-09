@@ -10,6 +10,8 @@ pub struct Instance {
     pub label: String,
     pub node: Reference,
     pub group: Reference,
+    #[serde(default)]
+    pub base_group: String,
     pub workspace: String,
     pub connector: String,
     pub model: String,

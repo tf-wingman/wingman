@@ -1,5 +1,6 @@
 mod direct;
 mod live;
+mod managed;
 mod model;
 mod view;
 
@@ -10,6 +11,7 @@ use crossterm::event::{
 use direct::{Creation, Draft};
 use futures_util::StreamExt;
 use live::{Control, Dialog, Live, Pending, Receipt, Update};
+use managed::{Command as ManagedCommand, Managed, PageMove, Receipt as ManagedReceipt, Target};
 use model::{Conversation, Instance, page_path};
 use ratatui::{layout::Position, widgets::ListState};
 use std::{
@@ -51,6 +53,8 @@ enum Action {
     Decisions(String),
     RetryControl,
     LiveForm(FormAction),
+    Manage(Target),
+    ManagedForm(FormAction),
     Form(FormAction),
 }
 
@@ -76,6 +80,7 @@ enum WriteReply {
     Attached(Scope, Result<Attachment>),
     Created(Result<Instance>),
     Live(Scope, Result<Receipt>),
+    Managed(Scope, Result<ManagedReceipt>),
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +109,9 @@ struct App {
     composing: bool,
     prepared: bool,
     file_store: ConnectionSettings,
+    formation_settings: ConnectionSettings,
+    managed: Managed,
+    pending_managed: HashMap<Scope, ManagedCommand>,
     form_mode: FormMode,
     creation: Option<Creation>,
     inspected: Option<Instance>,
@@ -139,6 +147,14 @@ impl App {
                 .as_deref(),
             file_store.url.as_deref(),
         );
+        let mut formation_settings = profile::load(&path, &args.profile, Service::Formation)?;
+        formation_settings.url = profile::resolve_endpoint(
+            None,
+            std::env::var(Service::Formation.environment_key())
+                .ok()
+                .as_deref(),
+            formation_settings.url.as_deref(),
+        );
         let prefs = path.with_extension("coding-terminal.toml");
         let saved = profile::load(&prefs, &args.profile, Service::Hangar)?;
         let mut settings = saved.clone();
@@ -173,6 +189,9 @@ impl App {
             composing: false,
             prepared: false,
             file_store,
+            formation_settings,
+            managed: Managed::default(),
+            pending_managed: HashMap::new(),
             form_mode: FormMode::Connection,
             creation: None,
             inspected: None,
@@ -416,6 +435,14 @@ impl App {
             self.error = None;
         }
         self.coding = Some(state);
+        self.sync_managed();
+        if changed
+            && matches!(self.managed.target, Some(Target::Task(_)))
+            && !self.managed.loading()
+        {
+            self.managed
+                .load(&self.formation_settings, PageMove::Current);
+        }
     }
 
     fn on_live_update(&mut self, update: Update) {
@@ -588,6 +615,7 @@ impl App {
         self.clear_thread();
         self.reading = true;
         self.inspected = Some(instance);
+        self.sync_managed();
         if self.coding_enabled {
             if let Some((client, current)) = self.client.clone().zip(self.current()) {
                 self.live.open(client, current.id.clone());
@@ -652,6 +680,8 @@ impl App {
             Action::Decisions(id) => self.decisions_dialog(Some(&id)),
             Action::RetryControl => self.retry_control(),
             Action::LiveForm(action) => self.live_form_action(action, column, width),
+            Action::Manage(target) => self.open_managed(Some(&target)),
+            Action::ManagedForm(action) => self.managed_form_action(action, column, width),
             Action::Form(action) => self.form_action(action, column, width),
         }
     }
@@ -659,6 +689,10 @@ impl App {
     fn key(&mut self, key: KeyEvent) -> bool {
         if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('c') {
             return false;
+        }
+        if self.managed.dialog.is_some() {
+            self.managed_key(key);
+            return true;
         }
         if let Some(dialog) = &mut self.live_dialog {
             if let Some(action) = dialog.key(key) {
@@ -736,6 +770,7 @@ impl App {
             KeyCode::Char('b') if self.reading => self.control_dialog(Control::Interrupt, None),
             KeyCode::Char('d') if self.reading => self.decisions_dialog(None),
             KeyCode::Char('u') if self.reading => self.action(Action::RetryControl, 0, 0),
+            KeyCode::Char('w') if self.reading => self.open_managed(None),
             KeyCode::Char('x') if self.reading => {
                 if let Some(scope) = self.scope()
                     && let Some(draft) = self.drafts.get_mut(&scope)
@@ -763,6 +798,8 @@ impl App {
                     self.poll_at = Some(Instant::now());
                 }
                 self.load_transcript(Direction::First);
+                self.managed
+                    .load(&self.formation_settings, PageMove::Current);
             }
             KeyCode::Char('r') => self.fleet(Direction::First),
             KeyCode::Enter | KeyCode::Right | KeyCode::Tab if !self.reading => self.enter(),
@@ -826,6 +863,13 @@ async fn run(args: Arguments) -> Result<()> {
                 app.job = None;
                 app.reply(result.map_err(|e| anyhow!(e)).and_then(|r| r));
             }
+            result = async { app.managed.job.as_mut().expect("pending Formation read").await },
+                if app.managed.job.is_some() => {
+                    app.managed.job = None;
+                    app.managed_loaded(result.map_err(|e| anyhow!(e)).and_then(|r| r));
+                }
+            _ = async { tokio::time::sleep_until(app.managed.due.expect("scheduled Formation read")).await },
+                if app.managed.due.is_some() => app.managed.load(&app.formation_settings, PageMove::Current),
             result = async { app.write.as_mut().expect("pending command").await }, if app.write.is_some() => {
                 app.write = None;
                 match result {
@@ -856,7 +900,11 @@ async fn run(args: Arguments) -> Result<()> {
                         }
                     }
                     Event::Paste(text) => {
-                        if let Some(dialog) = &mut app.live_dialog {
+                        if let Some(dialog) = &mut app.managed.dialog {
+                            if dialog.accepts_text() {
+                                dialog.form.paste(&text);
+                            }
+                        } else if let Some(dialog) = &mut app.live_dialog {
                             dialog.paste(&text);
                         } else if let Some(form) = &mut app.form {
                             let editable = !matches!(app.form_mode, FormMode::Creation)
@@ -908,6 +956,7 @@ async fn run(args: Arguments) -> Result<()> {
     }
     app.stop_read();
     app.live.close();
+    app.managed.clear();
     Ok(())
 }
 
