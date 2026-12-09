@@ -232,10 +232,14 @@ impl Managed {
         }
     }
 
-    pub fn project_enabled(&self) -> bool {
+    pub fn attachments_enabled(&self) -> bool {
         self.connection.is_some()
             && self.unavailable.is_none()
-            && matches!(self.target, Some(Target::Project { .. }))
+            && match &self.records {
+                Some(Records::Project(_, _)) => true,
+                Some(Records::Task(task, _)) => accepts_comments(task),
+                None => false,
+            }
     }
 
     pub fn details(&self) -> String {
@@ -339,6 +343,13 @@ fn watching(receipt: &ProjectRequest) -> bool {
     )
 }
 
+fn accepts_comments(task: &Task) -> bool {
+    !matches!(
+        task.status.as_str(),
+        "done" | "failed" | "blocked" | "cancelled"
+    )
+}
+
 fn active_worker(task: &Task) -> Option<String> {
     let role = task.active_role.as_deref()?;
     let assignment = task.roles.get(role).and_then(Option::as_ref)?;
@@ -355,6 +366,10 @@ enum Intended {
 }
 
 impl Intended {
+    fn accepts_files(&self) -> bool {
+        matches!(self, Self::Project | Self::Comment | Self::Answer(_))
+    }
+
     fn label(&self) -> String {
         match self {
             Self::Project => "Request Project Manager".into(),
@@ -383,12 +398,7 @@ impl Dialog {
         } else {
             match &managed.records {
                 Some(Records::Project(_, _)) => vec![Intended::Project],
-                Some(Records::Task(task, questions))
-                    if !matches!(
-                        task.status.as_str(),
-                        "done" | "failed" | "blocked" | "cancelled"
-                    ) =>
-                {
+                Some(Records::Task(task, questions)) if accepts_comments(task) => {
                     let mut choices = vec![Intended::Comment];
                     choices.extend(questions.items.iter().cloned().map(Intended::Answer));
                     let interruption = match task.status.as_str() {
@@ -428,9 +438,16 @@ impl Dialog {
                     format!("Question {}\n{}\n\n", question.id, question.payload.comment)
                 }
                 Intended::Resume(entry) => format!("Resume interruption {entry}\n\n"),
-                Intended::Project if attachments > 0 => format!("Attached files · {attachments}\n"),
                 _ => String::new(),
             });
+        if attachments > 0
+            && self
+                .choices
+                .get(self.selected)
+                .is_some_and(Intended::accepts_files)
+        {
+            details.push_str(&format!("Attached files · {attachments}\n"));
+        }
         details.push_str(&managed.details());
         if managed.previous_available() || managed.next_available() {
             details.push_str("[ Earlier page · ] Later page\n");
@@ -499,14 +516,24 @@ impl Command {
                 );
                 return Ok(Receipt::Project(receipt));
             }
-            Intended::Comment => annotate(client, target, self.key, &self.text, &[], None).await?,
+            Intended::Comment => {
+                annotate(
+                    client,
+                    target,
+                    self.key,
+                    &self.text,
+                    &self.attachments,
+                    None,
+                )
+                .await?
+            }
             Intended::Answer(question) => {
                 annotate(
                     client,
                     target,
                     self.key,
                     &self.text,
-                    &[],
+                    &self.attachments,
                     Some(&question.id),
                 )
                 .await?
@@ -662,7 +689,7 @@ impl App {
                             return;
                         };
                         let text = dialog.form.fields[1].1.text().to_owned();
-                        let attachments = if matches!(choice, Intended::Project) {
+                        let attachments = if choice.accepts_files() {
                             attachments
                         } else {
                             vec![]
@@ -699,11 +726,15 @@ impl App {
 
     pub(super) fn managed_reply(&mut self, scope: Scope, result: Result<Receipt>) {
         let accepted = result.is_ok();
+        let uploaded = self
+            .pending_managed
+            .get(&scope)
+            .is_some_and(|command| !command.attachments.is_empty());
         if accepted || result.as_ref().err().is_some_and(rejection) {
             self.pending_managed.remove(&scope);
         }
         if accepted
-            && matches!(&result, Ok(Receipt::Project(_)))
+            && uploaded
             && let Some(draft) = self.drafts.get_mut(&scope)
         {
             draft.attachments.clear();

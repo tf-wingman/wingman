@@ -350,9 +350,9 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             .draft()
             .map(|draft| draft.attachments.len())
             .filter(|count| *count > 0)
-            && app.managed.project_enabled()
+            && app.managed.attachments_enabled()
         {
-            heading.push(Line::from(format!("Project attachments · {count}")));
+            heading.push(Line::from(format!("Attachments · {count}")));
         }
     }
     if app.reading
@@ -374,8 +374,8 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             .transcript
             .as_ref()
             .is_none_or(|window| window.next_cursor.is_none());
-    let compose = app.reading
-        && (app.can_send() || (app.draft().is_some() && !app.managed.project_enabled()));
+    let compose =
+        app.reading && (app.can_send() || (app.draft().is_some() && app.managed.target.is_none()));
     let rows = Layout::vertical([
         Constraint::Length(heading.len() as u16 + 1),
         Constraint::Min(0),
@@ -491,7 +491,7 @@ fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
     }
     if let Some(target) = &app.managed.target {
         buttons.push(("[w Work]", Action::Manage(target.clone())));
-        if app.managed.project_enabled() {
+        if app.managed.attachments_enabled() {
             buttons.push(("[a Attach]", Action::Attach));
         }
     }

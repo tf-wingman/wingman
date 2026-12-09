@@ -301,7 +301,7 @@ impl App {
     pub(super) fn attach(&mut self) {
         if !self.reading
             || self.write.is_some()
-            || (!self.can_send() && !self.managed.project_enabled())
+            || (!self.can_send() && !self.managed.attachments_enabled())
             || self.draft().is_some_and(|draft| draft.pending.is_some())
             || self
                 .scope()
