@@ -31,6 +31,22 @@ cargo install --path apps/formation --locked
 wingman-formation --url https://formation.cluster.example/api/v1 --ca-file /path/to/cluster-ca.pem
 ```
 
+Install the Coding terminal and desktop clients independently. Desktop builds
+require `pkg-config`, GTK 4.10 or later and libadwaita 1.4 or later.
+
+```sh
+cargo install --path apps/coding --locked
+cargo install --path apps/coding-desktop --locked
+install -Dm644 apps/coding-desktop/org.wingman.Coding.desktop \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.wingman.Coding.desktop"
+```
+
+With the Cargo binary directory on `PATH`, run `wingman-coding` in a terminal
+or launch **Wingman Coding** from the desktop menu. Both use the selected
+profile's `hangar` section for instances and Conversations, `formation` for
+Projects and Tasks, and `file_store` for attachments. Give each configured
+section its service `url` and, for private TLS, its `ca_file`.
+
 The endpoint may include a deployment path prefix. The client verifies the
 certificate against host trust and any additional CA bundle, then checks the
 service kind and API major before enabling operations. Help and version work

@@ -9,6 +9,7 @@ npm run lint
 npm run build --workspace @wingman/file-store-web
 npm run build --workspace @wingman/hangar-web
 npm run build --workspace @wingman/formation-web
+npm run build --workspace @wingman/coding-web
 ```
 
 File Store produces an independent static bundle in `apps/file-store/dist`.
@@ -18,7 +19,7 @@ through the connection form. Their saved endpoint takes precedence locally.
 Keep credentials outside this public configuration.
 
 To connect to a backend started with `--allow-insecure-http`, explicitly opt in
-through the deployed runtime `config.js` (shared by all three web clients):
+through the deployed runtime `config.js`:
 
 ```js
 window.WINGMAN_CONFIG = {
@@ -107,6 +108,13 @@ the owned database, services and coding threads are cleaned up.
 Each client's screenshots and traces stay in its own directory under
 `test-results/`, so running another service suite preserves the preceding
 service's evidence.
+
+The Coding bundle is `apps/coding/dist`. Set its runtime `config.js` keys
+`apiBase` for Hangar, `formationApiBase` for Project and Task operations, and
+`fileStoreApiBase` for attachments. Each uses the full HTTPS API base for that
+service. Add the Coding origin to `browser_origins` on each service it calls.
+Run the Coding browser suite from this directory with
+`npx playwright test --config=apps/coding/playwright.config.ts`.
 
 For a physical remote-browser check, the Formation live runner also accepts
 `--remote-host USER@HOST --remote-node /path/to/node --remote-browser /path/to/browser`
