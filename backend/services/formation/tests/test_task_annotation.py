@@ -129,6 +129,11 @@ def test_answers_and_corrections_refer_to_existing_entries_of_the_same_task(
 ):
     client, task_id = formation_client, accepted_task["task_id"]
     question = annotate(client, task_id, key="question", kind="question").json()
+    other = annotate(client, task_id, key="another-question", kind="question").json()
+    path = f"/api/v1/tasks/{task_id}/questions"
+    first = client.get(path, params={"limit": 1}).json()
+    assert [item["id"] for item in first["items"]] == [question["entry_id"]]
+    assert first["next_cursor"]
     answer = annotate(
         client,
         task_id,
@@ -137,6 +142,8 @@ def test_answers_and_corrections_refer_to_existing_entries_of_the_same_task(
         links={"question_entry_id": question["entry_id"]},
     )
     assert answer.status_code == 201
+    assert [item["id"] for item in client.get(path).json()["items"]] == [other["entry_id"]]
+    assert client.get(f"/api/v1/tasks/{uuid4()}/questions").status_code == 404
     nonquestion = annotate(
         client,
         task_id,

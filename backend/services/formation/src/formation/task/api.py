@@ -26,16 +26,20 @@ from formation.task.reports import ReportQuery, ReportView, build_report
 from formation.task.resumption import Resume, Resumed, resume
 from formation.task.stopping import stop
 from formation.task.thread_loss import ReportedLoss, ThreadLoss, report
-from formation.task.views import detail, history
+from formation.task.views import detail, history, latest_sequence
 
 
 class DetailQuery(WireModel):
     sequence: int | None = Field(default=None, ge=1)
 
 
-class HistoryQuery(DetailQuery):
+class PageQuery(WireModel):
     limit: int = Field(default=50, ge=1, le=100)
     cursor: str | None = None
+
+
+class HistoryQuery(DetailQuery, PageQuery):
+    pass
 
 
 def configure(app):
@@ -201,18 +205,19 @@ def configure(app):
         return representation(request, Page[TaskHistoryEntry].model_validate(result))
 
     @router.get("/tasks/{task_id}/questions", response_model=Page[HistoryEntry])
-    async def get_questions(
-        task_id: UUID, request: Request, query: Annotated[HistoryQuery, Query()]
-    ):
+    async def get_questions(task_id: UUID, request: Request, query: Annotated[PageQuery, Query()]):
         database = app.state.database
         async with database.transaction() as connection:
             rows = None
             if not query.cursor:
+                await latest_sequence(connection, task_id)
                 questions = await (
                     await connection.execute(
                         ENTRY_SQL + "WHERE e.task_id=%s AND k.code='question' AND NOT EXISTS "
-                        "(SELECT 1 FROM formation.task_entry a WHERE a.task_id=e.task_id "
-                        "AND a.kind_id=13 AND a.links->>'question_entry_id'=e.id::text) "
+                        "(SELECT 1 FROM formation.task_entry answer "
+                        "JOIN formation.task_entry_kind ak ON ak.id=answer.kind_id "
+                        "WHERE answer.task_id=e.task_id AND ak.code='answer' "
+                        "AND answer.links->>'question_entry_id'=e.id::text) "
                         "ORDER BY e.sequence",
                         (task_id,),
                     )

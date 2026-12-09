@@ -117,7 +117,7 @@ async def detail(connection, task_id, sequence=None):
     return result
 
 
-async def history(connection, task_id, sequence=None):
+async def latest_sequence(connection, task_id):
     task = await (
         await connection.execute(
             "SELECT latest_sequence FROM formation.task WHERE id=%s", (task_id,)
@@ -125,7 +125,12 @@ async def history(connection, task_id, sequence=None):
     ).fetchone()
     if not task:
         raise ApiError(404, "unknown_task", "Task ID is unknown")
-    if sequence is not None and sequence > task["latest_sequence"]:
+    return task["latest_sequence"]
+
+
+async def history(connection, task_id, sequence=None):
+    latest = await latest_sequence(connection, task_id)
+    if sequence is not None and sequence > latest:
         raise ApiError(422, "unknown_task_sequence", "Select a committed Task sequence")
     rows = await (
         await connection.execute(
