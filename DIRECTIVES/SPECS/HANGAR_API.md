@@ -41,10 +41,11 @@ An interrupt request is distinct from the turn's final stop reason.
 
 Coding state and live snapshots include recent `requests` for the current
 turn. A request contains `id`, `request_id`, `question_entry_id`, `prompt`
-with `title`, `detail` and `choices: [{id,label}]`, `closed`, nullable
+with `title`, `detail`, `choices: [{id,label}]` and `allow_text`, `closed`, nullable
 `choice` and nullable `answer_entry_id`. Answer a pending request with
 `POST /instances/{instance_id}/turns/{request_id}/requests/{id}/answer` and
-`{"choice":"<offered choice id>"}`. A UUID idempotency key identifies one
+`{"choice":"<offered choice id>"}`. Prompts with `allow_text` also accept
+typed non-secret responses. A UUID idempotency key identifies one
 answer. The first committed answer wins and the same key recovers its receipt.
 A second decision receives a conflict. A restart closes requests whose native
 execution cannot be confirmed.

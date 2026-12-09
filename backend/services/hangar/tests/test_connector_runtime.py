@@ -3,8 +3,44 @@
 import asyncio
 from types import SimpleNamespace
 
+from hangar.coding_agent_connector.opencode import OpenCode
 from hangar.coding_agent_connector.runtime import ConnectorRuntime
 from hangar.coding_agent_connector.types import Session
+
+
+async def test_acp_questions_use_offered_options_and_preserve_custom_answers():
+    client = OpenCode(SimpleNamespace(on_notification=None), {})
+    observed = []
+
+    async def answer(request_id, title, detail, offered, *, allow_text):
+        assert request_id == "same-native-turn" and detail == "Choose test settings"
+        observed.append(title)
+        if title == "Backend":
+            assert not allow_text and offered[0] == {"id": "pg", "label": "PostgreSQL"}
+            return "pg"
+        assert allow_text
+        return "local fixture"
+
+    client.on_request = answer
+    result = await client.form(
+        SimpleNamespace(dispatch_id="same-native-turn"),
+        {
+            "message": "Choose test settings",
+            "requestedSchema": {
+                "required": ["backend", "name"],
+                "properties": {
+                    "backend": {
+                        "title": "Backend",
+                        "type": "string",
+                        "oneOf": [{"const": "pg", "title": "PostgreSQL"}],
+                    },
+                    "name": {"title": "Name", "type": "string"},
+                },
+            },
+        },
+    )
+    assert result == {"action": "accept", "content": {"backend": "pg", "name": "local fixture"}}
+    assert observed == ["Backend", "Name"]
 
 
 async def test_matching_thread_references_in_different_connectors_never_share_a_provider(

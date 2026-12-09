@@ -30,7 +30,8 @@ class ConnectorRuntime:
                 self._providers.pop(connector_id)
                 provider = None
             if provider is None:
-                provider = await PROVIDERS[connector_id].start(workspace, env=self.env)
+                forms = {"enable_forms": True} if self.on_request and connector_id in (1, 3) else {}
+                provider = await PROVIDERS[connector_id].start(workspace, env=self.env, **forms)
                 provider.on_text = self.on_text
                 if self.on_request:
                     provider.on_request = self.on_request

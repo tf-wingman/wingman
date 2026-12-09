@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from uuid import uuid4
 
 from hangar.coding_agent_connector.jsonrpc import (
     JsonRpcProcess,
@@ -96,7 +97,12 @@ class OpenCode:
 
     async def request(self, method, params):
         turn = self.turns.get(params.get("sessionId"))
-        if method != "session/request_permission" or not self.on_request or not turn:
+        if not self.on_request or not turn:
+            raise RemoteError(-32601, "This OpenCode request is unavailable")
+        if method == "elicitation/create" and params.get("mode") == "form":
+            turn.confirm_start()
+            return await self.form(turn, params)
+        if method != "session/request_permission":
             raise RemoteError(-32601, "This OpenCode request is unavailable")
         tool = params["toolCall"]
         choices = [
@@ -118,6 +124,66 @@ class OpenCode:
             if choice
             else {"outcome": "cancelled"}
         }
+
+    async def form(self, turn, params):
+        schema = params["requestedSchema"]
+        fields = schema.get("properties", {})
+        required = set(schema.get("required", []))
+        if not fields or len(fields) > 20:
+            return {"action": "decline"}
+        payload = {}
+        decline, done = str(uuid4()), str(uuid4())
+        for key, property_schema in fields.items():
+            if key.endswith("_custom") and key.removesuffix("_custom") in fields:
+                continue
+            kind = property_schema.get("type", "string")
+            if kind not in ("string", "array"):
+                return {"action": "decline"}
+            multi = kind == "array"
+            choice_schema = property_schema.get("items", {}) if multi else property_schema
+            choices = [
+                {"id": item["const"], "label": item.get("title", item["const"])}
+                for item in choice_schema.get("oneOf", choice_schema.get("anyOf", []))
+                if isinstance(item.get("const"), str)
+            ] or [
+                {"id": item, "label": item}
+                for item in choice_schema.get("enum", [])
+                if isinstance(item, str)
+            ]
+            can_type = f"{key}_custom" in fields or not choices and not multi
+            if multi and not choices:
+                return {"action": "decline"}
+            selected, custom = [], None
+            minimum = property_schema.get("minItems", 1 if key in required else 0)
+            for _ in range(len(choices) + 2 if multi else 1):
+                offered = [item for item in choices if item["id"] not in selected]
+                if (multi and len(selected) >= minimum) or key not in required:
+                    offered.append({"id": done, "label": "Done" if selected else "Skip"})
+                offered.append({"id": decline, "label": "Decline"})
+                answer = await self.on_request(
+                    turn.dispatch_id,
+                    property_schema.get("title") or params["message"],
+                    property_schema.get("description") or params["message"],
+                    offered,
+                    allow_text=can_type and custom is None,
+                )
+                if answer is None or answer == decline:
+                    return {"action": "cancel" if answer is None else "decline"}
+                if answer == done:
+                    break
+                if any(item["id"] == answer for item in choices) or not choices:
+                    selected.append(answer)
+                else:
+                    custom = answer
+                if multi and len(selected) >= property_schema.get("maxItems", len(choices)):
+                    break
+            if multi and selected and len(selected) < minimum:
+                return {"action": "decline"}
+            if selected:
+                payload[key] = selected if multi else selected[0]
+            if custom is not None:
+                payload[f"{key}_custom"] = custom
+        return {"action": "accept", "content": payload}
 
     async def run_turn(
         self,
@@ -198,7 +264,14 @@ class OpenCode:
 
     @classmethod
     async def start(
-        cls, workspace: Path, *, command=None, on_notification=None, on_request=None, env=None
+        cls,
+        workspace: Path,
+        *,
+        command=None,
+        on_notification=None,
+        on_request=None,
+        env=None,
+        enable_forms=False,
     ):
         rpc = await JsonRpcProcess.start(
             command or ["opencode", "acp"],
@@ -212,7 +285,7 @@ class OpenCode:
                 "initialize",
                 {
                     "protocolVersion": 1,
-                    "clientCapabilities": {},
+                    "clientCapabilities": {"elicitation": {"form": {}}} if enable_forms else {},
                     "clientInfo": {"name": "wingman-hangar", "version": "0.1.0"},
                 },
             )
