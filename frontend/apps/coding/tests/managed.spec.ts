@@ -95,6 +95,59 @@ async function configure(page: Page, withFormation = true) {
   });
 }
 
+test("shows the Coordinator's committed Project and the manager error separately", async ({
+  page,
+}) => {
+  await configure(page);
+  const id = "f37056df-2fe1-4bfc-8c8a-94e7b12464ec";
+  await page.route(`${hangar}/instances/${id}`, (route) =>
+    route.fulfill({
+      json: {
+        ...instance,
+        id,
+        label: "Coordinator",
+        base_group: "coordinator",
+        project_id: null,
+      },
+    }),
+  );
+  await page.route(`${hangar}/instances/${id}/coding`, (route) =>
+    route.fulfill({
+      json: {
+        actions: ["send"],
+        task_id: null,
+        requests: [],
+        turn: {
+          request_id: "coord-turn",
+          instance_id: id,
+          conversation_id: conversationId,
+          state: "completed",
+          input_entry_id: "input",
+          output_entry_id: "history",
+          error_code: null,
+          project_launch: {
+            project_id: projectId,
+            name: "Release work",
+            request_id: "manager-request",
+            delegation_state: "rejected",
+            delegation_error: "provider_thread_missing",
+          },
+        },
+      },
+    }),
+  );
+  await page.goto(id);
+  const result = page.getByLabel("Project creation receipt");
+  await expect(result.getByRole("link", { name: "Project created · Release work" })).toHaveAttribute(
+    "href",
+    `${formationBase}/projects/${projectId}`,
+  );
+  await expect(result.getByRole("status")).toHaveText(
+    "Manager request · rejected · provider thread missing",
+  );
+  await expect(page.getByText("Turn completed", { exact: true })).toBeVisible();
+});
+
 test("recovers the project request and renders its recorded manager and Task", async ({
   page,
 }) => {

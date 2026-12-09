@@ -10,6 +10,7 @@ import {
   useConfiguredService,
   useStoredSubmission,
 } from "./coding-api";
+import { FormationLink } from "./formation";
 import { useLiveCoding } from "./live";
 import { ManagedWork } from "./managed-work";
 import {
@@ -202,6 +203,19 @@ export function Thread({ instance }: { instance: Instance }) {
             : words(turn.state).toLowerCase()}
           {turn.error_code && ` · ${words(turn.error_code)}`}
         </p>
+      )}
+      {turn?.project_launch && (
+        <div className="coding-managed-result" aria-label="Project creation receipt">
+          <FormationLink kind="projects" id={turn.project_launch.project_id}>
+            Project created · {turn.project_launch.name}
+          </FormationLink>
+          <p role="status">
+            Manager request ·{" "}
+            {words(turn.project_launch.delegation_state ?? "none").toLowerCase()}
+            {turn.project_launch.delegation_error &&
+              ` · ${words(turn.project_launch.delegation_error).toLowerCase()}`}
+          </p>
+        </div>
       )}
       <TurnControls
         instanceId={id}

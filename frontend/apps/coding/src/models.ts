@@ -29,6 +29,13 @@ export type TurnReceipt = {
   error_code: string | null;
   stop_reason?: string | null;
   created_at: string;
+  project_launch?: {
+    project_id: string;
+    name: string;
+    request_id: string | null;
+    delegation_state: string | null;
+    delegation_error: string | null;
+  } | null;
 };
 
 export type Decision = {
