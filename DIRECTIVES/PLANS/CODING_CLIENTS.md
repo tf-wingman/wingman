@@ -64,6 +64,8 @@ Web and desktop start with the system light/dark preference in Material and rest
 
 ## Milestones and acceptance
 
+See the [Coding clients acceptance record](../AUDITS/CODING_CLIENTS_ACCEPTANCE.md) for the implementation evidence and outstanding checks.
+
 1. **Contract and fleet view.** Agree the responsibility rules and publish the wire examples. Install all three clients, open the same instance and stored Conversation through each, and verify all six theme choices.
 2. **One direct thread across three clients.** Start a turn in web, watch it from desktop, answer a pending request from the CLI, then reconnect in web and read the committed result. Include attachment handling, recovery and reply routing.
 3. **Managed work and providers.** Send a project request, observe the PM create a Task, open its worker and answer an identified Task question. Inspect the service receipts from every client. Run the applicable direct and managed journeys against each qualified connector.
