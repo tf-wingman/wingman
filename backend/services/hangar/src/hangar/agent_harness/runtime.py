@@ -29,6 +29,12 @@ class AgentHarness:
         self.jobs = {}
         self.changed = asyncio.Event()
         self.files = files or AttachmentCache(settings)
+        self.live_text = {}
+        self.runtime.on_text = self._text
+
+    def _text(self, request_id, text):
+        if request_id in self.live_text:
+            self.live_text[request_id] = (self.live_text[request_id] + text)[-32_768:]
 
     async def commander_text(self, request, *, timeout=None):
         await accept_commander_text(
@@ -122,6 +128,7 @@ class AgentHarness:
                     await self._instance_state(connection, turn, 5)
             # No pool connection or row lock is held while the model does its work.
             started = asyncio.Event()
+            self.live_text[str(request_id)] = ""
             native = asyncio.create_task(
                 provider.run_turn(
                     session,
@@ -141,6 +148,7 @@ class AgentHarness:
                     await self._started(turn)
                 await self._complete(turn, result)
             finally:
+                self.live_text.pop(str(request_id), None)
                 evidence.cancel()
                 if not native.done():
                     native.cancel()

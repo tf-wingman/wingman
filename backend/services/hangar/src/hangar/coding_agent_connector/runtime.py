@@ -16,6 +16,7 @@ class ConnectorRuntime:
         self._providers = {}
         self._locks = {connector_id: asyncio.Lock() for connector_id in PROVIDERS}
         self.env = env
+        self.on_text = None
 
     async def provider(self, workspace: Path, *, connector_id=1):
         if connector_id not in PROVIDERS:
@@ -28,6 +29,7 @@ class ConnectorRuntime:
                 provider = None
             if provider is None:
                 provider = await PROVIDERS[connector_id].start(workspace, env=self.env)
+                provider.on_text = self.on_text
                 self._providers[connector_id] = provider
             return provider
 

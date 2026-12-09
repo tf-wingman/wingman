@@ -30,12 +30,20 @@ class Codex:
             "_meta": {"steering": {"supported": True}},
         }
         self.external_notice = rpc.on_notification
+        self.on_text = None
         rpc.on_notification = self.observe
 
     def observe(self, method, params):
         turn = self.turns.get(params.get("threadId"))
         if turn:
             turn.observe(method, params)
+            if (
+                self.on_text
+                and method == "item/agentMessage/delta"
+                and turn.turn_id == params.get("turnId")
+                and isinstance(params.get("delta"), str)
+            ):
+                self.on_text(turn.dispatch_id, params["delta"])
         if self.external_notice:
             self.external_notice(method, params)
 

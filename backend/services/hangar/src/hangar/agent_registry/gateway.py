@@ -1,5 +1,6 @@
 """Route runtime commands to their registered owner over verified Hangar HTTPS."""
 
+from contextlib import asynccontextmanager
 from uuid import UUID
 
 import httpx
@@ -14,9 +15,8 @@ class NodeGateway:
         self.settings = settings
         self.transport = transport
 
-    async def call(
-        self, node_id: UUID, method, path, *, body=None, key=None, if_match=None, params=None
-    ):
+    @asynccontextmanager
+    async def peer(self, node_id: UUID):
         async with self.database.transaction() as connection:
             node = await (
                 await connection.execute(
@@ -29,9 +29,6 @@ class NodeGateway:
             raise ApiError(
                 409, "node_not_available", "The target node is not an active unfenced member"
             )
-        headers = {"Idempotency-Key": key} if key is not None else {}
-        if if_match is not None:
-            headers["If-Match"] = if_match
         try:
             async with ServiceClient(
                 node["https_base"],
@@ -47,13 +44,7 @@ class NodeGateway:
                     or peer.meta.cluster.id != self.settings.cluster_id
                 ):
                     raise ServiceMismatch("Runtime owner identity does not match its membership")
-                response = await peer.http.request(
-                    method, path, json=body, headers=headers, params=params
-                )
-                result = response.json()
-                if response.status_code >= 400:
-                    result = ErrorBody.model_validate(result).model_dump(mode="json")
-                return response.status_code, result
+                yield peer
         except (ServiceMismatch, ValueError) as error:
             raise ApiError(
                 503,
@@ -64,3 +55,18 @@ class NodeGateway:
             raise ApiError(
                 503, "node_unreachable", "The hosting node could not be reached", retryable=True
             ) from error
+
+    async def call(
+        self, node_id: UUID, method, path, *, body=None, key=None, if_match=None, params=None
+    ):
+        headers = {"Idempotency-Key": key} if key is not None else {}
+        if if_match is not None:
+            headers["If-Match"] = if_match
+        async with self.peer(node_id) as peer:
+            response = await peer.http.request(
+                method, path, json=body, headers=headers, params=params
+            )
+            result = response.json()
+            if response.status_code >= 400:
+                result = ErrorBody.model_validate(result).model_dump(mode="json")
+            return response.status_code, result

@@ -1,10 +1,13 @@
 """Coding clients admit work on the owner and read its durable receipt."""
 
+import asyncio
 from datetime import datetime
+from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header
+from fastapi.responses import StreamingResponse
 from pydantic import Field, model_validator
 from wingman_wire.errors import ApiError
 from wingman_wire.models import Attachment, WireModel
@@ -46,6 +49,10 @@ class CodingState(WireModel):
     task_id: UUID | None
 
 
+class CodingActivity(CodingState):
+    text: str
+
+
 async def owner(connection, instance_id, cluster_id):
     row = await (
         await connection.execute(
@@ -75,8 +82,10 @@ def configure(app):
                     "WHERE w.agent_id=a.id LIMIT 1) AS task_id,"
                     "(SELECT t.request_id FROM hangar.thread_turn t "
                     "JOIN hangar.conversation_entry i ON i.id=t.input_entry_id "
-                    "WHERE t.instance_id=a.id AND i.commander_text IS NOT NULL "
-                    "ORDER BY t.created_at DESC,t.id DESC LIMIT 1) AS request_id,"
+                    "WHERE t.instance_id=a.id "
+                    "AND (i.commander_text IS NOT NULL OR t.state_id IN (1,2,4)) "
+                    "ORDER BY (t.state_id IN (1,2,4)) DESC,t.created_at DESC,t.id DESC "
+                    "LIMIT 1) AS request_id,"
                     "EXISTS (SELECT 1 FROM hangar.thread_turn t WHERE t.instance_id=a.id "
                     "AND t.state_id IN (1,2,4)) AS pending,"
                     "EXISTS (SELECT 1 FROM hangar.inbound_message m JOIN hangar.inbound_delivery d "
@@ -104,6 +113,51 @@ def configure(app):
             actions=["send"] if can_send else [],
             turn=TurnReceipt.from_turn(turn) if turn else None,
             task_id=row["task_id"],
+        )
+
+    @router.get("/instances/{instance_id}/events")
+    async def events(instance_id: UUID):
+        database, settings = app.state.database, app.state.settings
+        async with database.transaction() as connection:
+            node_id = await owner(connection, instance_id, settings.cluster_id)
+
+        async def stream():
+            if node_id != settings.node_id:
+                try:
+                    async with NodeGateway(database, settings).peer(node_id) as peer:
+                        async with peer.http.stream(
+                            "GET", f"instances/{instance_id}/events"
+                        ) as reply:
+                            reply.raise_for_status()
+                            async for chunk in reply.aiter_bytes():
+                                yield chunk
+                except ApiError as error:
+                    yield f"event: unavailable\ndata: {error.body.model_dump_json()}\n\n"
+                return
+            last = None
+            last_sent = monotonic()
+            while True:
+                current = await state(instance_id)
+                turn = current.turn
+                text = (
+                    app.state.harness.live_text.get(str(turn.request_id), "")
+                    if turn and turn.state in ("pending", "running")
+                    else ""
+                )
+                body = CodingActivity(**current.model_dump(), text=text).model_dump_json()
+                now = monotonic()
+                if body != last:
+                    yield f"event: snapshot\ndata: {body}\n\n"
+                    last, last_sent = body, now
+                elif now - last_sent >= 10:
+                    yield ": keepalive\n\n"
+                    last_sent = now
+                await asyncio.sleep(0.5)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
     @router.post("/instances/{instance_id}/turns", response_model=TurnReceipt, status_code=202)

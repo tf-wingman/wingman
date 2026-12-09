@@ -44,6 +44,7 @@ class OpenCode:
         self.sessions: dict[str, Session] = {}
         self.turns: dict[str, ActiveTurn] = {}
         self._external_notice = rpc.on_notification
+        self.on_text = None
         rpc.on_notification = self._observe
 
     async def _session_call(self, method, params, **kwargs):
@@ -85,7 +86,10 @@ class OpenCode:
                 and update.get("content", {}).get("type") == "text"
             ):
                 message_id = update.get("messageId") or "anonymous"
-                turn.messages.setdefault(message_id, []).append(update["content"]["text"])
+                text = update["content"]["text"]
+                turn.messages.setdefault(message_id, []).append(text)
+                if self.on_text:
+                    self.on_text(turn.dispatch_id, text)
         if self._external_notice:
             self._external_notice(method, params)
 

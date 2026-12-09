@@ -9,7 +9,7 @@ The lifecycle filter is part of the snapshot scope and travels with each page re
 ## Coding turn admission
 
 `GET /instances/{instance_id}/coding` returns the current `actions` array,
-the most recent Coding `turn` receipt or null, and the lifetime worker
+the active `turn` receipt, the most recent Coding receipt, or null, and the lifetime worker
 `task_id` or null. The `send` action is available when Hangar can admit a
 direct turn. Hangar rechecks it during admission.
 
@@ -29,6 +29,13 @@ The input's Conversation entry exposes `commander_text` alongside the exact
 prepared `text`. The result stays in Conversation and the caller can detach
 after admission. Earlier unprepared chat input takes precedence on the same
 instance.
+
+`GET /instances/{instance_id}/events` opens a server-sent event stream routed
+to the owning Hangar. A `snapshot` event contains the Coding state and the
+bounded live `text` for its turn. Each connection begins with a fresh
+snapshot. When the turn has an `output_entry_id`, read that committed entry
+from Conversation and replace the live text. An `unavailable` event carries
+a standard API error if the owning Hangar could not provide the stream.
 
 ## Task input over the Formation connection
 
