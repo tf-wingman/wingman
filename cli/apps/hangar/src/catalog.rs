@@ -285,9 +285,15 @@ impl Catalog {
     pub fn choices(&self, index: usize) -> Vec<String> {
         let key = self.fields()[index].key;
         if key == "base_group" {
-            return ["wingman", "coordinator", "project_manager", "drone", "direct"]
-                .map(str::to_owned)
-                .to_vec();
+            return [
+                "wingman",
+                "coordinator",
+                "project_manager",
+                "drone",
+                "direct",
+            ]
+            .map(str::to_owned)
+            .to_vec();
         }
         let mut options = BTreeSet::new();
         let connector = self.draft["connector"].as_str().unwrap_or("");
