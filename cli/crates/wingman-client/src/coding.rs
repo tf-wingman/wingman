@@ -30,6 +30,28 @@ pub struct TurnReceipt {
     pub error_code: Option<String>,
     pub stop_reason: Option<String>,
     pub created_at: String,
+    pub project_launch: Option<ProjectLaunch>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ProjectLaunch {
+    pub project_id: String,
+    pub name: String,
+    pub request_id: Option<String>,
+    pub delegation_state: Option<String>,
+    pub delegation_error: Option<String>,
+}
+
+impl ProjectLaunch {
+    pub fn delegation_status(&self) -> String {
+        let state = self.delegation_state.as_deref().unwrap_or("none");
+        let mut status = format!("Manager request · {}", state.replace('_', " "));
+        if let Some(error) = &self.delegation_error {
+            status.push_str(" · ");
+            status.push_str(&error.replace('_', " "));
+        }
+        status
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

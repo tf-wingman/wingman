@@ -6,6 +6,7 @@ use ratatui::{
     text::Line,
     widgets::{Block, Clear, List, ListItem, Paragraph},
 };
+use wingman_client::api::web_link;
 use wingman_terminal::{
     form::{Form, FormAction},
     reader::Reader,
@@ -318,6 +319,24 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
                 None => format!("Turn {state}"),
             };
             heading.push(Line::from(cell(&status, width)));
+            if let Some(project) = &turn.project_launch {
+                let url = web_link(
+                    app.meta.as_ref(),
+                    "formation",
+                    &["projects", &project.project_id],
+                    &[],
+                );
+                let id = url
+                    .as_ref()
+                    .map_or(project.project_id.as_str(), |url| url.as_str());
+                for row in [
+                    format!("Project created · {}", project.name),
+                    id.into(),
+                    project.delegation_status(),
+                ] {
+                    heading.push(Line::from(cell(&row, width)));
+                }
+            }
         }
     }
     if app.reading {

@@ -5,7 +5,7 @@ use super::*;
 use std::{collections::HashMap, time::Duration};
 use wingman_client::{
     api::ApiFailure,
-    coding::{Attachment, CodingState, PendingInput, TurnReceipt, upload},
+    coding::{Attachment, CodingState, PendingInput, ProjectLaunch, TurnReceipt, upload},
 };
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -33,6 +33,8 @@ pub(super) struct Composer {
     attach: gtk::Button,
     clear_files: gtk::Button,
     status: gtk::Label,
+    project_receipt: gtk::Box,
+    displayed_project: RefCell<Option<ProjectLaunch>>,
     attachments: gtk::Label,
     managed: managed::Managed,
     drafts: RefCell<HashMap<Target, Draft>>,
@@ -65,6 +67,7 @@ impl Composer {
         let attach = gtk::Button::with_label("Attach file");
         let clear_files = gtk::Button::with_label("Clear attachments");
         let status = text("");
+        let project_receipt = gtk::Box::new(gtk::Orientation::Vertical, 3);
         let attachments = text("");
         let managed = managed::Managed::new();
         let live = live::Live::new();
@@ -72,6 +75,7 @@ impl Composer {
         container.append(&live.activity);
         container.append(&live.decisions);
         container.append(&status);
+        container.append(&project_receipt);
         container.append(&frame);
         container.append(&attachments);
         container.append(&buttons(&[
@@ -90,6 +94,8 @@ impl Composer {
             attach,
             clear_files,
             status,
+            project_receipt,
+            displayed_project: RefCell::default(),
             attachments,
             managed,
             drafts: RefCell::default(),
@@ -303,6 +309,12 @@ impl Desktop {
             (String::new(), false)
         };
         set_status(&self.coding.status, &status, error);
+        self.render_project_receipt(
+            state
+                .as_ref()
+                .and_then(|state| state.turn.as_ref())
+                .and_then(|turn| turn.project_launch.as_ref()),
+        );
         self.render_live_controls(state.as_ref(), target.as_ref());
         self.render_managed();
         let files = draft
@@ -346,6 +358,32 @@ impl Desktop {
         self.coding
             .clear_files
             .set_sensitive(!pending && !uploading && managed.is_none_or(|locked| !locked));
+    }
+
+    fn render_project_receipt(&self, project: Option<&ProjectLaunch>) {
+        let mut previous = self.coding.displayed_project.borrow_mut();
+        if previous.as_ref() == project {
+            return;
+        }
+        *previous = project.cloned();
+        let receipt = &self.coding.project_receipt;
+        while let Some(child) = receipt.first_child() {
+            receipt.remove(&child);
+        }
+        if let Some(project) = project {
+            let url = web_link(
+                self.meta.borrow().as_ref(),
+                "formation",
+                &["projects", &project.project_id],
+                &[],
+            );
+            receipt.append(&reference_row(
+                &format!("Project created · {}", project.name),
+                &project.project_id,
+                url,
+            ));
+            receipt.append(&text(&project.delegation_status()));
+        }
     }
 
     fn send_input(self: &Rc<Self>) {
