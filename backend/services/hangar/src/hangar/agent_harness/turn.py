@@ -37,7 +37,8 @@ async def read(connection, request_id, node_id):
         await connection.execute(
             "SELECT t.*,s.code AS state,v.id AS conversation_id,i.text AS prompt,i.commander_text,"
             "i.task_id,i.dispatch_id,i.source_message_id,d.operation AS delivery_operation,"
-            "a.workspace,a.node_id,b.provider_thread_ref,b.connector_id,o.text AS output "
+            "a.workspace,a.node_id,b.provider_thread_ref,b.connector_id,o.text AS output,"
+            "to_jsonb(p) - 'actor_key' - 'idempotency_key' AS project_launch "
             "FROM hangar.thread_turn t JOIN hangar.turn_state s ON s.id=t.state_id "
             "JOIN hangar.agent_instance a ON a.id=t.instance_id "
             "JOIN hangar.conversation v ON v.instance_id=a.id "
@@ -45,6 +46,9 @@ async def read(connection, request_id, node_id):
             "LEFT JOIN hangar.task_delivery d ON d.dispatch_id=i.dispatch_id "
             "LEFT JOIN hangar.thread_binding b ON b.instance_id=a.id "
             "LEFT JOIN hangar.conversation_entry o ON o.id=t.output_entry_id "
+            "LEFT JOIN formation.coding_project_launch p ON i.commander_text IS NOT NULL "
+            "AND a.base_group_id IN (1,2) AND p.actor_key='agent:' || a.id::text "
+            "AND p.idempotency_key='coding:' || t.request_id::text "
             "WHERE t.request_id=%s AND a.node_id=%s",
             (request_id, node_id),
         )
@@ -186,6 +190,12 @@ async def accept_commander_text(
                                     request.instance_id,
                                     user_facing=not request.coding_client,
                                     source_message_id=request.source_message_id,
+                                    project_turn=(
+                                        request.request_id
+                                        if request.coding_client
+                                        and instance["base_group_id"] in (1, 2)
+                                        else None
+                                    ),
                                 ),
                                 source_guidance(
                                     settings, request.instance_id, request.source_message_id

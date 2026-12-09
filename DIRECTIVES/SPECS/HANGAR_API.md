@@ -39,6 +39,15 @@ The state is `requested`, `delivered`, `target_finished`, `unsupported` or
 `uncertain`. Recover a lost control response by repeating the same request.
 An interrupt request is distinct from the turn's final stop reason.
 
+For Wingman and Coordinator Coding turns, Hangar provides a stable Formation
+`Idempotency-Key` based on the turn ID. The agent uses that key for the
+Project creation command and for the first request to its Project Manager.
+Formation scopes the two receipts by actor and operation. The turn's optional
+`project_launch` carries the committed Project ID and name, plus the linked
+request ID, delegation state and error when a request was accepted. The
+Project receipt stays visible if delegation fails or a request was never
+accepted.
+
 Coding state and live snapshots include recent `requests` for the current
 turn. A request contains `id`, `request_id`, `question_entry_id`, `prompt`
 with `title`, `detail`, `choices: [{id,label}]` and `allow_text`, `closed`, nullable

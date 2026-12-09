@@ -3,7 +3,9 @@
 from wingman_wire.database import canonical
 
 
-def service_guidance(settings, instance_id, *, user_facing=False, source_message_id=None):
+def service_guidance(
+    settings, instance_id, *, user_facing=False, source_message_id=None, project_turn=None
+):
     services = {
         name: {"api": value.rstrip("/"), "openapi": value.rstrip("/") + "/openapi.json"}
         for name, value in (
@@ -26,6 +28,15 @@ def service_guidance(settings, instance_id, *, user_facing=False, source_message
         "Inspect its OpenAPI for request fields and required headers. "
         "Do not write service database tables directly."
     )
+    if project_turn is not None and settings.formation_url:
+        text += (
+            "\nFor a request to create a Project, use "
+            f"Idempotency-Key: coding:{project_turn} for POST /projects. "
+            "If the Commander also requests managed work, submit the first request with "
+            "POST /projects/{project_id}/requests and the same key. "
+            "Use your own actor in both commands. Repeat the exact request with the same "
+            "key if the response is lost. Report the Project and any delegation failure separately."
+        )
     if user_facing and settings.https_base:
         example = {
             "actor": actor,

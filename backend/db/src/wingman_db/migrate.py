@@ -96,6 +96,7 @@ def grant_service_role(dsn: str, schema: str, role: str) -> None:
                 ("formation", "worker_dispatch"),
                 ("formation", "follower_notice"),
                 ("formation", "manager_request"),
+                ("formation", "coding_project_launch"),
             ],
         }
         for owner, name in projections.get(schema, []):

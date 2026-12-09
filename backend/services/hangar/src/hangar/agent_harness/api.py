@@ -31,6 +31,14 @@ class CodingInput(WireModel):
         return self
 
 
+class ProjectLaunch(WireModel):
+    project_id: UUID
+    name: str
+    request_id: UUID | None
+    delegation_state: str | None
+    delegation_error: str | None
+
+
 class TurnReceipt(WireModel):
     request_id: UUID
     instance_id: UUID
@@ -41,6 +49,7 @@ class TurnReceipt(WireModel):
     error_code: str | None
     stop_reason: str | None
     created_at: datetime
+    project_launch: ProjectLaunch | None = None
 
     @classmethod
     def from_turn(cls, turn):

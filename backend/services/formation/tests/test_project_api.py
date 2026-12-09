@@ -4,9 +4,87 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import psycopg
+from hangar.agent_harness.turn import CommanderText, accept_commander_text, read
 from hangar.task_delivery.project_request import accept
 from wingman_wire.database import Database
 from wingman_wire.protocol import ProjectRequest
+
+
+async def test_coding_turn_shows_the_committed_project_and_its_own_delegation(
+    formation_client, project_agents
+):
+    client, agents = formation_client, project_agents
+    turn = uuid4()
+    key = {"Idempotency-Key": f"coding:{turn}"}
+    settings = agents.settings.model_copy(
+        update={"formation_url": "https://formation.example/api/v1"}
+    )
+    db = Database(settings)
+    await db.open()
+    try:
+
+        async def launch():
+            async with db.transaction() as connection:
+                row = await read(connection, turn, agents.settings.node_id)
+                return row["project_launch"]
+
+        saved = await accept_commander_text(
+            db,
+            settings,
+            CommanderText(
+                request_id=turn,
+                instance_id=agents.creator,
+                text="Create a project and ask its manager to plan the work.",
+                coding_client=True,
+            ),
+        )
+        creator = agents.payload["actor"]
+        assert await launch() is None
+        assert key["Idempotency-Key"] in saved["prompt"]
+        created = client.post("/api/v1/projects", json=agents.payload, headers=key)
+        assert created.status_code == 201, created.text
+        assert client.post("/api/v1/projects", json=agents.payload, headers=key).json() == (
+            created.json()
+        )
+        project = await launch()
+        assert project == {
+            "project_id": str(agents.project_id),
+            "name": agents.payload["name"],
+            "request_id": None,
+            "delegation_state": None,
+            "delegation_error": None,
+        }
+        path = f"/api/v1/projects/{agents.project_id}/requests"
+        request = {"payload": {"comment": "Plan the work", "attachments": []}}
+        unrelated = client.post(path, json=request | {"actor": {"kind": "commander"}}, headers=key)
+        assert unrelated.status_code == 202, unrelated.text
+        assert await launch() == project
+        related = client.post(path, json=request | {"actor": creator}, headers=key)
+        assert related.status_code == 202, related.text
+        assert await launch() == project | {
+            "request_id": related.json()["request_id"],
+            "delegation_state": "queued",
+        }
+        async with db.transaction() as connection:
+            command = await connection.execute(
+                "SELECT body FROM formation.manager_request WHERE id=%s",
+                (related.json()["request_id"],),
+            )
+            frame = ProjectRequest.model_validate((await command.fetchone())["body"])
+        await accept(db, settings, frame)
+        async with db.transaction() as connection:
+            await connection.execute(
+                "UPDATE hangar.thread_turn SET state_id=5, error_code='provider_thread_missing' "
+                "WHERE request_id=%s",
+                (frame.request_id,),
+            )
+        assert await launch() == project | {
+            "request_id": related.json()["request_id"],
+            "delegation_state": "rejected",
+            "delegation_error": "provider_thread_missing",
+        }
+    finally:
+        await db.pool.close()
 
 
 def test_project_create_read_and_duplicate_request(formation_client, project_agents, database):
