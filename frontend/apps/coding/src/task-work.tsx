@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { type Api, Dialog, ErrorNotice, type Reference } from "@wingman/ui";
+import { AttachmentList, AttachmentPicker } from "./attachment-fields";
+import { useAttachmentUpload, type useConfiguredService } from "./coding-api";
 import {
   commander,
   FormationLink,
@@ -9,7 +11,7 @@ import {
   useFormationPage,
   useFormationWrite,
 } from "./formation";
-import { words } from "./models";
+import { type Attachment, words } from "./models";
 
 type Interruption = { entry_id: string };
 type Task = {
@@ -29,7 +31,7 @@ type Question = {
 };
 type TaskReceipt = { task_id: string; entry_id: string; status: string };
 type TaskInput = {
-  payload?: { comment: string };
+  payload?: { comment: string; attachments: Attachment[] };
   links?: { question_entry_id?: string };
 };
 type TaskChange = {
@@ -40,9 +42,18 @@ type TaskChange = {
 };
 const terminal = ["done", "failed", "blocked", "cancelled"];
 
-export function TaskWork({ api, id }: { api: Api; id: string }) {
+export function TaskWork({
+  api,
+  id,
+  files,
+}: {
+  api: Api;
+  id: string;
+  files: ReturnType<typeof useConfiguredService>;
+}) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [comment, setComment] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [question, selectQuestion] = useState("");
   const [change, confirm] = useState<TaskChange | null>(null);
   const path = `tasks/${id}`;
@@ -68,6 +79,7 @@ export function TaskWork({ api, id }: { api: Api; id: string }) {
       if (submission.path.endsWith("/entries")) {
         const original = submission.body as TaskInput;
         setComment(receipt ? "" : (original.payload?.comment ?? ""));
+        setAttachments(receipt ? [] : (original.payload?.attachments ?? []));
         selectQuestion(
           receipt ? "" : (original.links?.question_entry_id ?? ""),
         );
@@ -89,7 +101,11 @@ export function TaskWork({ api, id }: { api: Api; id: string }) {
           record.stop?.state === "confirmed"
         ? record.stop.entry_id
         : undefined;
+  const upload = useAttachmentUpload(files.api, (file) =>
+    setAttachments((previous) => [...previous, file]),
+  );
   const locked = write.busy || !!write.pending;
+  const empty = !comment.trim() && !attachments.length;
   const pendingEntry = write.pending?.body as TaskInput | undefined;
   const selected = pendingEntry?.links?.question_entry_id ?? question;
   const currentQuestion = questions.data?.items.some(
@@ -166,7 +182,8 @@ export function TaskWork({ api, id }: { api: Api; id: string }) {
                   event.preventDefault();
                   if (
                     locked ||
-                    !comment.trim() ||
+                    upload.isPending ||
+                    empty ||
                     (selected && !currentQuestion)
                   )
                     return;
@@ -175,7 +192,7 @@ export function TaskWork({ api, id }: { api: Api; id: string }) {
                     body: {
                       actor: commander,
                       kind: selected ? "answer" : "comment",
-                      payload: { comment, attachments: [] },
+                      payload: { comment, attachments },
                       links: selected ? { question_entry_id: selected } : {},
                     },
                   });
@@ -237,12 +254,28 @@ export function TaskWork({ api, id }: { api: Api; id: string }) {
                     onChange={(event) => setComment(event.target.value)}
                   />
                 </label>
+                <AttachmentList
+                  attachments={pendingEntry?.payload?.attachments ?? attachments}
+                  disabled={locked}
+                  remove={(index) =>
+                    setAttachments((previous) =>
+                      previous.filter((_, position) => position !== index),
+                    )
+                  }
+                />
                 <div className="coding-composer-actions">
+                  {files.api && (
+                    <AttachmentPicker
+                      disabled={locked || attachments.length >= 32}
+                      upload={upload}
+                    />
+                  )}
                   <button
                     className="primary"
                     disabled={
                       locked ||
-                      !comment.trim() ||
+                      upload.isPending ||
+                      empty ||
                       (!!selected && !currentQuestion)
                     }
                   >
@@ -250,6 +283,8 @@ export function TaskWork({ api, id }: { api: Api; id: string }) {
                   </button>
                 </div>
               </form>
+              {upload.error && <p role="alert">{upload.error.message}</p>}
+              <ErrorNotice error={files.error} retry={() => files.retry()} />
               <div className="coding-page-controls">
                 {record.status !== "stopped_by_user" && (
                   <button disabled={locked} onClick={() => changeTask("Stop")}>

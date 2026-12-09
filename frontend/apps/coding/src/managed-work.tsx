@@ -48,5 +48,5 @@ export function ManagedWork({
         files={files}
       />
     );
-  return <TaskWork key={id} api={formation.api} id={id} />;
+  return <TaskWork key={id} api={formation.api} id={id} files={files} />;
 }

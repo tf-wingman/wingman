@@ -31,13 +31,14 @@ const worker = {
   base_group: "drone",
 };
 
-async function configure(page: Page, withFormation = true) {
+async function configure(page: Page, withFormation = true, fileStoreApiBase?: string) {
   await page.route("**/coding/config.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
       body: `window.WINGMAN_CONFIG = ${JSON.stringify({
         apiBase: hangar,
         formationApiBase: withFormation ? formationApiBase : undefined,
+        fileStoreApiBase,
       })};`,
     }),
   );
@@ -231,7 +232,22 @@ test("recovers the project request and renders its recorded manager and Task", a
 test("addresses a Task question exactly and confirms stop before explicit resume", async ({
   page,
 }) => {
-  await configure(page);
+  const files = "https://files.example/api/v1";
+  const attachment = {
+    filename: "proof.txt",
+    hash: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  };
+  await configure(page, true, files);
+  await page.route(`${files}/**`, (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/meta")) {
+      return route.fulfill({ json: { service: "file_store", api_major: 1 } });
+    }
+    expect(request.url()).toBe(`${files}/files/${attachment.hash}/content`);
+    expect(request.method()).toBe("PUT");
+    expect(request.postData()).toBe("abc");
+    return route.fulfill({ status: 201, json: { hash: attachment.hash } });
+  });
   const answerId = "7c4c2454-08fc-4ad2-b764-41c643e4af3c";
   const stopId = "f84f16a0-eb62-4c2f-a695-c74ccf07620c";
   let phase = "testing";
@@ -316,6 +332,12 @@ test("addresses a Task question exactly and confirms stop before explicit resume
   await work
     .getByRole("textbox", { name: "Task message" })
     .fill("Use the Arch package.");
+  await work.getByLabel("Attach file").setInputFiles({
+    name: attachment.filename,
+    mimeType: "text/plain",
+    buffer: Buffer.from("abc"),
+  });
+  await expect(work.getByRole("button", { name: "Remove proof.txt" })).toBeVisible();
   await work.getByRole("button", { name: "Answer task question" }).click();
   await expect(work.getByRole("textbox", { name: "Task message" })).toHaveValue(
     "",
@@ -327,7 +349,7 @@ test("addresses a Task question exactly and confirms stop before explicit resume
     body: {
       actor: { kind: "commander" },
       kind: "answer",
-      payload: { comment: "Use the Arch package.", attachments: [] },
+      payload: { comment: "Use the Arch package.", attachments: [attachment] },
       links: { question_entry_id: answerId },
     },
   });
