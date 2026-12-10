@@ -2,7 +2,7 @@
 
 Deliver one fleet-wide coding workspace as a TypeScript webapp, a native Rust Linux desktop app and a native Rust Linux terminal client. Each addresses an Agent Instance by its Wingman ID through the Wingman APIs. Only the owning Hangar node communicates with the native coding tool. A Commander can start a turn in one client, answer a pending approval in another and read the committed result in the third.
 
-The [Coding workspace redesign](CODING_CLIENTS_UX.md) covers the OpenCode visual comparison, turn activity, native interactions and cross-client UX acceptance.
+The [Coding client layout plan](CODING_CLIENTS_LAYOUT.md) defines the current startup, CLI session and Desktop Inbox targets. The [earlier workspace redesign](CODING_CLIENTS_UX.md) records turn activity, native interactions and cross-client workflows.
 
 ## Starting point
 
@@ -56,7 +56,7 @@ Formation enforces immutable worker roles, lifetime Task binding, scope and hand
 
 Share wire examples and fixtures across all three clients. As the two Rust apps need the same HTTPS, profile, recovery or stream code, put that code in a renderer-independent crate. Start with the existing `wingman-terminal` implementations and preserve their callers.
 
-Both native clients load the configured service URLs and CA settings from `wingman/clients.toml` under the user's config directory. Preserve the existing endpoint override order and keep Coding appearance preferences separate from the administrative clients. The webapp uses runtime configuration and the saved browser endpoint. Validate service kind and API major before enabling operations. Starting any configured client should open the fleet view without an API URL prompt. [Existing native profiles](../../cli/README.md#install-and-connect) · [Web configuration](../../frontend/README.md)
+Both native clients load the configured service URLs and CA settings from `wingman/clients.toml` under the user's config directory. Preserve the existing endpoint override order and keep Coding appearance preferences separate from the administrative clients. The webapp uses runtime configuration and the saved browser endpoint. Validate service kind and API major before enabling operations. A configured launch opens the Coding workspace using the thread-selection order in the layout plan. The fleet is reachable through the graphical Inbox or terminal thread switcher. [Existing native profiles](../../cli/README.md#install-and-connect) · [Web configuration](../../frontend/README.md)
 
 ## Six themes
 
