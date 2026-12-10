@@ -13,6 +13,7 @@ pub struct Instance {
     pub label: String,
     pub node: Reference,
     pub group: Reference,
+    pub template: Option<Reference>,
     #[serde(default)]
     pub base_group: String,
     pub workspace: String,

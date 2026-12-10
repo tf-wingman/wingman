@@ -927,7 +927,7 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
     let content = inset(area, 3, 2);
     let top = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
     frame.render_widget(Block::new().style(editor.base()), top);
-    rule(frame, top, colors.rule, colors.composer);
+    rule(frame, top, colors.rule, palette.background);
     let rows = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
@@ -949,7 +949,10 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
         );
     }
     let metadata = app.current().map(|instance| {
-        let role = cell(model::label(&instance.group), usize::from(content.width));
+        let role = cell(
+            model::label(instance.template.as_ref().unwrap_or(&instance.group)),
+            usize::from(content.width),
+        );
         let effort = if instance.effort.is_empty() {
             String::new()
         } else {
