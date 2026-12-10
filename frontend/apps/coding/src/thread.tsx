@@ -296,17 +296,17 @@ export function Thread({ instance }: { instance: Instance }) {
             }
           />
           <div className="coding-composer-actions">
+            {files.api && (
+              <AttachmentPicker
+                disabled={pending || draft.attachments.length >= 32}
+                upload={attach}
+              />
+            )}
             {["codex", "opencode"].includes(instance.connector) && (
               <ThreadSettings
                 instance={instance}
                 disabled={!canSend || pending || send.isPending}
                 focusEditor={() => editor.current?.focus()}
-              />
-            )}
-            {files.api && (
-              <AttachmentPicker
-                disabled={pending || draft.attachments.length >= 32}
-                upload={attach}
               />
             )}
             <button

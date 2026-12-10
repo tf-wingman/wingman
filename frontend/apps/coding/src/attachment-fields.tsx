@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { Attachment } from "./models";
 import type { useAttachmentUpload } from "./coding-api";
 
@@ -36,18 +37,29 @@ export function AttachmentPicker({
   disabled: boolean;
   upload: ReturnType<typeof useAttachmentUpload>;
 }) {
+  const picker = useRef<HTMLInputElement>(null);
+  const locked = disabled || upload.isPending;
   return (
-    <label>
-      Attach file
+    <div className="coding-attachment-picker">
+      <button
+        type="button"
+        disabled={locked}
+        onClick={() => picker.current?.click()}
+      >
+        {upload.isPending ? "Uploading…" : "Attach file"}
+      </button>
       <input
+        ref={picker}
         type="file"
-        disabled={disabled || upload.isPending}
+        aria-label="Attach file"
+        hidden
+        disabled={locked}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           if (file) upload.mutate(file);
           event.currentTarget.value = "";
         }}
       />
-    </label>
+    </div>
   );
 }

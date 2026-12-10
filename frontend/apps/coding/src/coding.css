@@ -876,3 +876,14 @@
 .coding-markdown .coding-file-link code {
   background: transparent;
 }
+
+.coding-composer-actions .coding-attachment-picker button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.coding-composer-actions .coding-attachment-picker button:hover {
+  color: var(--accent);
+}
