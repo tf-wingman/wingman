@@ -12,6 +12,7 @@ export type Instance = {
   model: string;
   effort: string;
   status: string;
+  waiting_for_decision?: boolean;
   reachability: string;
   conversation_id: string | null;
   ended_at: string | null;

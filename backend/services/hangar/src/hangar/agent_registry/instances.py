@@ -46,6 +46,7 @@ class InstanceView(WireModel):
     model: str
     effort: str
     status: InstanceStatus
+    waiting_for_decision: bool = False
     revision: int
     observed_at: datetime | None
     reachability: Literal["never_seen", "reachable", "stale", "offline"]
@@ -86,7 +87,11 @@ class InstanceDirectory:
                     "t.revision AS template_revision,h.harness_id,h.name AS harness_name,"
                     "h.revision AS harness_revision,c.code AS connector,s.code AS status,"
                     "b.code AS base_group,x.provider_thread_ref,v.id AS conversation_id,"
-                    "o.observed_at AS node_observed_at,r.code AS reachability "
+                    "o.observed_at AS node_observed_at,r.code AS reachability,"
+                    "EXISTS (SELECT 1 FROM hangar.thread_turn pending "
+                    "JOIN hangar.coding_request req ON req.turn_id=pending.id "
+                    "WHERE pending.instance_id=a.id AND pending.state_id IN (1,2) "
+                    "AND req.closed_at IS NULL) AS waiting_for_decision "
                     "FROM hangar.agent_instance a JOIN hangar.node n ON n.id=a.node_id "
                     "JOIN hangar.agent_group_revision g ON g.id=a.group_revision_id "
                     "JOIN hangar.agent_template_revision t ON t.id=a.template_revision_id "
@@ -138,6 +143,7 @@ class InstanceDirectory:
                     model=row["model"],
                     effort=row["effort"],
                     status=row["status"],
+                    waiting_for_decision=row["waiting_for_decision"],
                     revision=row["revision"],
                     observed_at=row["observed_at"],
                     reachability=reachability,

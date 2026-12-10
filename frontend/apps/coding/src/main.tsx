@@ -173,12 +173,16 @@ function Fleet() {
               >
                 <span className="coding-instance-name">
                   {instance.label}
-                  {instance.status !== "idle" && (
+                  {(instance.waiting_for_decision ||
+                    instance.status !== "idle") && (
                     <span
                       className="coding-state"
                       data-status={instance.status}
                     >
-                      {words(instance.status)}
+                      {instance.waiting_for_decision &&
+                      instance.reachability !== "offline"
+                        ? "Decision needed"
+                        : words(instance.status)}
                     </span>
                   )}
                 </span>

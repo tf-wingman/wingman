@@ -21,6 +21,8 @@ pub struct Instance {
     #[serde(default)]
     pub effort: String,
     pub status: String,
+    #[serde(default)]
+    pub waiting_for_decision: bool,
     pub reachability: String,
     pub project_id: Option<String>,
     pub conversation_id: Option<String>,

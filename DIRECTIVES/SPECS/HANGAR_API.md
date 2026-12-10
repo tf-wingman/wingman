@@ -5,6 +5,7 @@
 `GET /instances` accepts `lifecycle=open` or `lifecycle=ended` along with the other
 instance filters. Open instances include idle, provisioning and unreachable instances.
 The lifecycle filter is part of the snapshot scope and travels with each page request.
+An instance with a pending provider request exposes `waiting_for_decision`.
 
 ## Coding turn admission
 

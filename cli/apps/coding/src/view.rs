@@ -225,6 +225,8 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         let items = page.items.iter().map(|i| {
             let caption = if i.reachability == "offline" {
                 format!("{} · Offline", i.label)
+            } else if i.waiting_for_decision {
+                format!("{} · Decision needed", i.label)
             } else if i.status != "idle" {
                 format!("{} · {}", i.label, i.status)
             } else {

@@ -88,6 +88,8 @@ struct Instance {
     #[serde(default)]
     effort: String,
     status: String,
+    #[serde(default)]
+    waiting_for_decision: bool,
     reachability: String,
     project_id: Option<String>,
     conversation_id: Option<String>,
@@ -1003,6 +1005,8 @@ fn instance_row(instance: &Instance) -> gtk::Button {
     let mut description = format!("{host} · {}", tool_name(&instance.connector));
     if instance.reachability == "offline" {
         description.push_str(" · Offline");
+    } else if instance.waiting_for_decision {
+        description.push_str(" · Decision needed");
     } else if instance.status != "idle" {
         description.push_str(" · ");
         description.push_str(&instance.status);
