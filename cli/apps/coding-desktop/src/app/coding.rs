@@ -263,6 +263,15 @@ impl Desktop {
         }
     }
 
+    pub(super) fn queue_editor_focus(self: &Rc<Self>) {
+        let app = Rc::downgrade(self);
+        gtk::glib::idle_add_local_once(move || {
+            if let Some(app) = app.upgrade() {
+                app.focus_editor();
+            }
+        });
+    }
+
     pub(super) fn open_composer(self: &Rc<Self>) {
         self.coding.request.cancel();
         self.reset_live();

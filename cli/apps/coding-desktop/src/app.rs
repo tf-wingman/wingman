@@ -424,7 +424,7 @@ impl Desktop {
         details.connect_closed(move |_| {
             if let Some(app) = app.upgrade() {
                 app.instance_details.set_visible(false);
-                app.focus_editor();
+                app.queue_editor_focus();
             }
         });
         desktop

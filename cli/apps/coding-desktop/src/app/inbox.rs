@@ -193,10 +193,27 @@ impl Desktop {
                 app.next_page.emit_clicked();
             }
         });
+        let sidebar_keys = gtk::EventControllerKey::new();
+        let split = self.split.downgrade();
+        sidebar_keys.connect_key_pressed(move |_, key, _, _| {
+            if key == gtk::gdk::Key::Escape
+                && let Some(split) = split.upgrade()
+                && split.is_collapsed()
+                && split.shows_sidebar()
+            {
+                split.set_show_sidebar(false);
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        self.split.add_controller(sidebar_keys);
         let app = Rc::downgrade(self);
-        self.inbox.menu.connect_closed(move |_| {
-            if let Some(app) = app.upgrade() {
-                app.focus_editor();
+        self.split.connect_show_sidebar_notify(move |split| {
+            if split.is_collapsed()
+                && !split.shows_sidebar()
+                && let Some(app) = app.upgrade()
+            {
+                app.queue_editor_focus();
             }
         });
         self.window.connect_close_request({
