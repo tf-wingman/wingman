@@ -68,3 +68,9 @@ These are sampled **flat fills**, away from borders, shadows and glyphs. Desktop
 3. **Short workflow check.** Use two identically named threads on different nodes, a pending approval, and a long reply scrolled away from the bottom. Switching, resizing or opening a menu must preserve the correct owner, draft and reading position. Run one live turn each with Codex and OpenCode. Smoke-test all six themes. Deliver before/after captures and a short menu/sidebar recording for the Commander's visual review.
 
 Implement this pass entirely in the three existing clients using their current Wingman APIs and configuration.
+
+## Ownership and handback
+
+Use one owner per surface. The [CLI checklist](coding-inbox/cli.md), [web checklist](coding-inbox/web.md) and [GTK checklist](coding-inbox/desktop.md) specify their files, interactions, captures and acceptance checks. Each owner works through their brief and reports once on completion or when a decision is needed.
+
+The integration owner maintains the shared transcript behavior, runs one real Codex and one real OpenCode turn, checks the installed clients and systemd-served webapp, and publishes the [acceptance evidence](../AUDITS/CODING_CLIENTS_ACCEPTANCE.md). New visual findings go into the owning checklist. Final captures and measured exceptions belong in the acceptance record.
