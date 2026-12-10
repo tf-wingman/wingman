@@ -91,6 +91,11 @@
   padding: 6px 8px;
 }
 .coding-history .coding-markdown th {
+  text-transform: none;
+  font-size: inherit;
+  letter-spacing: normal;
+  white-space: normal;
+  background: transparent;
   color: var(--muted);
   font-weight: 500;
 }
