@@ -176,16 +176,19 @@ impl Desktop {
             let Some(app) = app.upgrade() else {
                 return;
             };
-            let query = app.inbox.search.text().to_lowercase();
-            let id = app
-                .fleet
-                .borrow()
-                .items
-                .iter()
-                .find(|instance| matches_query(instance, &query))
-                .map(|instance| instance.id.clone());
-            if let Some(id) = id {
-                app.select(&id);
+            let query = app.inbox.search.text().trim().to_lowercase();
+            let instance = {
+                let fleet = app.fleet.borrow();
+                let drafts = app.inbox.draft_instances.borrow();
+                fleet
+                    .items
+                    .iter()
+                    .chain(drafts.values().filter(|_| !app.inbox.ended.get()))
+                    .find(|instance| matches_query(instance, &query))
+                    .cloned()
+            };
+            if let Some(instance) = instance {
+                app.choose_thread(instance);
             } else if app.next_page.is_sensitive() && app.next_page.is_visible() {
                 app.next_page.emit_clicked();
             }
@@ -231,19 +234,18 @@ impl Desktop {
         let draft_ids = self.draft_thread_ids();
         let fleet = self.fleet.borrow();
         let selected = self.selected.borrow();
-        if let Some(instance) = selected
-            .as_ref()
-            .filter(|instance| draft_ids.contains(&instance.id))
         {
-            inbox
-                .draft_instances
-                .borrow_mut()
-                .insert(instance.id.clone(), instance.clone());
+            let mut drafts = inbox.draft_instances.borrow_mut();
+            drafts.retain(|id, _| draft_ids.contains(id));
+            for instance in fleet
+                .items
+                .iter()
+                .chain(selected.iter())
+                .filter(|instance| draft_ids.contains(&instance.id))
+            {
+                drafts.insert(instance.id.clone(), instance.clone());
+            }
         }
-        inbox
-            .draft_instances
-            .borrow_mut()
-            .retain(|id, _| draft_ids.contains(id));
         inbox.draft_ids.replace(draft_ids.clone());
         let draft_instances = inbox.draft_instances.borrow();
         let query = inbox.search.text().trim().to_lowercase();
@@ -330,23 +332,25 @@ impl Desktop {
             button.add_css_class("current");
         }
         let selected = instance.clone();
-        self.on_click(&button, move |app| {
-            app.restore_request.cancel();
-            if app
-                .selected
-                .borrow()
-                .as_ref()
-                .is_some_and(|instance| instance.id == selected.id)
-            {
-                if app.split.is_collapsed() {
-                    app.split.set_show_sidebar(false);
-                }
-                app.focus_editor();
-            } else {
-                app.open_instance(selected.clone());
-            }
-        });
+        self.on_click(&button, move |app| app.choose_thread(selected.clone()));
         panel.append(&button);
+    }
+
+    fn choose_thread(self: &Rc<Self>, selected: Instance) {
+        self.restore_request.cancel();
+        if self
+            .selected
+            .borrow()
+            .as_ref()
+            .is_some_and(|instance| instance.id == selected.id)
+        {
+            if self.split.is_collapsed() {
+                self.split.set_show_sidebar(false);
+            }
+            self.focus_editor();
+        } else {
+            self.open_instance(selected);
+        }
     }
 
     fn thread_path(&self) -> Option<PathBuf> {

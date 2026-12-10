@@ -686,16 +686,6 @@ impl Desktop {
         self.refresh.set_sensitive(self.client.borrow().is_some());
     }
 
-    fn select(self: &Rc<Self>, id: &str) {
-        let fleet = self.fleet.borrow();
-        let Some(instance) = fleet.items.iter().find(|instance| instance.id == id) else {
-            return;
-        };
-        let instance = instance.clone();
-        drop(fleet);
-        self.open_instance(instance);
-    }
-
     fn open_instance(self: &Rc<Self>, instance: Instance) {
         self.save_draft();
         self.save_reading_position();
@@ -1068,7 +1058,6 @@ fn entry_widget(entry: &Entry, meta: Option<&Meta>, work: Option<Rc<work::WorkRo
     if entry.prompt() {
         let message = text(entry.content());
         message.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
-        message.set_max_width_chars(61);
         message.set_selectable(true);
         let bubble_row = gtk::Box::new(gtk::Orientation::Horizontal, 3);
         bubble_row.append(&message);
@@ -1094,7 +1083,13 @@ fn entry_widget(entry: &Entry, meta: Option<&Meta>, work: Option<Rc<work::WorkRo
             button.update_property(&[gtk::accessible::Property::Label("Prepared input")]);
             bubble_row.append(&button);
         }
-        panel.append(&bubble_row);
+        panel.append(
+            &adw::Clamp::builder()
+                .maximum_size(546)
+                .tightening_threshold(546)
+                .child(&bubble_row)
+                .build(),
+        );
     } else {
         reply::append_entry_content(&panel, entry, work);
     }

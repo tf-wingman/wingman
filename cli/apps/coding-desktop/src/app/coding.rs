@@ -8,6 +8,8 @@ use wingman_client::{
     coding::{Attachment, CodingState, PendingInput, ProjectLaunch, TurnReceipt, upload},
 };
 
+const EDITOR_BASE_HEIGHT: i32 = 28;
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct Target {
     endpoint: String,
@@ -69,9 +71,10 @@ impl Composer {
         placeholder.set_can_target(false);
         placeholder.add_css_class("muted");
         let frame = gtk::ScrolledWindow::builder()
-            .min_content_height(39)
+            .min_content_height(EDITOR_BASE_HEIGHT)
             .max_content_height(145)
             .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::External)
             .child(&input)
             .build();
         let editor = gtk::Overlay::new();
@@ -436,7 +439,7 @@ impl Desktop {
         let lines = self.coding.input.buffer().line_count().clamp(1, 6);
         self.coding
             .input_scroll
-            .set_min_content_height(39 + 21 * (lines - 1));
+            .set_min_content_height(EDITOR_BASE_HEIGHT + 21 * (lines - 1));
         self.coding.surface.set_visible(show_editor);
         self.coding.input_frame.set_visible(show_editor);
         self.coding
