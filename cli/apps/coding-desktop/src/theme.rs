@@ -75,8 +75,13 @@ pub fn apply(provider: &gtk::CssProvider, index: u32) {
         .coding .row-title {{ font-weight: 600; }}
         .coding .muted {{ color: {muted}; }}
         .coding .coding-error {{ color: {error}; }}
+        .coding .coding-added {{ color: {good}; }}
+        .coding .coding-work {{ margin: 2px 0 8px 0; }}
+        .coding .coding-work > box {{ padding: 4px 8px 4px 10px; }}
+        .coding .coding-excerpt {{ padding: 8px 12px; background: {background}; }}
+        .coding .conversation label {{ line-height: 1.25; }}
         .coding .conversation-entry {{ padding: 8px 4px; }}
-        .coding .conversation-prompt {{ background: {selection}; border-radius: 12px 12px 3px 12px; padding: 10px 14px; margin: 8px 0 12px 30px; }}
+        .coding .conversation-prompt {{ background: {background}; border-radius: 12px; padding: 10px 14px; margin: 8px 0 12px 30px; }}
         .coding .coding-input, .coding .coding-input textview {{ background: {background}; border-radius: 9px; }}
         .coding .conversation expander {{ padding: 3px 0; }}
         .coding .fleet-item {{ padding: 0; }}
@@ -90,6 +95,7 @@ pub fn apply(provider: &gtk::CssProvider, index: u32) {
         accent = colors.accent,
         muted = colors.muted,
         error = colors.bad,
+        good = colors.good,
         selection = colors.selection,
     ));
 }

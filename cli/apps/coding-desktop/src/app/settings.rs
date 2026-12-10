@@ -2,7 +2,9 @@ use super::creation::dropdown;
 use super::*;
 use wingman_client::{
     api::ApiFailure,
-    coding::{ModelChoice, Selection, SettingsCommand, model_choices, tool_name, tools},
+    coding::{
+        ModelChoice, Selection, SettingsCommand, model_choices, model_name, tool_name, tools,
+    },
 };
 
 pub(super) struct ModelFields {
@@ -77,14 +79,17 @@ impl ModelFields {
             .offered
             .borrow()
             .iter()
-            .filter(|choice| choice.model.to_lowercase().contains(&search))
+            .filter(|choice| {
+                choice.model.to_lowercase().contains(&search)
+                    || model_name(&choice.model).to_lowercase().contains(&search)
+            })
             .cloned()
             .collect::<Vec<_>>();
         let names = choices
             .iter()
-            .map(|choice| choice.model.as_str())
+            .map(|choice| model_name(&choice.model))
             .collect::<Vec<_>>();
-        let options = gtk::StringList::new(&names);
+        let options = gtk::StringList::new(&names.iter().map(String::as_str).collect::<Vec<_>>());
         let index = choices
             .iter()
             .position(|choice| current.is_some_and(|current| choice.model == current.model))

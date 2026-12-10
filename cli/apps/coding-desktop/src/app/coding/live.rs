@@ -32,13 +32,15 @@ struct DecisionView {
 
 pub(super) struct Live {
     pub activity: gtk::Box,
+    work: gtk::Box,
+    working: gtk::Label,
     pub decisions: gtk::Box,
     pub steer: gtk::Button,
     pub interrupt: gtk::Button,
     pub recover: gtk::Button,
     pub connected: Cell<bool>,
     text: gtk::Label,
-    scroll: gtk::ScrolledWindow,
+    scroll: gtk::Box,
     stream_status: gtk::Label,
     action_status: gtk::Label,
     slot: Request,
@@ -51,27 +53,30 @@ impl Live {
     pub(super) fn new() -> Self {
         let activity = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let decisions = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        let work = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let working = text("");
+        working.add_css_class("muted");
         let live_text = text("");
         live_text.set_selectable(true);
         live_text.update_property(&[gtk::accessible::Property::Label("Live output")]);
-        let scroll = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
-            .max_content_height(155)
-            .child(&live_text)
-            .visible(false)
-            .build();
+        let scroll = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        scroll.append(&live_text);
+        scroll.set_visible(false);
         let stream_status = text("");
         stream_status.add_css_class("muted");
         let action_status = text("");
         activity.append(&stream_status);
         activity.append(&action_status);
+        activity.append(&work);
+        activity.append(&working);
         activity.append(&scroll);
         let steer = gtk::Button::with_label("Steer turn");
         let interrupt = gtk::Button::with_label("Interrupt turn");
         let recover = gtk::Button::with_label("Recover action");
         Self {
             activity,
+            work,
+            working,
             decisions,
             steer,
             interrupt,
@@ -103,6 +108,8 @@ impl Desktop {
         live.rendered.take();
         live.scroll.set_visible(false);
         live.text.set_text("");
+        clear(&live.work);
+        set_status(&live.working, "", false);
         set_status(&live.stream_status, "", false);
         set_status(&live.action_status, "", false);
         clear(&live.decisions);
@@ -187,9 +194,32 @@ impl Desktop {
                         snapshot.state.turn.as_ref().is_some_and(|turn| {
                             matches!(turn.state.as_str(), "pending" | "running")
                         });
-                    live.text.set_text(&snapshot.text);
+                    let at_latest = app
+                        .transcript
+                        .borrow()
+                        .as_ref()
+                        .is_none_or(|page| page.next_cursor.is_none());
+                    if let Some(summary) =
+                        snapshot.work.as_ref().filter(|_| in_progress && at_latest)
+                    {
+                        app.show_work_evidence(summary, &live.work);
+                    }
+                    set_status(
+                        &live.working,
+                        if in_progress && at_latest {
+                            snapshot
+                                .work
+                                .as_ref()
+                                .and_then(|summary| summary.current.as_deref())
+                                .unwrap_or("Working…")
+                        } else {
+                            ""
+                        },
+                        false,
+                    );
+                    live.text.set_markup(&format_reply(&snapshot.text, true));
                     live.scroll
-                        .set_visible(in_progress && !snapshot.text.is_empty());
+                        .set_visible(in_progress && at_latest && !snapshot.text.is_empty());
                     app.update_coding(snapshot.state);
                 }
                 app.render_composer();

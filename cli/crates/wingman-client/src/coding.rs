@@ -281,6 +281,7 @@ pub fn model_name(id: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+        .replacen("GPT ", "GPT-", 1)
 }
 
 pub fn tool_name(connector: &str) -> &str {

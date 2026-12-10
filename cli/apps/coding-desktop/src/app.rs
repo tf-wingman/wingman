@@ -1,6 +1,7 @@
 mod coding;
 mod creation;
 mod settings;
+mod work;
 
 use crate::theme;
 use anyhow::{Context, Result};
@@ -9,6 +10,7 @@ use libadwaita::{self as adw, gtk, prelude::*};
 use serde::Deserialize;
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     future::Future,
     path::PathBuf,
     rc::Rc,
@@ -123,6 +125,8 @@ struct Desktop {
     connect_request: Request,
     fleet_request: Request,
     transcript_request: Request,
+    work_rows: RefCell<HashMap<String, Rc<work::WorkRow>>>,
+    transcript_rows: RefCell<HashMap<Vec<u64>, gtk::Widget>>,
     fleet: RefCell<Fleet>,
     selected: RefCell<Option<Instance>>,
     meta: RefCell<Option<Meta>>,
@@ -146,6 +150,7 @@ struct Desktop {
     instance_details: gtk::Label,
     transcript_status: gtk::Label,
     entries: gtk::Box,
+    transcript_scroll: gtk::ScrolledWindow,
     previous_entries: gtk::Button,
     next_entries: gtk::Button,
     latest_entries: gtk::Button,
@@ -260,23 +265,42 @@ impl Desktop {
             &content_page,
             "Conversation",
         )));
-        let instance_title = text("Select an instance");
-        instance_title.add_css_class("title-3");
-        content.append(&instance_title);
+        let instance_title = text("Select a thread");
+        instance_title.add_css_class("heading");
+        instance_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        header.set_title_widget(Some(&instance_title));
         let instance_details = text("");
         instance_details.set_selectable(true);
         instance_details.add_css_class("muted");
-        let context = gtk::Expander::builder()
-            .label("Thread details")
-            .child(&instance_details)
+        let details = gtk::Popover::builder().child(&instance_details).build();
+        let context = gtk::MenuButton::builder()
+            .label("Details")
+            .popover(&details)
             .build();
-        content.append(&context);
+        context.add_css_class("flat");
+        header.pack_end(&context);
+        let threads = gtk::Button::with_label("Threads");
+        threads.add_css_class("flat");
+        header.pack_start(&threads);
+        let layout = split.clone();
+        let window_width = window.downgrade();
+        threads.connect_clicked(move |_| {
+            if window_width
+                .upgrade()
+                .is_some_and(|window| window.width() > 660)
+            {
+                layout.set_collapsed(!layout.is_collapsed());
+                layout.set_show_content(true);
+            } else {
+                layout.set_show_content(false);
+            }
+        });
         let transcript_status = text("");
         content.append(&transcript_status);
         let entries = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let previous_entries = gtk::Button::with_label("Earlier entries");
         let next_entries = gtk::Button::with_label("Later entries");
-        let latest_entries = gtk::Button::with_label("Latest entries");
+        let latest_entries = gtk::Button::with_label("Jump to latest");
         for button in [&previous_entries, &next_entries, &latest_entries] {
             button.add_css_class("flat");
         }
@@ -322,6 +346,8 @@ impl Desktop {
             connect_request: Request::default(),
             fleet_request: Request::default(),
             transcript_request: Request::default(),
+            work_rows: RefCell::default(),
+            transcript_rows: RefCell::default(),
             fleet: RefCell::default(),
             selected: RefCell::default(),
             meta: RefCell::default(),
@@ -345,6 +371,7 @@ impl Desktop {
             instance_details,
             transcript_status,
             entries,
+            transcript_scroll,
             previous_entries,
             next_entries,
             latest_entries,
@@ -377,7 +404,30 @@ impl Desktop {
         self.on_click(&self.next_page, |app| app.page_fleet(true));
         self.on_click(&self.previous_entries, |app| app.page_transcript(false));
         self.on_click(&self.next_entries, |app| app.page_transcript(true));
-        self.on_click(&self.latest_entries, |app| app.load_transcript(None));
+        self.on_click(&self.latest_entries, |app| {
+            let adjust = app.transcript_scroll.vadjustment();
+            adjust.set_value(adjust.upper() - adjust.page_size());
+            if app
+                .transcript
+                .borrow()
+                .as_ref()
+                .is_some_and(|page| page.next_cursor.is_some())
+            {
+                app.load_transcript(None);
+            }
+        });
+        let latest = self.latest_entries.downgrade();
+        let later = self.next_entries.downgrade();
+        self.transcript_scroll
+            .vadjustment()
+            .connect_value_changed(move |adjust| {
+                if let Some(latest) = latest.upgrade() {
+                    latest.set_visible(
+                        later.upgrade().is_some_and(|button| button.is_visible())
+                            || adjust.value() < adjust.upper() - adjust.page_size() - 32.0,
+                    );
+                }
+            });
     }
 
     fn on_click(self: &Rc<Self>, button: &gtk::Button, action: impl Fn(&Rc<Self>) + 'static) {
@@ -527,6 +577,8 @@ impl Desktop {
         self.instance_details.set_text("");
         self.transcript_status.set_text("");
         clear(&self.entries);
+        self.work_rows.borrow_mut().clear();
+        self.transcript_rows.borrow_mut().clear();
         self.transcript_buttons(false);
     }
 
@@ -633,6 +685,8 @@ impl Desktop {
         self.transcript_request.cancel();
         self.transcript.take();
         clear(&self.entries);
+        self.work_rows.borrow_mut().clear();
+        self.transcript_rows.borrow_mut().clear();
         self.describe_instance(&instance);
         self.selected.replace(Some(instance));
         self.split.set_show_content(true);
@@ -660,8 +714,16 @@ impl Desktop {
     }
 
     fn describe_instance(&self, instance: &Instance) {
-        self.instance_title.set_text(&instance.label);
         let host = instance.node.label.as_deref().unwrap_or(&instance.node.id);
+        let workspace = PathBuf::from(&instance.workspace);
+        let name = workspace
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("/");
+        self.instance_title
+            .set_text(&format!("{}  /  {host} · {name}", instance.label));
+        self.instance_title
+            .set_tooltip_text(Some(&instance.workspace));
         let role = instance
             .group
             .label
@@ -678,7 +740,7 @@ impl Desktop {
             instance.model,
             instance.status,
             instance.reachability,
-            instance.workspace
+            format_args!("{}\n{}", instance.workspace, instance.id)
         ));
     }
 
@@ -741,30 +803,62 @@ impl Desktop {
             |app, result| {
                 match result {
                     Ok(page) => {
-                        clear(&app.entries);
                         let meta = app.meta.borrow();
+                        let mut existing = app.transcript_rows.take();
+                        let mut rendered = HashMap::new();
+                        let mut saved = std::collections::HashSet::new();
+                        let mut tail: Option<gtk::Widget> = None;
                         for row in page.rows() {
-                            if row[0].activity() {
-                                let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
-                                for entry in row {
-                                    details.append(&entry_widget(entry, meta.as_ref()));
+                            if let Some(work) = &row[0].work {
+                                saved.insert(work.request_id.as_str());
+                                if let Some(widget) = app.show_work_evidence(work, &app.entries) {
+                                    app.entries.reorder_child_after(&widget, tail.as_ref());
+                                    tail = Some(widget.upcast());
                                 }
-                                let expander = gtk::Expander::builder()
-                                    .label(format!("Activity · {}", row.len()))
-                                    .child(&details)
-                                    .build();
-                                expander.add_css_class("muted");
-                                app.entries.append(&expander);
-                            } else {
-                                app.entries.append(&entry_widget(&row[0], meta.as_ref()));
                             }
+                            let key: Vec<_> = row.iter().map(|entry| entry.sequence).collect();
+                            let widget = existing.remove(&key).unwrap_or_else(|| {
+                                let widget: gtk::Widget = if row[0].activity() {
+                                    let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                                    for entry in row {
+                                        details.append(&entry_widget(entry, meta.as_ref()));
+                                    }
+                                    let expander = gtk::Expander::builder()
+                                        .label(format!("Conversation details · {}", row.len()))
+                                        .child(&details)
+                                        .build();
+                                    expander.add_css_class("muted");
+                                    expander.upcast()
+                                } else {
+                                    entry_widget(&row[0], meta.as_ref()).upcast()
+                                };
+                                app.entries.append(&widget);
+                                widget
+                            });
+                            app.entries.reorder_child_after(&widget, tail.as_ref());
+                            tail = Some(widget.clone());
+                            rendered.insert(key, widget);
                         }
+                        for widget in existing.into_values() {
+                            app.entries.remove(&widget);
+                        }
+                        app.transcript_rows.replace(rendered);
                         let status = if page.items.is_empty() {
                             "No entries in this Conversation."
                         } else {
                             ""
                         };
                         set_status(&app.transcript_status, status, false);
+                        app.work_rows.borrow_mut().retain(|id, row| {
+                            if saved.contains(id.as_str()) {
+                                return true;
+                            }
+                            if row.widget.parent().as_ref() == Some(app.entries.upcast_ref()) {
+                                app.entries.remove(&row.widget);
+                                return false;
+                            }
+                            row.widget.parent().is_some()
+                        });
                         app.transcript.replace(Some(page));
                     }
                     Err(error) => set_status(
@@ -790,6 +884,9 @@ impl Desktop {
         self.previous_entries.set_sensitive(!loading && earlier);
         self.next_entries.set_visible(later);
         self.next_entries.set_sensitive(!loading && later);
+        let adjust = self.transcript_scroll.vadjustment();
+        self.latest_entries
+            .set_visible(later || adjust.value() < adjust.upper() - adjust.page_size() - 32.0);
         self.latest_entries
             .set_sensitive(!loading && self.conversation_id().is_some());
     }

@@ -59,7 +59,9 @@ impl Composer {
         input.update_property(&[gtk::accessible::Property::Label("Message")]);
         let frame = gtk::ScrolledWindow::builder()
             .has_frame(true)
-            .min_content_height(74)
+            .min_content_height(42)
+            .max_content_height(145)
+            .propagate_natural_height(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&input)
             .build();
@@ -71,6 +73,7 @@ impl Composer {
         model.set_tooltip_text(Some("Change model and reasoning"));
         model.update_property(&[gtk::accessible::Property::Label("Model settings")]);
         let attach = gtk::Button::with_label("Attach file");
+        attach.add_css_class("flat");
         let clear_files = gtk::Button::with_label("Clear attachments");
         let status = text("");
         let project_receipt = gtk::Box::new(gtk::Orientation::Vertical, 3);
@@ -132,6 +135,20 @@ impl Desktop {
         self.wire_live();
         self.wire_managed();
         self.on_click(&self.coding.send, Self::send_input);
+        let send = self.coding.send.downgrade();
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter)
+                && modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && let Some(button) = send.upgrade()
+                && button.is_sensitive()
+            {
+                button.emit_clicked();
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        self.coding.input.add_controller(keys);
         self.on_click(&self.coding.model, Self::open_model_settings);
         self.on_click(&self.coding.attach, Self::pick_attachment);
         self.on_click(&self.coding.clear_files, |app| {
@@ -310,7 +327,7 @@ impl Desktop {
                 .as_ref()
                 .and_then(|state| state.turn.as_ref())
                 .filter(|turn| {
-                    matches!(turn.state.as_str(), "pending" | "running" | "uncertain")
+                    turn.state == "uncertain"
                         || turn.error_code.is_some()
                         || turn.stop_reason.as_deref() == Some("cancelled")
                 })
@@ -375,7 +392,7 @@ impl Desktop {
             self.coding.model.set_label(&format!(
                 "{} · {} · {}",
                 tool_name(&instance.connector),
-                instance.model,
+                wingman_client::coding::model_name(&instance.model),
                 instance.effort
             ));
             if let Some(label) = self.coding.model.child().and_downcast::<gtk::Label>() {
