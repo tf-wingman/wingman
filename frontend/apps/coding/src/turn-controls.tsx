@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useConnection } from "@wingman/ui";
-import { isRejected, post, useStoredSubmission } from "./coding-api";
+import {
+  commandKey,
+  isRejected,
+  post,
+  useStoredSubmission,
+} from "./coding-api";
 import {
   type ControlReceipt,
   type CodingState,
@@ -89,7 +94,7 @@ export function TurnControls({
   });
   function submit(intent: Intent) {
     if (pending || command.isPending) return;
-    const request = { ...intent, key: crypto.randomUUID() };
+    const request = { ...intent, key: commandKey() };
     setResult(undefined);
     remember(request);
     command.mutate(request);
@@ -97,7 +102,25 @@ export function TurnControls({
 
   const turn = state?.turn;
   const actions = state?.actions ?? [];
-  const requests = state?.requests ?? [];
+  const requests = (state?.requests ?? []).map((request) =>
+    request.id === decision?.id && !request.closed ? decision : request,
+  );
+  const past = requests.filter((request) => request.closed);
+  const decisionView = (current: Decision) => (
+    <DecisionView
+      key={current.id}
+      decision={current}
+      available={actions.includes("answer") && !pending && !command.isPending}
+      answer={(choice) =>
+        submit({
+          action: "answer",
+          turn: current.request_id,
+          request: current.id,
+          body: { choice },
+        })
+      }
+    />
+  );
   if (
     !pending &&
     !result &&
@@ -109,27 +132,13 @@ export function TurnControls({
     return null;
   return (
     <section className="coding-turn-controls" aria-label="Turn controls">
-      {requests.map((request) => {
-        const current =
-          request.id === decision?.id && !request.closed ? decision : request;
-        return (
-          <DecisionView
-            key={current.id}
-            decision={current}
-            available={
-              actions.includes("answer") && !pending && !command.isPending
-            }
-            answer={(choice) =>
-              submit({
-                action: "answer",
-                turn: current.request_id,
-                request: current.id,
-                body: { choice },
-              })
-            }
-          />
-        );
-      })}
+      {requests.filter((request) => !request.closed).map(decisionView)}
+      {past.length > 0 && (
+        <details className="coding-past-decisions">
+          <summary>Past decisions · {past.length}</summary>
+          {past.map(decisionView)}
+        </details>
+      )}
       {turn && actions.includes("steer") && (
         <Steer
           key={turn.request_id}

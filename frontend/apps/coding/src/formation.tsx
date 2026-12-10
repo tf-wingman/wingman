@@ -1,6 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type Api, ApiError, type Page, useConnection } from "@wingman/ui";
-import { isRejected, post, useStoredSubmission } from "./coding-api";
+import {
+  commandKey,
+  isRejected,
+  post,
+  useStoredSubmission,
+} from "./coding-api";
 
 export const commander = { kind: "commander" };
 
@@ -44,7 +49,7 @@ export function useFormationWrite<T>(
     receipt: mutation.data,
     send(input: Input) {
       if (pending || mutation.isPending) return;
-      const next = { ...input, key: crypto.randomUUID() };
+      const next = { ...input, key: commandKey() };
       save(next);
       mutation.mutate(next);
     },

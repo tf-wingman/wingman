@@ -215,6 +215,11 @@ test("routes live approval and retries to the named turn, reconciles history and
     publish({ ...snapshot, text: "Resumed the live view." });
     await expect(page.getByText("Resumed the live view.")).toBeVisible();
     await page.getByRole("button", { name: "Allow once" }).click();
+    await expect(page.getByText("Answered · Allow once")).toBeHidden();
+    await page
+      .locator("summary")
+      .filter({ hasText: /^Past decisions/ })
+      .click();
     await expect(page.getByText("Answered · Allow once")).toBeVisible();
     if (!closedDecision) throw new Error("The approval POST did not complete");
     publish({

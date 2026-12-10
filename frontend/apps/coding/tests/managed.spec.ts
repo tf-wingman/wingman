@@ -146,7 +146,6 @@ test("shows the Coordinator's committed Project and the manager error separately
   await expect(result.getByRole("status")).toHaveText(
     "Manager request · rejected · provider thread missing",
   );
-  await expect(page.getByText("Turn completed", { exact: true })).toBeVisible();
 });
 
 test("recovers the project request and renders its recorded manager and Task", async ({

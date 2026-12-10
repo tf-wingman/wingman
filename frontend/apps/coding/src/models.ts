@@ -80,6 +80,7 @@ export type Entry = {
   actor_label: string | null;
   text: string;
   commander_text?: string | null;
+  source_text?: string | null;
   attachments: Attachment[];
   task_ref: { task_id: string; entry_id: string | null } | null;
   delivery_state: string | null;

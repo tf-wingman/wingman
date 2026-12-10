@@ -1,4 +1,7 @@
+import { useLayoutEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   ApiError,
   ErrorNotice,
@@ -8,29 +11,91 @@ import {
 } from "@wingman/ui";
 import { type Entry, type EntryWindow, words } from "./models";
 
+const primary = (entry: Entry) =>
+  entry.kind === "result" ||
+  entry.kind === "output" ||
+  ["error", "safety_error", "timeout"].includes(entry.kind) ||
+  (entry.kind === "input" && entry.actor.kind === "commander");
+
+function groups(entries: Entry[]) {
+  const rows: { visible: boolean; entries: Entry[] }[] = [];
+  for (const entry of entries) {
+    const visible = primary(entry);
+    const previous = rows.at(-1);
+    if (!visible && previous && !previous.visible) previous.entries.push(entry);
+    else rows.push({ visible, entries: [entry] });
+  }
+  return rows;
+}
+
+function Reply({ text }: { text: string }) {
+  return (
+    <div className="coding-markdown">
+      <Markdown
+        skipHtml
+        disallowedElements={["img"]}
+        remarkPlugins={[remarkGfm]}
+      >
+        {text}
+      </Markdown>
+    </div>
+  );
+}
+
 function TranscriptEntry({
   entry,
   fileStore,
+  compact = false,
 }: {
   entry: Entry;
   fileStore?: Api;
+  compact?: boolean;
 }) {
   const { meta } = useConnection();
   const projectBase = meta?.public_web_bases.formation?.replace(/\/$/, "");
   const filesBase = meta?.public_web_bases.file_store?.replace(/\/$/, "");
   const task = entry.task_ref;
+  const prompt = entry.kind === "input" && entry.actor.kind === "commander";
+  const reply = entry.kind === "result" || entry.kind === "output";
+  const original = entry.commander_text ?? entry.source_text;
+  const oldPrepared =
+    prompt && original == null && entry.text.startsWith("Wingman agent:");
+  const content =
+    original ??
+    (oldPrepared
+      ? entry.text.split("\n\nCommander message:\n", 2)[1]
+      : entry.text);
   return (
-    <li className="coding-message" id={`entry-${entry.sequence}`}>
+    <li
+      className="coding-message"
+      data-role={
+        prompt ? "prompt" : reply ? "reply" : compact ? "activity" : "notice"
+      }
+      id={`entry-${entry.sequence}`}
+    >
       <article>
-        <header>
-          <strong>{entry.actor_label || words(entry.actor.kind)}</strong>
-          <span>{words(entry.kind)}</span>
-          <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
-        </header>
-        <div className="coding-message-text">
-          {entry.commander_text ?? entry.text}
-        </div>
-        {entry.commander_text != null && (
+        {!prompt && (
+          <header>
+            <strong>
+              {reply ? entry.actor_label || "Assistant" : words(entry.kind)}
+            </strong>
+            <time
+              title={new Date(entry.at).toLocaleString()}
+              dateTime={entry.at}
+            >
+              {new Date(entry.at).toLocaleTimeString([], {
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+            </time>
+          </header>
+        )}
+        {reply ? (
+          <Reply text={content ?? entry.text} />
+        ) : (
+          content && <div className="coding-message-text">{content}</div>
+        )}
+        {(oldPrepared || (original != null && original !== entry.text)) && (
           <details className="coding-input-detail">
             <summary>Prepared input</summary>
             <div className="coding-message-text">{entry.text}</div>
@@ -101,10 +166,21 @@ export function Transcript({
   );
   const showLive =
     live &&
+    !cursor &&
     (live.active ||
-      (!cursor &&
-        live.outputId &&
+      (live.outputId &&
         !entries.data?.items.some((entry) => entry.id === live.outputId)));
+  const liveText = showLive ? live.text : "";
+  const scroll = useRef<HTMLDivElement>(null);
+  const follow = useRef(!cursor);
+  useLayoutEffect(() => {
+    follow.current = !cursor;
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [cursor, id]);
+  useLayoutEffect(() => {
+    if (follow.current && !cursor && scroll.current)
+      scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [cursor, entries.data, liveText]);
 
   function selectWindow(value: string | null) {
     const next = new URLSearchParams(search);
@@ -119,7 +195,9 @@ export function Transcript({
       aria-labelledby="coding-conversation-title"
     >
       <header className="coding-transcript-header">
-        <h3 id="coding-conversation-title">Conversation</h3>
+        <h3 id="coding-conversation-title" className="coding-visually-hidden">
+          Conversation
+        </h3>
         <div className="coding-page-controls">
           {entries.data?.previous_cursor && (
             <button onClick={() => selectWindow(entries.data!.previous_cursor)}>
@@ -132,12 +210,6 @@ export function Transcript({
             </button>
           )}
           {cursor && <button onClick={() => selectWindow(null)}>Latest</button>}
-          <button
-            disabled={entries.isFetching}
-            onClick={() => entries.refetch()}
-          >
-            Refresh
-          </button>
         </div>
       </header>
       <ErrorNotice
@@ -158,22 +230,59 @@ export function Transcript({
           Loading conversation…
         </p>
       )}
-      {entries.data?.items.length === 0 && !showLive && (
-        <p className="coding-note">No messages yet.</p>
-      )}
-      <ol className="coding-messages">
-        {entries.data?.items.map((entry) => (
-          <TranscriptEntry key={entry.id} entry={entry} fileStore={fileStore} />
-        ))}
-      </ol>
-      {showLive && (
-        <div className="coding-message coding-live-message">
-          <strong>
-            {live.active ? "Live output" : "Finishing transcript…"}
-          </strong>
-          <div className="coding-message-text">{live.text}</div>
-        </div>
-      )}
+      <div
+        className="coding-history"
+        ref={scroll}
+        onScroll={(event) => {
+          const box = event.currentTarget;
+          follow.current =
+            box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+        }}
+      >
+        {entries.data?.items.length === 0 && !showLive && (
+          <p className="coding-note coding-no-messages">No messages yet</p>
+        )}
+        <ol className="coding-messages">
+          {groups(entries.data?.items ?? []).map(
+            ({ visible, entries: rows }) =>
+              visible ? (
+                <TranscriptEntry
+                  key={rows[0].id}
+                  entry={rows[0]}
+                  fileStore={fileStore}
+                />
+              ) : (
+                <li key={rows[0].id} className="coding-activity">
+                  <details>
+                    <summary>
+                      Activity <span>{rows.length}</span>
+                    </summary>
+                    <ol className="coding-messages">
+                      {rows.map((entry) => (
+                        <TranscriptEntry
+                          key={entry.id}
+                          entry={entry}
+                          fileStore={fileStore}
+                          compact
+                        />
+                      ))}
+                    </ol>
+                  </details>
+                </li>
+              ),
+          )}
+        </ol>
+        {showLive && (
+          <div
+            className="coding-message coding-live-message"
+            data-role="reply"
+            aria-label="Live output"
+          >
+            <strong className="coding-visually-hidden">Live output</strong>
+            <Reply text={live.text} />
+          </div>
+        )}
+      </div>
     </section>
   );
 }

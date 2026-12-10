@@ -101,7 +101,7 @@ function Fleet() {
       )}
       <aside className="coding-fleet" aria-label="Fleet">
         <div className="coding-fleet-heading">
-          <h1>Instances</h1>
+          <h1>Threads</h1>
           <button
             type="button"
             disabled={fleet.isFetching}
@@ -111,11 +111,11 @@ function Fleet() {
           </button>
         </div>
         <button
-          className="coding-new-button primary"
+          className="coding-new-button"
           type="button"
           onClick={() => setCreating(true)}
         >
-          New thread
+          <span aria-hidden="true">＋</span> New thread
         </button>
         <nav className="coding-views" aria-label="Instance lifecycle">
           <Link to="/" aria-current={lifecycle === "open" ? "page" : undefined}>
@@ -202,7 +202,10 @@ function Fleet() {
           className="coding-detail coding-empty"
           aria-label="Conversation"
         >
-          <p>Select an instance to view its conversation.</p>
+          <div>
+            <h2>Wingman Coding</h2>
+            <p>Open a thread to continue, or start in a new workspace.</p>
+          </div>
         </section>
       )}
     </div>
@@ -240,19 +243,18 @@ function InstanceDetail({ id }: { id: string }) {
                 {words(instance.status)}
               </span>
             </div>
-            <p>
-              {instance.group.label || words(instance.base_group)} ·{" "}
-              {provider(instance.connector)}
-              {instance.model && ` · ${instance.model}`}
-            </p>
-            <p>
-              {instance.node.label || instance.node.id} ·{" "}
-              {words(instance.reachability)}
-              {" · "}
-              <span className="mono">{instance.workspace}</span>
+            <details className="coding-thread-context">
+              <summary>
+                {instance.node.label || instance.node.id} · {instance.workspace}
+              </summary>
+              <p>
+                {instance.group.label || words(instance.base_group)} ·{" "}
+                {provider(instance.connector)} · {instance.model} ·{" "}
+                {words(instance.effort || "default")} ·{" "}
+                {words(instance.reachability)}
+              </p>
               {instance.project_id && (
-                <>
-                  {" · "}
+                <p>
                   {meta?.public_web_bases.formation ? (
                     <a
                       href={`${meta.public_web_bases.formation.replace(/\/$/, "")}/projects/${instance.project_id}`}
@@ -262,9 +264,9 @@ function InstanceDetail({ id }: { id: string }) {
                   ) : (
                     <span>Project {instance.project_id}</span>
                   )}
-                </>
+                </p>
               )}
-            </p>
+            </details>
           </header>
           <Thread instance={instance} />
         </>

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, ErrorNotice, useConnection } from "@wingman/ui";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
 import {
+  commandKey,
   isRejected,
   post,
   turnInProgress,
@@ -20,6 +21,7 @@ import {
   type TurnReceipt,
   words,
 } from "./models";
+import { ThreadSettings } from "./model-settings";
 import { Transcript } from "./transcript";
 import { TurnControls } from "./turn-controls";
 
@@ -195,38 +197,48 @@ export function Thread({ instance }: { instance: Instance }) {
       ) : (
         <p className="coding-note">This instance has no conversation.</p>
       )}
-      {turn && (
-        <p role="status" className="coding-turn-status">
-          Turn{" "}
-          {turn.stop_reason === "cancelled"
-            ? "cancelled"
-            : words(turn.state).toLowerCase()}
-          {turn.error_code && ` · ${words(turn.error_code)}`}
-        </p>
-      )}
-      {turn?.project_launch && (
-        <div className="coding-managed-result" aria-label="Project creation receipt">
-          <FormationLink kind="projects" id={turn.project_launch.project_id}>
-            Project created · {turn.project_launch.name}
-          </FormationLink>
-          <p role="status">
-            Manager request ·{" "}
-            {words(turn.project_launch.delegation_state ?? "none").toLowerCase()}
-            {turn.project_launch.delegation_error &&
-              ` · ${words(turn.project_launch.delegation_error).toLowerCase()}`}
-          </p>
-        </div>
-      )}
-      <TurnControls
-        instanceId={id}
-        state={state}
-        refresh={() => coding.refetch()}
-      />
-      <ManagedWork
-        instance={instance}
-        taskId={state?.task_id ?? null}
-        files={files}
-      />
+      <div className="coding-thread-actions">
+        {turn &&
+          (turnInProgress(turn.state) ||
+            turn.error_code ||
+            turn.stop_reason === "cancelled") && (
+            <p role="status" className="coding-turn-status">
+              Turn{" "}
+              {turn.stop_reason === "cancelled"
+                ? "cancelled"
+                : words(turn.state).toLowerCase()}
+              {turn.error_code && ` · ${words(turn.error_code)}`}
+            </p>
+          )}
+        {turn?.project_launch && (
+          <div
+            className="coding-managed-result"
+            aria-label="Project creation receipt"
+          >
+            <FormationLink kind="projects" id={turn.project_launch.project_id}>
+              Project created · {turn.project_launch.name}
+            </FormationLink>
+            <p role="status">
+              Manager request ·{" "}
+              {words(
+                turn.project_launch.delegation_state ?? "none",
+              ).toLowerCase()}
+              {turn.project_launch.delegation_error &&
+                ` · ${words(turn.project_launch.delegation_error).toLowerCase()}`}
+            </p>
+          </div>
+        )}
+        <TurnControls
+          instanceId={id}
+          state={state}
+          refresh={() => coding.refetch()}
+        />
+        <ManagedWork
+          instance={instance}
+          taskId={state?.task_id ?? null}
+          files={files}
+        />
+      </div>
       {(pending || (direct && !instance.ended_at)) && (
         <form
           className="coding-composer"
@@ -239,18 +251,29 @@ export function Thread({ instance }: { instance: Instance }) {
               send.mutate({ request: submission, recover: true });
             } else {
               if (!draft.text.trim() && !draft.attachments.length) return;
-              const request = { key: crypto.randomUUID(), draft };
+              const request = { key: commandKey(), draft };
               saveSubmission(request);
               send.mutate({ request, recover: false });
             }
           }}
         >
           <label>
-            Message
+            <span className="coding-visually-hidden">Message</span>
             <textarea
+              placeholder="Ask Wingman…"
               value={draft.text}
               maxLength={150000}
               readOnly={pending || send.isPending}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  (event.ctrlKey || event.metaKey) &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
               onChange={(event) =>
                 setDraft({ ...draft, text: event.target.value })
               }
@@ -269,6 +292,12 @@ export function Thread({ instance }: { instance: Instance }) {
             }
           />
           <div className="coding-composer-actions">
+            {["codex", "opencode"].includes(instance.connector) && (
+              <ThreadSettings
+                instance={instance}
+                disabled={!canSend || pending || send.isPending}
+              />
+            )}
             {files.api && (
               <AttachmentPicker
                 disabled={pending || draft.attachments.length >= 32}

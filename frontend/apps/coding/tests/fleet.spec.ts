@@ -66,6 +66,22 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({
         json: {
           items: [
+            ...(!older
+              ? [
+                  {
+                    id: "activity",
+                    sequence: 50,
+                    kind: "input",
+                    at: "2025-01-01T12:00:00Z",
+                    actor: { kind: "system", id: null },
+                    actor_label: null,
+                    text: "Prepared task instructions",
+                    attachments: [],
+                    task_ref: null,
+                    delivery_state: null,
+                  },
+                ]
+              : []),
             {
               id: older ? "older" : "newer",
               sequence: older ? 1 : 51,
@@ -73,7 +89,9 @@ test.beforeEach(async ({ page }) => {
               at: "2025-01-01T12:00:00Z",
               actor: { kind: "agent", id: worker.id },
               actor_label: worker.label,
-              text: older ? "Build requested." : "Release build succeeded.",
+              text: older
+                ? "Build requested."
+                : "Release build succeeded.\n\n```sh\nmake release\n```",
               attachments: [],
               task_ref: null,
               delivery_state: null,
@@ -94,6 +112,13 @@ test("pages stored conversation of an offline agent and deep-links under the con
   await page.goto("./");
   await page.getByRole("link", { name: /Release agent.*Offline/ }).click();
   await expect(page.getByText("Release build succeeded.")).toBeVisible();
+  await expect(page.locator("pre code")).toHaveText("make release\n");
+  await expect(page.getByText("Prepared task instructions")).toBeHidden();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^Activity/ })
+    .click();
+  await expect(page.getByText("Prepared task instructions")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/coding/${worker.id}$`));
   await page.getByRole("button", { name: "Older" }).click();
   await expect(page.getByText("Build requested.")).toBeVisible();

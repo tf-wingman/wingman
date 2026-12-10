@@ -11,6 +11,7 @@ const instance = {
   project_id: null,
   connector: "codex",
   model: "gpt-5",
+  effort: "medium",
   status: "idle",
   reachability: "reachable",
   conversation_id: "dd997599-54bb-45c2-abd5-2c9f5cffb105",
@@ -52,6 +53,9 @@ test("creates a direct thread and recovers a lost admission response with the sa
   let submittedKey: string | undefined;
   const attachment = { hash: fileHash, filename: "review.txt" };
   const actor = { kind: "agent", id: instance.id };
+  let currentModel = "gpt-5.1";
+  let currentEffort = "low";
+  let settingsWrites = 0;
   await page.route("https://hangar.example/api/v1/**", (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -79,6 +83,8 @@ test("creates a direct thread and recovers a lost admission response with the sa
             template_id: "template",
             harness_id: "compatible",
             workspace: instance.workspace,
+            model: "gpt-5.1",
+            effort: "low",
           });
           return route.fulfill({
             status: 202,
@@ -136,6 +142,15 @@ test("creates a direct thread and recovers a lost admission response with the sa
                 name: "Codex harness",
                 connector: "codex",
                 default_model: "gpt-5",
+                default_effort: "medium",
+                compatible_template_ids: ["template"],
+              },
+              {
+                id: "compatible-opencode",
+                name: "OpenCode profile",
+                connector: "opencode",
+                default_model: "openai/gpt-test",
+                default_effort: "default",
                 compatible_template_ids: ["template"],
               },
               {
@@ -149,8 +164,49 @@ test("creates a direct thread and recovers a lost admission response with the sa
             next_cursor: null,
           },
         });
+      case "coding-tools":
+        expect(url.searchParams.get("node_id")).toBe("node");
+        return route.fulfill({
+          json: [
+            {
+              connector: "codex",
+              models: [
+                { model: "gpt-5", efforts: ["medium", "high"] },
+                { model: "gpt-5.1", efforts: ["low"] },
+              ],
+            },
+            {
+              connector: "opencode",
+              models: [{ model: "openai/gpt-test", efforts: ["default"] }],
+            },
+          ],
+        });
       case `instances/${instance.id}`:
-        return route.fulfill({ json: instance });
+        return route.fulfill({
+          headers: {
+            etag: '"thread-version"',
+            "access-control-expose-headers": "ETag",
+          },
+          json: {
+            ...instance,
+            model: currentModel,
+            effort: currentEffort,
+          },
+        });
+      case `instances/${instance.id}/settings`:
+        expect(request.method()).toBe("PATCH");
+        expect(request.headers()["if-match"]).toBe('"thread-version"');
+        expect(request.postDataJSON()).toEqual({
+          actor: { kind: "commander" },
+          model: "gpt-5",
+          effort: "high",
+        });
+        settingsWrites++;
+        currentModel = "gpt-5";
+        currentEffort = "high";
+        return route.fulfill({
+          json: { ...instance, model: currentModel, effort: currentEffort },
+        });
       case `instances/${instance.id}/events`:
         return route.fulfill({ status: 503 });
       case `instances/${instance.id}/coding`:
@@ -235,13 +291,31 @@ test("creates a direct thread and recovers a lost admission response with the sa
   await expect(
     dialog.getByRole("option", { name: /Other harness/ }),
   ).toHaveCount(0);
-  await dialog
-    .getByRole("combobox", { name: "Harness" })
-    .selectOption("compatible");
+  const tool = dialog.getByRole("combobox", { name: "Coding tool" });
+  await tool.selectOption("opencode");
+  await expect(dialog.getByRole("combobox", { name: "Model" })).toHaveValue(
+    "openai/gpt-test",
+  );
+  await tool.selectOption("codex");
+  await dialog.getByRole("combobox", { name: "Model" }).selectOption("gpt-5.1");
+  await expect(dialog.getByRole("combobox", { name: "Reasoning" })).toHaveValue(
+    "low",
+  );
   await dialog.getByRole("button", { name: "Create thread" }).click();
   await expect(
     page.getByRole("heading", { name: instance.label }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Codex · gpt-5.1 · Low" }).click();
+  const settings = page.getByRole("dialog", { name: "Model settings" });
+  await settings.getByRole("combobox", { name: "Model" }).selectOption("gpt-5");
+  await settings
+    .getByRole("combobox", { name: "Reasoning" })
+    .selectOption("high");
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect(
+    page.getByRole("button", { name: "Codex · gpt-5 · High" }),
+  ).toBeVisible();
+  expect(settingsWrites).toBe(1);
   await page.getByLabel("Message").fill("Review changes");
   await page.getByLabel("Attach file").setInputFiles({
     name: "review.txt",
