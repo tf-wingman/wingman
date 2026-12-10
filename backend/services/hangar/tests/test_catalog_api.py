@@ -53,9 +53,13 @@ def test_catalog_pages_and_item_conditionals_through_a_deployment_prefix(
         assert drones["worker_eligible"] and len(drones["compatible_template_ids"]) == 9
         assert all(group["origin"] == "built_in" for group in groups)
         profiles = client.get(base + "/harnesses").json()["items"]
-        assert len(profiles) == 11 and all(
-            profile["connector"] == "opencode" for profile in profiles
-        )
+        codex = [profile for profile in profiles if profile["connector"] == "codex"]
+        assert len(profiles) == 12 and len(codex) == 1
+        assert codex[0]["compatible_template_ids"] == direct["compatible_template_ids"]
+        tools = client.get(base + "/coding-tools", params={"node_id": str(settings.node_id)})
+        assert tools.status_code == 200
+        assert {tool["connector"] for tool in tools.json()} >= {"opencode", "codex"}
+        assert client.get(base + f"/coding-tools?node_id={uuid4()}").status_code == 404
         assert client.get(base + f"/groups/{uuid4()}").status_code == 404
         assert client.get(base + "/groups?limit=101").status_code == 422
         assert client.get(base + "/groups?undeclared_filter=value").status_code == 422

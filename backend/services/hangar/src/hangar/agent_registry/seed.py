@@ -1,5 +1,7 @@
 """Publish packaged definitions without modifying accepted revision snapshots."""
 
+from uuid import UUID
+
 from psycopg import sql
 from psycopg.types.json import Jsonb
 from wingman_wire.database import Database
@@ -7,6 +9,8 @@ from wingman_wire.database import Database
 from hangar.agent_registry.builtins import BuiltinCatalog, load_catalog
 
 CATALOG_LOCK = 744931601
+DIRECT_CODEX_ID = UUID("01a25d4e-5ef9-7124-991f-59a663f6dcd3")
+DIRECT_CODEX_NAME = "Direct Coding (Codex)"
 
 
 async def _entity(connection, table, record_id, name, revision, *, code=None):
@@ -143,6 +147,32 @@ async def seed_catalog(database: Database, catalog: BuiltinCatalog | None = None
             )
         for group in catalog.groups:
             await _entity(connection, "agent_group", group.id, group.name, group.revision)
+        if DIRECT_CODEX_NAME.lower() not in custom_harness_names:
+            await _entity(connection, "harness_profile", DIRECT_CODEX_ID, DIRECT_CODEX_NAME, 1)
+            revision, created = await _snapshot(
+                connection,
+                "harness_profile_revision",
+                "harness_id",
+                DIRECT_CODEX_ID,
+                1,
+                {
+                    "name": DIRECT_CODEX_NAME,
+                    "description": "Codex runtime for direct coding threads.",
+                    "connector_id": tools["codex"],
+                    "instructions": "",
+                    "default_model": "gpt-6.1-sol",
+                    "default_effort": "medium",
+                },
+            )
+            await _members(
+                connection,
+                "template_in_harness_revision",
+                "harness_revision_id",
+                revision,
+                "template_id",
+                [template.id for template in catalog.templates if "direct" in template.base_groups],
+                created,
+            )
         for template in catalog.templates:
             revision_id, created = await _snapshot(
                 connection,

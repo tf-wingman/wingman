@@ -28,7 +28,10 @@ Choose the skills relevant to the project when configuring the coding tool.
 
 ## Runtime defaults
 
-All built-in templates use OpenCode by default.
+All built-in templates use OpenCode by default. For a new direct coding
+instance, the Commander can select a compatible Codex profile with the same
+role template. The coding tool is bound when the instance is created. Model
+and reasoning settings can change on an idle instance through Hangar.
 
 | Template or group | Default model | Default reasoning effort |
 | --- | --- | --- |

@@ -30,8 +30,31 @@ def configure(app):
     router = APIRouter(prefix=app.state.settings.api_prefix)
 
     @router.get("/coding-tools", response_model=list[CodingTool])
-    async def coding_tools():
-        return list(model_catalog().values())
+    async def coding_tools(node_id: UUID | None = None):
+        tools = model_catalog()
+        if node_id is None:
+            return list(tools.values())
+        async with app.state.database.transaction() as connection:
+            node = await (
+                await connection.execute(
+                    "SELECT id FROM hangar.node "
+                    "WHERE id=%s AND cluster_id=%s AND deleted_at IS NULL",
+                    (node_id, app.state.settings.cluster_id),
+                )
+            ).fetchone()
+            if not node:
+                raise ApiError(404, "unknown_node", "The selected node is unavailable")
+            rows = await (
+                await connection.execute(
+                    "SELECT DISTINCT ON (c.code) c.code,o.supported_settings,o.capabilities "
+                    "FROM hangar.connector_observation o JOIN hangar.coding_tool c "
+                    "ON c.id=o.connector_id WHERE o.node_id=%s "
+                    "ORDER BY c.code,o.observed_at DESC,o.id DESC",
+                    (node_id,),
+                )
+            ).fetchall()
+        observed = {row["code"]: row for row in rows}
+        return [for_node(tool, observed.get(tool.connector)) for tool in tools.values()]
 
     @router.post("/coding-tools/{connector}/probes", response_model=ProbeView, status_code=201)
     async def probe(
@@ -92,3 +115,24 @@ def configure(app):
         return representation(request, saved, status=201)
 
     app.include_router(router)
+
+
+def for_node(tool, observation):
+    if observation is None:
+        return tool
+    known = {setting.model: setting.efforts for setting in tool.models}
+    reported = {
+        setting["model"]: setting["efforts"] for setting in observation["supported_settings"]
+    }
+    offered = observation["capabilities"].get("models_offered") or reported
+    if not offered:
+        return tool
+    fallback = ["default"] if tool.connector == "opencode" else []
+    return CodingTool(
+        connector=tool.connector,
+        name=tool.name,
+        models=[
+            SupportedSetting(model=model, efforts=reported.get(model) or known.get(model, fallback))
+            for model in sorted(set(offered) | reported.keys())
+        ],
+    )

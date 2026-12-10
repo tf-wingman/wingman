@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 from hangar.agent_registry.builtins import load_catalog
-from hangar.agent_registry.seed import seed_catalog
+from hangar.agent_registry.seed import DIRECT_CODEX_ID, seed_catalog
 from psycopg import sql
 
 
@@ -14,7 +14,7 @@ async def test_repeated_concurrent_seed_preserves_exactly_one_builtin_catalog(ha
         for table, expected in [
             ("agent_template", 11),
             ("agent_group", 5),
-            ("harness_profile", 11),
+            ("harness_profile", 12),
         ]:
             count = await (
                 await connection.execute(
@@ -42,6 +42,23 @@ async def test_repeated_concurrent_seed_preserves_exactly_one_builtin_catalog(ha
             )
         ).fetchone()
         assert mismatched["n"] == 0
+        members = await (
+            await connection.execute(
+                "SELECT t.code,c.code AS connector FROM hangar.harness_profile_revision h "
+                "JOIN hangar.coding_tool c ON c.id=h.connector_id "
+                "JOIN hangar.template_in_harness_revision m ON m.harness_revision_id=h.id "
+                "JOIN hangar.agent_template t ON t.id=m.template_id WHERE h.harness_id=%s",
+                (DIRECT_CODEX_ID,),
+            )
+        ).fetchall()
+        assert {row["code"] for row in members} == {
+            "backend_developer",
+            "frontend_developer",
+            "fullstack_developer",
+            "bug_squasher",
+            "qa",
+        }
+        assert {row["connector"] for row in members} == {"codex"}
 
 
 async def test_older_node_does_not_downgrade_newly_published_template(hangar_db):
