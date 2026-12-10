@@ -18,6 +18,8 @@ from hangar.chat_adapter.inbox import (
     receive,
     store_attachment,
 )
+from hangar.conversation.views import WindowQuery
+from hangar.conversation.window import window
 from test_attachment_cache import store
 from test_harness_runtime import Runtime
 from wingman_wire.errors import ApiError
@@ -139,6 +141,12 @@ async def test_delayed_attached_dm_holds_later_discord_input_and_preserves_reply
             )
         ).fetchone()
         assert saved["text"] == message.text and saved["text"] != result["prompt"]
+        history = await window(
+            job.database, connection, settings.cluster_id, result["conversation_id"], WindowQuery()
+        )
+        prompt, reply = history["items"]
+        assert prompt["source_text"] == message.text and prompt["text"] == result["prompt"]
+        assert reply["source_text"] is None
     assert (cache.directory / digest).read_bytes() == data
     assert await harness.commander_text(request) == result and len(runtime.client.calls) == 1
     await harness.close()

@@ -24,6 +24,7 @@ class EntryView(WireModel):
     actor_label: str | None
     text: str
     commander_text: str | None = None
+    source_text: str | None = None
     attachments: list[Attachment]
     source_message_id: UUID | None
     dispatch_id: UUID | None

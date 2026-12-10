@@ -38,7 +38,7 @@ def decode(value):
 async def window(database, connection, cluster_id, conversation_id, query):
     owner = await (
         await connection.execute(
-            "SELECT c.id FROM hangar.conversation c "
+            "SELECT c.instance_id FROM hangar.conversation c "
             "JOIN hangar.agent_instance a ON a.id=c.instance_id "
             "WHERE c.id=%s AND a.cluster_id=%s",
             (conversation_id, cluster_id),
@@ -101,15 +101,18 @@ async def window(database, connection, cluster_id, conversation_id, query):
     metadata = {row["id"]: row for row in selected}
     rows = await (
         await connection.execute(
-            "SELECT e.*,k.code AS kind,a.code AS actor_kind,COALESCE((SELECT jsonb_agg("
+            "SELECT e.*,k.code AS kind,a.code AS actor_kind,m.text AS source_text,"
+            "COALESCE((SELECT jsonb_agg("
             "jsonb_build_object('hash',f.hash,'filename',f.filename) ORDER BY f.position) "
             "FROM hangar.file_in_conversation_entry f "
             "WHERE f.conversation_entry_id=e.id),'[]'::jsonb) "
             "AS attachments FROM hangar.conversation_entry e "
             "JOIN hangar.conversation_entry_kind k ON k.id=e.kind_id "
             "JOIN hangar.conversation_actor_kind a ON a.id=e.actor_kind_id "
+            "LEFT JOIN hangar.inbound_message m ON k.code='input' AND m.id=e.source_message_id "
+            "AND m.instance_id=%s "
             "WHERE e.id=ANY(%s::uuid[]) ORDER BY e.sequence",
-            ([row["id"] for row in selected],),
+            (owner["instance_id"], [row["id"] for row in selected]),
         )
     ).fetchall()
     items = []
@@ -131,6 +134,7 @@ async def window(database, connection, cluster_id, conversation_id, query):
                 actor_label=frozen["actor_label"],
                 text=row["text"],
                 commander_text=row["commander_text"],
+                source_text=row["source_text"],
                 attachments=row["attachments"],
                 source_message_id=row["source_message_id"],
                 dispatch_id=row["dispatch_id"],
