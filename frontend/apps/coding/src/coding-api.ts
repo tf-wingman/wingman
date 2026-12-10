@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Api, ApiError, type Meta } from "@wingman/ui";
+import { draftChange } from "./draft-ids";
 import type { Attachment } from "./models";
 
 export function turnInProgress(state?: string) {
@@ -56,6 +57,12 @@ export function useStoredSubmission<T>(name: string) {
     try {
       if (next) sessionStorage.setItem(name, JSON.stringify(next));
       else sessionStorage.removeItem(name);
+      if (
+        name.startsWith("wingman-coding-draft:") ||
+        name.startsWith("wingman-coding-pending:")
+      ) {
+        window.dispatchEvent(new Event(draftChange));
+      }
     } catch {
       // The current view can still retry a submission held in memory.
     }

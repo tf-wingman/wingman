@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUp } from "lucide-react";
 import { ApiError, ErrorNotice, useConnection } from "@wingman/ui";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
 import {
@@ -19,9 +20,10 @@ import {
   type CodingState,
   type Instance,
   type TurnReceipt,
+  provider,
   words,
 } from "./models";
-import { ThreadSettings } from "./model-settings";
+import { modelName, ThreadSettings } from "./model-settings";
 import { Transcript } from "./transcript";
 import { TurnControls } from "./turn-controls";
 
@@ -44,6 +46,7 @@ export function Thread({ instance }: { instance: Instance }) {
   );
   const draft = savedDraft ?? submission?.draft ?? emptyDraft;
   const editor = useRef<HTMLTextAreaElement>(null);
+  const focused = useRef(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const cache = useQueryClient();
   const files = useConfiguredService("file_store");
@@ -171,6 +174,18 @@ export function Thread({ instance }: { instance: Instance }) {
   const direct = ["direct", "wingman", "coordinator"].includes(
     instance.base_group,
   );
+  const role =
+    instance.template?.label ||
+    instance.group.label ||
+    words(instance.base_group);
+  useEffect(() => {
+    if (!canSend || pending || focused.current) return;
+    const active = document.activeElement;
+    if (active === document.body || active?.closest(".coding-instances")) {
+      editor.current?.focus({ preventScroll: true });
+    }
+    focused.current = true;
+  }, [canSend, pending]);
   return (
     <div className="coding-thread">
       {live.error && (
@@ -242,7 +257,7 @@ export function Thread({ instance }: { instance: Instance }) {
       </div>
       {(pending || (direct && !instance.ended_at)) && (
         <form
-          className="coding-composer"
+          className="coding-composer coding-session-composer"
           onSubmit={(event) => {
             event.preventDefault();
             if (send.isPending || attach.isPending || (!canSend && !submission))
@@ -263,8 +278,7 @@ export function Thread({ instance }: { instance: Instance }) {
             <textarea
               ref={editor}
               placeholder={turn ? "Ask a follow-up…" : "Message this thread…"}
-              rows={2}
-              autoFocus={!turn}
+              rows={1}
               value={draft.text}
               maxLength={150000}
               readOnly={pending || send.isPending}
@@ -300,18 +314,35 @@ export function Thread({ instance }: { instance: Instance }) {
               <AttachmentPicker
                 disabled={pending || draft.attachments.length >= 32}
                 upload={attach}
+                compact
               />
             )}
-            {["codex", "opencode"].includes(instance.connector) && (
+            <span className="coding-role" title={role}>
+              {role}
+            </span>
+            {["codex", "opencode"].includes(instance.connector) ? (
               <ThreadSettings
                 instance={instance}
                 disabled={!canSend || pending || send.isPending}
                 focusEditor={() => editor.current?.focus()}
               />
+            ) : (
+              <span className="coding-role">
+                {provider(instance.connector)} · {modelName(instance.model)} ·{" "}
+                {words(instance.effort || "default")}
+              </span>
             )}
             <button
               type="submit"
-              className="primary"
+              className="primary coding-send"
+              aria-label={
+                send.isPending
+                  ? "Submitting"
+                  : pending
+                    ? "Retry submission"
+                    : "Send"
+              }
+              title={pending ? "Retry submission" : "Send · Ctrl+Enter"}
               disabled={
                 send.isPending ||
                 attach.isPending ||
@@ -320,11 +351,13 @@ export function Thread({ instance }: { instance: Instance }) {
                     (!draft.text.trim() && !draft.attachments.length)))
               }
             >
-              {send.isPending
-                ? "Submitting…"
-                : pending
-                  ? "Retry submission"
-                  : "Send"}
+              {send.isPending ? (
+                "Submitting…"
+              ) : pending ? (
+                "Retry submission"
+              ) : (
+                <ArrowUp size={16} aria-hidden="true" />
+              )}
             </button>
           </div>
           {!canSend && !pending && !turnInProgress(turn?.state) && (

@@ -5,6 +5,7 @@ export type Instance = {
   label: string;
   node: Reference;
   group: Reference;
+  template?: Reference;
   base_group: string;
   workspace: string;
   project_id: string | null;

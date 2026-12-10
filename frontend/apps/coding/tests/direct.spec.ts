@@ -317,11 +317,13 @@ test("creates a direct thread and recovers a lost admission response with the sa
   ).toBeVisible();
   expect(settingsWrites).toBe(1);
   await page.getByLabel("Message").fill("Review changes");
-  await page.getByLabel("Attach file").setInputFiles({
-    name: "review.txt",
-    mimeType: "text/plain",
-    buffer: Buffer.from("abc"),
-  });
+  await page
+    .locator('input[type="file"][aria-label="Attach file"]')
+    .setInputFiles({
+      name: "review.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("abc"),
+    });
   await expect(
     page.getByRole("button", { name: "Remove review.txt" }),
   ).toBeVisible();

@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { Plus } from "lucide-react";
 import type { Attachment } from "./models";
 import type { useAttachmentUpload } from "./coding-api";
 
@@ -32,9 +33,11 @@ export function AttachmentList({
 
 export function AttachmentPicker({
   disabled,
+  compact = false,
   upload,
 }: {
   disabled: boolean;
+  compact?: boolean;
   upload: ReturnType<typeof useAttachmentUpload>;
 }) {
   const picker = useRef<HTMLInputElement>(null);
@@ -44,9 +47,23 @@ export function AttachmentPicker({
       <button
         type="button"
         disabled={locked}
+        aria-label={
+          compact
+            ? upload.isPending
+              ? "Uploading file"
+              : "Attach file"
+            : undefined
+        }
+        title="Attach file"
         onClick={() => picker.current?.click()}
       >
-        {upload.isPending ? "Uploading…" : "Attach file"}
+        {upload.isPending ? (
+          "Uploading…"
+        ) : compact ? (
+          <Plus size={16} aria-hidden="true" />
+        ) : (
+          "Attach file"
+        )}
       </button>
       <input
         ref={picker}

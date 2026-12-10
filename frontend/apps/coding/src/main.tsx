@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   Link,
   createBrowserRouter,
@@ -10,16 +15,26 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
+  Ellipsis,
+  Inbox,
+  Menu as MenuIcon,
+  PanelLeft,
+  Search,
+  SquarePen,
+} from "lucide-react";
+import {
   ApiError,
   ConnectionForm,
+  Dialog,
   ErrorNotice,
   ServiceProvider,
   ThemePicker,
   useConnection,
-  useServiceQuery,
   type Page,
 } from "@wingman/ui";
 import "@wingman/ui/style.css";
+import { useDraftIds } from "./draft-ids";
+import { Menu } from "./menu";
 import { type Instance, provider, words } from "./models";
 import { NewThread } from "./new-thread";
 import { Thread } from "./thread";
@@ -34,7 +49,10 @@ function CodingApp() {
       </a>
       <main id="coding-main" tabIndex={-1}>
         {meta ? (
-          <Fleet key={endpoint} />
+          <Fleet
+            key={`${endpoint}/${meta.deployment.id}`}
+            deployment={meta.deployment.id}
+          />
         ) : (
           <div className="page connection-page">
             <h1>Wingman Coding</h1>
@@ -47,206 +65,464 @@ function CodingApp() {
   );
 }
 
-function Preferences() {
-  const { endpoint, meta } = useConnection();
+function instancePath(id: string) {
+  return `instances/${encodeURIComponent(id)}`;
+}
+
+function openInstance(instance: Instance) {
+  return !instance.ended_at && instance.status !== "ended";
+}
+
+function workspaceName(instance: Instance) {
+  return instance.workspace.split("/").filter(Boolean).at(-1) ?? "/";
+}
+
+function ThreadIcon({ instance }: { instance: Instance }) {
   return (
-    <details className="coding-preferences">
-      <summary>Preferences</summary>
-      <div>
-        <span>{meta?.deployment.label}</span>
-        <ThemePicker />
-        <ConnectionForm key={endpoint} />
-      </div>
-    </details>
+    <span className="coding-thread-icon" aria-hidden="true">
+      {workspaceName(instance).slice(0, 1).toUpperCase()}
+    </span>
   );
 }
 
-function Fleet() {
+const desktopMedia = window.matchMedia("(min-width: 701px)");
+
+function subscribeWidth(change: () => void) {
+  desktopMedia.addEventListener("change", change);
+  return () => desktopMedia.removeEventListener("change", change);
+}
+
+function focusInbox() {
+  document
+    .querySelector<HTMLButtonElement>(
+      "#coding-inbox .coding-fleet-heading button",
+    )
+    ?.focus({ preventScroll: true });
+}
+
+function Fleet({ deployment }: { deployment: string }) {
   const { instanceId } = useParams();
-  const { api } = useConnection();
+  const { api, endpoint, meta } = useConnection();
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const [creating, setCreating] = useState(false);
+  const [dialog, showDialog] = useState<"new" | "preferences" | null>(null);
   const [railOpen, setRailOpen] = useState(
     () => sessionStorage.getItem("wingman-coding-rail") !== "closed",
   );
-  function toggleRail() {
-    sessionStorage.setItem("wingman-coding-rail", railOpen ? "closed" : "open");
-    setRailOpen(!railOpen);
-  }
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [filter, setFilter] = useState("");
+  const inboxScroll = useRef<HTMLDivElement>(null);
+  const drawerTrigger = useRef<HTMLButtonElement>(null);
+  const findInput = useRef<HTMLInputElement>(null);
+  const desktop = useSyncExternalStore(
+    subscribeWidth,
+    () => desktopMedia.matches,
+  );
   const lifecycle = search.get("fleet") === "ended" ? "ended" : "open";
-  const cursor = search.get("fleetPage");
-  const query = new URLSearchParams({ lifecycle, limit: "50" });
-  if (cursor) query.set("cursor", cursor);
-  const fleet = useServiceQuery<Page<Instance>>(`instances?${query}`);
+  const inboxKey = [api.base, "coding-inbox", lifecycle] as const;
+  const lastOpenKey = `wingman-coding-last:${deployment}`;
+  const lastOpen =
+    !instanceId && lifecycle === "open"
+      ? localStorage.getItem(lastOpenKey)
+      : null;
+  const fleet = useInfiniteQuery({
+    queryKey: inboxKey,
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) => {
+      const query = new URLSearchParams({ lifecycle, limit: "50" });
+      if (pageParam) query.set("cursor", pageParam);
+      return api.get<Page<Instance>>(`instances?${query}`, signal);
+    },
+    getNextPageParam: (page) => page.next_cursor,
+  });
+  const directory = fleet.data?.pages.flatMap((page) => page.items) ?? [];
+  const indexed = new Map(directory.map((instance) => [instance.id, instance]));
+  const previous = useQuery({
+    queryKey: [api.base, lastOpen ? instancePath(lastOpen) : ""],
+    queryFn: ({ signal }) => api.get<Instance>(instancePath(lastOpen!), signal),
+    enabled: !!lastOpen && !indexed.has(lastOpen),
+  });
+  const previousRecord = lastOpen
+    ? (indexed.get(lastOpen) ?? previous.data)
+    : undefined;
+  const restoring = !!lastOpen && !previousRecord && previous.isPending;
+  const nextInstance =
+    previousRecord && openInstance(previousRecord)
+      ? previousRecord.id
+      : directory[0]?.id;
+  useEffect(() => {
+    if (!instanceId && lifecycle === "open" && !restoring && nextInstance)
+      void navigate(
+        { pathname: `/${nextInstance}`, search: search.toString() },
+        { replace: true },
+      );
+  }, [instanceId, lifecycle, restoring, nextInstance, navigate, search]);
 
-  function updatePage(value: string | null) {
+  const draftIds = useDraftIds(api.base);
+  const draftLookups = useQueries({
+    queries: (lifecycle === "open" ? draftIds : [])
+      .filter((id) => !indexed.has(id))
+      .map((id) => ({
+        queryKey: [api.base, instancePath(id)],
+        queryFn: ({ signal }) => api.get<Instance>(instancePath(id), signal),
+      })),
+  });
+  const draftRows =
+    lifecycle === "open"
+      ? [
+          ...directory,
+          ...draftLookups.flatMap(({ data }) => (data ? [data] : [])),
+        ].filter(
+          (instance) =>
+            draftIds.includes(instance.id) && openInstance(instance),
+        )
+      : [];
+  const draftSet = new Set(draftRows.map(({ id }) => id));
+  const matches = filter.trim().toLocaleLowerCase();
+  const match = (row: Instance) =>
+    !matches ||
+    `${row.label} ${row.workspace} ${row.node.label ?? row.node.id}`
+      .toLocaleLowerCase()
+      .includes(matches);
+  const visibleDrafts = draftRows.filter(match);
+  const visibleThreads = directory.filter(
+    (row) => !draftSet.has(row.id) && match(row),
+  );
+  const inboxHidden = !!instanceId && (desktop ? !railOpen : !drawerOpen);
+
+  function toggleInbox() {
+    if (desktop) {
+      sessionStorage.setItem(
+        "wingman-coding-rail",
+        railOpen ? "closed" : "open",
+      );
+      setRailOpen(!railOpen);
+      requestAnimationFrame(() => {
+        if (railOpen) drawerTrigger.current?.focus();
+        else focusInbox();
+      });
+    } else if (drawerOpen) closeDrawer();
+    else {
+      setDrawerOpen(true);
+      requestAnimationFrame(focusInbox);
+    }
+  }
+
+  function closeDrawer() {
+    setDrawerOpen(false);
+    if (!desktop) requestAnimationFrame(() => drawerTrigger.current?.focus());
+  }
+
+  function changeView(value: "open" | "ended") {
     const next = new URLSearchParams(search);
-    if (value) next.set("fleetPage", value);
-    else next.delete("fleetPage");
+    if (value === "ended") next.set("fleet", "ended");
+    else next.delete("fleet");
+    next.delete("fleetPage");
     setSearch(next);
+    setFilter("");
+  }
+
+  function refreshInbox() {
+    void cache.resetQueries({ queryKey: inboxKey, exact: true });
   }
 
   const instanceSearch = new URLSearchParams(search);
   instanceSearch.delete("entries");
+  const renderRows = (rows: Instance[]) => (
+    <ul className="coding-instances">
+      {rows.map((instance) => (
+        <li key={instance.id}>
+          <Link
+            to={{
+              pathname: `/${instance.id}`,
+              search: instanceSearch.toString(),
+            }}
+            aria-current={instance.id === instanceId ? "page" : undefined}
+            onClick={() => {
+              if (!desktop) setDrawerOpen(false);
+              if (instance.id === instanceId)
+                requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLTextAreaElement>(
+                      ".coding-session-composer textarea",
+                    )
+                    ?.focus({ preventScroll: true }),
+                );
+            }}
+          >
+            <ThreadIcon instance={instance} />
+            <span className="coding-row-content">
+              <span className="coding-instance-name" title={instance.label}>
+                {instance.label}
+              </span>
+              <span
+                className="coding-instance-meta"
+                title={`${instance.workspace} · ${instance.node.label ?? instance.node.id}`}
+              >
+                <span className="mono">{workspaceName(instance)}</span>
+                <span className="coding-row-host">
+                  ·{" "}
+                  {(instance.node.label || instance.node.id).split("@").at(-1)}
+                </span>
+              </span>
+            </span>
+            {instance.reachability === "offline" ||
+            instance.waiting_for_decision ? (
+              <span
+                className="coding-indicator"
+                data-unreachable={instance.reachability === "offline"}
+                aria-label={
+                  instance.reachability === "offline"
+                    ? "Offline"
+                    : "Decision needed"
+                }
+                title={
+                  instance.reachability === "offline"
+                    ? "Offline"
+                    : "Decision needed"
+                }
+                role="img"
+              />
+            ) : null}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
     <div
       className="coding-workspace"
       data-instance-selected={!!instanceId}
       data-rail={railOpen ? "open" : "closed"}
+      data-drawer={drawerOpen ? "open" : "closed"}
     >
-      {creating && (
+      {dialog === "new" && (
         <NewThread
-          close={() => setCreating(false)}
+          close={() => showDialog(null)}
           opened={(id) => {
-            setCreating(false);
+            showDialog(null);
+            setDrawerOpen(false);
             void cache.invalidateQueries({
-              queryKey: [api.base, "instances?lifecycle=open&limit=50"],
+              queryKey: [api.base, "coding-inbox", "open"],
               exact: true,
             });
             void navigate(`/${id}`);
           }}
         />
       )}
-      <aside className="coding-fleet" aria-label="Fleet">
-        <div className="coding-fleet-heading">
-          <h1>
-            Wingman <span>Coding</span>
-          </h1>
-          <button
-            type="button"
-            disabled={fleet.isFetching}
-            onClick={() => (cursor ? updatePage(null) : void fleet.refetch())}
-          >
-            Refresh
-          </button>
-        </div>
+      {dialog === "preferences" && (
+        <Dialog title="Preferences" close={() => showDialog(null)}>
+          <div className="coding-preferences">
+            <span>{meta?.deployment.label}</span>
+            <ThemePicker />
+            <ConnectionForm key={endpoint} />
+          </div>
+        </Dialog>
+      )}
+      {drawerOpen && (
         <button
-          className="coding-new-button"
+          className="coding-drawer-scrim"
           type="button"
-          onClick={() => setCreating(true)}
-        >
-          <span aria-hidden="true">＋</span> New thread
-        </button>
-        <nav className="coding-views" aria-label="Instance lifecycle">
-          <Link to="/" aria-current={lifecycle === "open" ? "page" : undefined}>
-            Open
-          </Link>
-          <Link
-            to="/?fleet=ended"
-            aria-current={lifecycle === "ended" ? "page" : undefined}
-          >
-            Ended
-          </Link>
-        </nav>
-        <ErrorNotice
-          error={fleet.error}
-          observedAt={fleet.dataUpdatedAt}
-          retry={() => {
-            if (
-              cursor &&
-              fleet.error instanceof ApiError &&
-              fleet.error.status === 410
-            ) {
-              updatePage(null);
-            } else void fleet.refetch();
-          }}
+          aria-label="Close Inbox"
+          onClick={closeDrawer}
         />
-        {fleet.isPending && (
-          <p role="status" className="coding-note">
-            Loading instances…
-          </p>
-        )}
-        {fleet.data?.items.length === 0 && (
-          <p className="coding-note">No {lifecycle} instances.</p>
-        )}
-        <ul className="coding-instances">
-          {fleet.data?.items.map((instance) => (
-            <li key={instance.id}>
-              <Link
-                to={{
-                  pathname: `/${instance.id}`,
-                  search: instanceSearch.toString(),
+      )}
+      <aside
+        className="coding-fleet"
+        id="coding-inbox"
+        aria-label="Fleet"
+        inert={inboxHidden}
+        aria-hidden={inboxHidden || undefined}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Escape" &&
+            drawerOpen &&
+            !event.defaultPrevented &&
+            !(event.target as HTMLElement).closest("[popover]:popover-open")
+          )
+            closeDrawer();
+        }}
+      >
+        <div className="coding-fleet-heading">
+          <h1 className="coding-visually-hidden">Wingman Coding Inbox</h1>
+          <Menu
+            label="Inbox menu"
+            icon={<MenuIcon size={16} aria-hidden="true" />}
+            items={[
+              { label: "Preferences", run: () => showDialog("preferences") },
+              {
+                label: lifecycle === "ended" ? "Open threads" : "Ended threads",
+                run: () => changeView(lifecycle === "ended" ? "open" : "ended"),
+              },
+              { label: "Refresh threads", run: refreshInbox },
+            ]}
+          />
+          {instanceId && (
+            <button
+              className="coding-icon-button"
+              type="button"
+              onClick={toggleInbox}
+              aria-label="Collapse Inbox"
+              title="Collapse Inbox"
+              aria-controls="coding-inbox"
+            >
+              <PanelLeft size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <div className="coding-inbox-content" ref={inboxScroll} tabIndex={-1}>
+          <nav className="coding-inbox-actions" aria-label="Inbox actions">
+            <button
+              type="button"
+              onClick={() => {
+                changeView("open");
+                setFinding(false);
+              }}
+            >
+              <Inbox size={16} aria-hidden="true" /> Threads
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFinding(true);
+                requestAnimationFrame(() => findInput.current?.focus());
+              }}
+            >
+              <Search size={16} aria-hidden="true" /> Find thread
+            </button>
+            <button type="button" onClick={() => showDialog("new")}>
+              <SquarePen size={16} aria-hidden="true" /> New thread
+            </button>
+          </nav>
+          {finding && (
+            <label className="coding-find">
+              <span className="coding-visually-hidden">
+                Find by title, workspace or node
+              </span>
+              <input
+                type="search"
+                ref={findInput}
+                placeholder="Find threads…"
+                value={filter}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.stopPropagation();
+                    setFilter("");
+                    setFinding(false);
+                    inboxScroll.current
+                      ?.querySelector<HTMLButtonElement>(
+                        ".coding-inbox-actions button:nth-child(2)",
+                      )
+                      ?.focus();
+                  }
                 }}
-                aria-current={instance.id === instanceId ? "page" : undefined}
-              >
-                <span className="coding-instance-name">
-                  {instance.label}
-                  {(instance.waiting_for_decision ||
-                    instance.status !== "idle") && (
-                    <span
-                      className="coding-state"
-                      data-status={instance.status}
-                    >
-                      {instance.waiting_for_decision &&
-                      instance.reachability !== "offline"
-                        ? "Decision needed"
-                        : words(instance.status)}
-                    </span>
-                  )}
-                </span>
-                <span className="coding-instance-meta">
-                  {instance.node.label || instance.node.id} ·{" "}
-                  {provider(instance.connector)}
-                  {instance.reachability === "offline" && " · Offline"}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-        {(cursor || fleet.data?.next_cursor) && (
-          <div className="coding-page-controls">
-            {cursor && (
-              <button onClick={() => updatePage(null)}>First page</button>
+                onChange={(event) => setFilter(event.target.value)}
+              />
+            </label>
+          )}
+          <ErrorNotice
+            error={fleet.error}
+            observedAt={fleet.dataUpdatedAt}
+            retry={() => {
+              if (fleet.error instanceof ApiError && fleet.error.status === 410)
+                refreshInbox();
+              else if (fleet.isFetchNextPageError) void fleet.fetchNextPage();
+              else void fleet.refetch();
+            }}
+          />
+          {visibleDrafts.length > 0 && (
+            <section className="coding-inbox-group" aria-label="Drafts">
+              <h2>Drafts</h2>
+              {renderRows(visibleDrafts)}
+            </section>
+          )}
+          <section
+            className="coding-inbox-group"
+            aria-label={
+              lifecycle === "ended" ? "Ended threads" : "Open threads"
+            }
+          >
+            <h2>{lifecycle === "ended" ? "Ended threads" : "Open threads"}</h2>
+            {fleet.isPending && (
+              <p role="status" className="coding-note">
+                Loading threads…
+              </p>
             )}
-            {fleet.data?.next_cursor && (
-              <button onClick={() => updatePage(fleet.data!.next_cursor)}>
-                Next page
+            {renderRows(visibleThreads)}
+            {fleet.data && !visibleDrafts.length && !visibleThreads.length && (
+              <p className="coding-note">
+                {matches
+                  ? fleet.hasNextPage
+                    ? "No matches on loaded pages"
+                    : "No matching threads"
+                  : `No ${lifecycle} threads`}
+              </p>
+            )}
+            {fleet.hasNextPage && (
+              <button
+                className="coding-more-threads"
+                type="button"
+                disabled={fleet.isFetching}
+                onClick={() => fleet.fetchNextPage()}
+              >
+                {fleet.isFetchingNextPage
+                  ? "Loading…"
+                  : matches
+                    ? "Search next page"
+                    : "More threads"}
               </button>
             )}
-          </div>
-        )}
-        {!instanceId && <Preferences />}
+          </section>
+        </div>
       </aside>
-      {instanceId ? (
-        <section className="coding-detail" aria-label="Selected instance">
+      <section
+        className={instanceId ? "coding-detail" : "coding-detail coding-empty"}
+        aria-label={instanceId ? "Selected instance" : "Conversation"}
+        inert={!desktop && drawerOpen}
+      >
+        {instanceId ? (
           <InstanceDetail
             key={instanceId}
             id={instanceId}
-            railOpen={railOpen}
-            toggleRail={toggleRail}
-            fleetSearch={instanceSearch.toString()}
+            rememberKey={lastOpenKey}
+            inboxExpanded={desktop ? railOpen : drawerOpen}
+            toggleInbox={toggleInbox}
+            drawerTrigger={drawerTrigger}
+            preferences={() => showDialog("preferences")}
           />
-        </section>
-      ) : (
-        <section
-          className="coding-detail coding-empty"
-          aria-label="Conversation"
-        >
-          <div>
-            <h2>Wingman Coding</h2>
-            <p>Open a thread to continue, or start in a new workspace.</p>
-          </div>
-        </section>
-      )}
+        ) : (
+          <p className="coding-note">
+            {restoring || fleet.isPending
+              ? "Opening a thread…"
+              : "Select a thread"}
+          </p>
+        )}
+      </section>
     </div>
   );
 }
 
 function InstanceDetail({
   id,
-  railOpen,
-  toggleRail,
-  fleetSearch,
+  rememberKey,
+  inboxExpanded,
+  toggleInbox,
+  drawerTrigger,
+  preferences,
 }: {
   id: string;
-  railOpen: boolean;
-  toggleRail: () => void;
-  fleetSearch: string;
+  rememberKey: string;
+  inboxExpanded: boolean;
+  toggleInbox: () => void;
+  drawerTrigger: React.RefObject<HTMLButtonElement | null>;
+  preferences: () => void;
 }) {
   const { api, meta } = useConnection();
-  const path = `instances/${encodeURIComponent(id)}`;
+  const [details, showDetails] = useState(false);
+  const path = instancePath(id);
   const query = useQuery({
     queryKey: [api.base, path],
     queryFn: ({ signal }) => api.get<Instance>(path, signal),
@@ -254,8 +530,48 @@ function InstanceDetail({
       state.data?.status === "provisioning" ? 1200 : false,
   });
   const instance = query.data;
+  useEffect(() => {
+    if (instance && openInstance(instance))
+      localStorage.setItem(rememberKey, instance.id);
+  }, [instance, rememberKey]);
   return (
     <>
+      <header className="coding-thread-heading">
+        <button
+          className="coding-icon-button coding-reopen-inbox"
+          type="button"
+          ref={drawerTrigger}
+          onClick={toggleInbox}
+          aria-label="Threads"
+          title="Threads"
+          aria-controls="coding-inbox"
+          aria-expanded={inboxExpanded}
+        >
+          <PanelLeft size={16} aria-hidden="true" />
+        </button>
+        {instance && (
+          <>
+            <div className="coding-thread-title">
+              <ThreadIcon instance={instance} />
+              <span className="coding-location" title={instance.workspace}>
+                {workspaceName(instance)}
+              </span>
+              <span className="coding-crumb-separator" aria-hidden="true">
+                /
+              </span>
+              <h2 title={instance.label}>{instance.label}</h2>
+            </div>
+            <Menu
+              label="Thread menu"
+              icon={<Ellipsis size={16} aria-hidden="true" />}
+              items={[
+                { label: "Thread details", run: () => showDetails(true) },
+                { label: "Preferences", run: preferences },
+              ]}
+            />
+          </>
+        )}
+      </header>
       {query.isPending && (
         <p className="coding-note" role="status">
           Loading instance…
@@ -266,60 +582,36 @@ function InstanceDetail({
         observedAt={query.dataUpdatedAt}
         retry={() => query.refetch()}
       />
-      {instance && (
-        <>
-          <header className="coding-thread-heading">
-            <Link
-              className="coding-back"
-              to={{ pathname: "/", search: fleetSearch }}
-            >
-              Threads
-            </Link>
-            <button
-              className="coding-rail-toggle"
-              type="button"
-              onClick={toggleRail}
-              aria-expanded={railOpen}
-            >
-              Threads
+      {instance && <Thread instance={instance} />}
+      {instance && details && (
+        <Dialog title="Thread details" close={() => showDetails(false)}>
+          <div className="coding-thread-details">
+            <p className="mono">{instance.workspace}</p>
+            <p>
+              {instance.node.label || instance.node.id} ·{" "}
+              {words(instance.reachability)}
+            </p>
+            <p className="mono">{instance.id}</p>
+            <p>
+              {instance.group.label || words(instance.base_group)} ·{" "}
+              {provider(instance.connector)} · {instance.model} ·{" "}
+              {words(instance.effort || "default")}
+            </p>
+            {instance.project_id &&
+              (meta?.public_web_bases.formation ? (
+                <a
+                  href={`${meta.public_web_bases.formation.replace(/\/$/, "")}/projects/${instance.project_id}`}
+                >
+                  Project {instance.project_id}
+                </a>
+              ) : (
+                <p>Project {instance.project_id}</p>
+              ))}
+            <button type="button" onClick={() => showDetails(false)}>
+              Close
             </button>
-            <div className="coding-thread-title">
-              <h2 title={instance.label}>{instance.label}</h2>
-              <span className="coding-location" title={instance.workspace}>
-                {instance.node.label || instance.node.id} ·{" "}
-                {instance.workspace.split("/").filter(Boolean).at(-1) ?? "/"}
-              </span>
-            </div>
-            <details className="coding-thread-context">
-              <summary>Details</summary>
-              <div className="coding-context-popup">
-                <p>{instance.workspace}</p>
-                <p>{instance.id}</p>
-                <p>
-                  {instance.group.label || words(instance.base_group)} ·{" "}
-                  {provider(instance.connector)} · {instance.model} ·{" "}
-                  {words(instance.effort || "default")} ·{" "}
-                  {words(instance.reachability)}
-                </p>
-                {instance.project_id && (
-                  <p>
-                    {meta?.public_web_bases.formation ? (
-                      <a
-                        href={`${meta.public_web_bases.formation.replace(/\/$/, "")}/projects/${instance.project_id}`}
-                      >
-                        Project {instance.project_id}
-                      </a>
-                    ) : (
-                      <span>Project {instance.project_id}</span>
-                    )}
-                  </p>
-                )}
-              </div>
-            </details>
-            <Preferences />
-          </header>
-          <Thread instance={instance} />
-        </>
+          </div>
+        </Dialog>
       )}
     </>
   );

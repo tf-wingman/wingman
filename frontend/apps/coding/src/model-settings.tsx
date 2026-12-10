@@ -154,7 +154,7 @@ export function ThreadSettings({
               requestAnimationFrame(focusEditor);
             }}
           />,
-          document.body,
+          document.querySelector(".coding-app") ?? document.body,
         )}
     </>
   );

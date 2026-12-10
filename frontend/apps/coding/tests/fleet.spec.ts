@@ -23,6 +23,16 @@ const previous = {
   status: "ended",
   ended_at: "2025-01-01T00:00:00Z",
 };
+const second = {
+  ...worker,
+  id: "58ca094a-39af-45db-8200-00e844ad2c22",
+  node: { id: "endeavour", label: "endeavour" },
+  workspace: "/srv/work/alternative",
+  conversation_id: "29626655-1e2d-4f79-b8d9-02fea4209e80",
+  base_group: "direct",
+  reachability: "reachable",
+  waiting_for_decision: true,
+};
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/coding/config.js", (route) =>
@@ -46,20 +56,31 @@ test.beforeEach(async ({ page }) => {
         },
       });
     if (path === "instances") {
-      const instances =
-        url.searchParams.get("lifecycle") === "ended" ? [previous] : [worker];
+      const ended = url.searchParams.get("lifecycle") === "ended";
+      const next = url.searchParams.get("cursor") === "next";
+      const instances = ended ? [previous] : next ? [second] : [worker];
       return route.fulfill({
-        json: { items: instances, next_cursor: null, snapshot: "fleet" },
+        json: {
+          items: instances,
+          next_cursor: ended || next ? null : "next",
+          snapshot: "fleet",
+        },
       });
     }
     if (path === `instances/${worker.id}`)
       return route.fulfill({ json: worker });
     if (path === `instances/${previous.id}`)
       return route.fulfill({ json: previous });
+    if (path === `instances/${second.id}`)
+      return route.fulfill({ json: second });
     if (path.endsWith("/events")) return route.fulfill({ status: 503 });
     if (path.endsWith("/coding"))
       return route.fulfill({
-        json: { actions: [], turn: null, task_id: null },
+        json: {
+          actions: path.includes(second.id) ? ["send"] : [],
+          turn: null,
+          task_id: null,
+        },
       });
     if (path === `conversations/${worker.conversation_id}/entries`) {
       const older = url.searchParams.get("cursor") === "older";
@@ -102,6 +123,10 @@ test.beforeEach(async ({ page }) => {
         },
       });
     }
+    if (path === `conversations/${second.conversation_id}/entries`)
+      return route.fulfill({
+        json: { items: [], previous_cursor: null, next_cursor: null },
+      });
     throw new Error(`Unexpected request ${url}`);
   });
 });
@@ -110,13 +135,12 @@ test("pages stored conversation of an offline agent and deep-links under the con
   page,
 }) => {
   await page.goto("./");
-  await page.getByRole("link", { name: /Release agent.*Offline/ }).click();
   await expect(page.getByText("Release build succeeded.")).toBeVisible();
   await expect(page.locator("pre code")).toHaveText("make release\n");
   await expect(page.getByText("Prepared task instructions")).toBeHidden();
   await page
     .locator("summary")
-    .filter({ hasText: /^Activity/ })
+    .filter({ hasText: /^Conversation details/ })
     .click();
   await expect(page.getByText("Prepared task instructions")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/coding/${worker.id}$`));
@@ -126,7 +150,8 @@ test("pages stored conversation of an offline agent and deep-links under the con
   await expect(page.getByText("Build requested.")).toBeVisible();
   await page.getByRole("button", { name: "Latest" }).click();
   await expect(page.getByText("Release build succeeded.")).toBeVisible();
-  await page.getByRole("link", { name: "Ended" }).click();
+  await page.getByRole("button", { name: "Inbox menu" }).click();
+  await page.getByRole("button", { name: "Ended threads" }).click();
   await expect(
     page.getByRole("link", { name: /Earlier release/ }),
   ).toBeVisible();
@@ -142,10 +167,10 @@ test("opens a narrow instance view and persists each theme", async ({
     "data-theme",
     "material-dark",
   );
-  await page.getByRole("link", { name: /Release agent.*Offline/ }).click();
   await expect(page.getByRole("complementary", { name: "Fleet" })).toBeHidden();
   await expect(page.getByText("Release build succeeded.")).toBeVisible();
-  await page.getByText("Preferences", { exact: true }).click();
+  await page.getByRole("button", { name: "Thread menu" }).click();
+  await page.getByRole("button", { name: "Preferences", exact: true }).click();
   for (const [theme] of themes) {
     await page.getByRole("combobox", { name: "Theme" }).selectOption(theme);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
@@ -155,6 +180,89 @@ test("opens a narrow instance view and persists each theme", async ({
     "data-theme",
     "solarized-dark",
   );
-  await page.getByRole("link", { name: "Back to instances" }).click();
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
   await expect(page.getByRole("link", { name: /Release agent/ })).toBeVisible();
+});
+
+test("searches successive pages and keeps only one row for a draft", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await expect(page).toHaveURL(new RegExp(`/coding/${worker.id}$`));
+  await page.getByRole("button", { name: "Find thread", exact: true }).click();
+  const filter = page.getByRole("searchbox");
+  await filter.fill("endeavour");
+  await expect(page.getByText("No matches on loaded pages")).toBeVisible();
+  await page.getByRole("button", { name: "Search next page" }).click();
+  await page
+    .getByRole("link", { name: /Release agent.*endeavour.*Decision needed/ })
+    .click();
+  const message = page.getByRole("textbox", { name: "Message" });
+  await expect(message).toBeFocused();
+  await message.fill("Plan the alternative release.");
+  const drafts = page.getByRole("region", { name: "Drafts" });
+  await expect(
+    drafts.getByRole("link", { name: /Release agent.*endeavour/ }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("region", { name: "Open threads" }).getByRole("link"),
+  ).toHaveCount(0);
+  await filter.fill("no matching workspace");
+  await expect(
+    page.getByText("No matching threads", { exact: true }),
+  ).toBeVisible();
+  await filter.fill("");
+  await page.getByRole("link", { name: /Release agent.*Offline/ }).click();
+  await drafts.getByRole("link", { name: /Release agent.*endeavour/ }).click();
+  await expect(message).toHaveValue("Plan the alternative release.");
+  await page.goto("./");
+  await expect(page).toHaveURL(new RegExp(`/coding/${second.id}$`));
+  await expect(message).toHaveValue("Plan the alternative release.");
+  await page.goto(`./${worker.id}`);
+  await expect(page).toHaveURL(new RegExp(`/coding/${worker.id}$`));
+});
+
+test("keeps the collapsed Inbox out of keyboard navigation and anchors menus", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: worker.label })).toBeVisible();
+  const trigger = page.getByRole("button", { name: "Thread menu" });
+  await trigger.click();
+  const menu = page.locator(".coding-menu:popover-open");
+  await expect(
+    page.getByRole("button", { name: "Thread details" }),
+  ).toBeFocused();
+  const buttonRect = (await trigger.boundingBox())!;
+  const menuRect = (await menu.boundingBox())!;
+  expect(Math.abs(buttonRect.x - menuRect.x)).toBeLessThan(1);
+  expect(
+    Math.abs(buttonRect.y + buttonRect.height + 4 - menuRect.y),
+  ).toBeLessThan(1);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await page.getByRole("button", { name: "Collapse Inbox" }).click();
+  await expect(
+    page.getByRole("navigation", { name: "Inbox actions" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Threads", exact: true }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
+  await expect(
+    page.getByRole("navigation", { name: "Inbox actions" }),
+  ).toBeVisible();
+});
+
+test("offers one creation action in an empty Inbox", async ({ page }) => {
+  await page.route("https://hangar.example/api/v1/instances?**", (route) =>
+    route.fulfill({ json: { items: [], next_cursor: null } }),
+  );
+  await page.goto("./");
+  await expect(
+    page.getByText("No open threads", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "New thread" })).toHaveCount(1);
+  await expect(page.locator(".coding-instance-name")).toHaveCount(0);
 });
