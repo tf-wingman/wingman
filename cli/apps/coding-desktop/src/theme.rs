@@ -50,25 +50,43 @@ pub fn apply(provider: &gtk::CssProvider, index: u32) {
         "material-light"
     });
     let colors = Palette::new(name, ColorDepth::Rgb).expect("supported theme");
-    let (rail, canvas, prompt, composer, popup, edge) = match name {
-        "solarized-dark" => (
-            "#00232a", "#002f39", "#1d414c", "#153943", "#113a43", "#214a52",
-        ),
-        "solarized-light" => (
-            "#f6efd9", "#faf5e2", "#eee5ce", "#f9f3e0", "#fffaf0", "#ddd5bd",
-        ),
-        "monokai-dark" => (
-            "#1b1c17", "#272822", "#3a3b35", "#31332c", "#31332c", "#404139",
-        ),
-        "monokai-light" => (
-            "#f8f5ec", "#fffdf6", "#f3e6ed", "#fbf6ef", "#fffdf6", "#ded9ca",
-        ),
-        "material-dark" => (
-            "#141720", "#1b202c", "#2f3959", "#222a3a", "#222a3a", "#343c4d",
-        ),
-        _ => (
-            "#f5f6f9", "#ffffff", "#e9edff", "#f5f6f9", "#ffffff", "#dce1e9",
-        ),
+    // Graphical surface colors mirror the Coding web Inbox.
+    let [
+        rail,
+        canvas,
+        prompt,
+        composer,
+        popup,
+        edge,
+        foreground,
+        muted,
+        selection,
+        accent,
+    ] = match name {
+        "material-dark" => [
+            "#151820", "#1b1f29", "#2a3348", "#232936", "#272c39", "#343a49", "#e7ebf4", "#adb7ca",
+            "#303951", "#b2bfff",
+        ],
+        "monokai-light" => [
+            "#f4f0e6", "#faf7ef", "#eee6dc", "#f5f0e6", "#fbf7ee", "#ddd6c8", "#292b24", "#585849",
+            "#ece3d8", "#7a255b",
+        ],
+        "monokai-dark" => [
+            "#1b1c17", "#272822", "#3a3b35", "#31332c", "#35362f", "#43443a", "#f3f3e9", "#b8b8ac",
+            "#31322c", "#d6c0f5",
+        ],
+        "solarized-light" => [
+            "#f5eed9", "#faf4e2", "#eee5ce", "#fbf5e4", "#f9f1dc", "#ded7c1", "#334b54", "#4e636a",
+            "#e2dbc6", "#006b9f",
+        ],
+        "solarized-dark" => [
+            "#00232a", "#002f39", "#1d414c", "#153943", "#123b46", "#224752", "#aabcbc", "#90a8ac",
+            "#18383e", "#a9b8ff",
+        ],
+        _ => [
+            "#f0f2f6", "#fafbfe", "#e9edf7", "#f4f6fc", "#f9faff", "#d5dce7", "#283143", "#526076",
+            "#e3e7f2", "#3448a3",
+        ],
     };
     provider.load_from_data(&format!(
         r#"
@@ -134,12 +152,8 @@ pub fn apply(provider: &gtk::CssProvider, index: u32) {
         .coding .connection-menu entry {{ min-width: 280px; }}
         .coding :focus-visible {{ outline: 2px solid {accent}; outline-offset: -2px; }}
         "#,
-        hover = colors.selection,
-        foreground = colors.foreground,
-        accent = colors.accent,
-        muted = colors.muted,
+        hover = selection,
         error = colors.bad,
         good = colors.good,
-        selection = colors.selection,
     ));
 }
