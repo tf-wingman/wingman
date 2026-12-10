@@ -78,11 +78,15 @@
 .coding-history .coding-markdown li::marker {
   color: var(--muted);
 }
+.coding-table-scroll {
+  overflow-x: auto;
+}
 .coding-history .coding-markdown table {
   display: table;
   border-collapse: collapse;
   background: transparent;
   width: 100%;
+  overflow-wrap: normal;
 }
 .coding-history .coding-markdown :is(th, td) {
   border-bottom: 1px solid var(--line);

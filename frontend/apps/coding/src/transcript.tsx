@@ -51,6 +51,11 @@ function Reply({
         disallowedElements={["img"]}
         remarkPlugins={[remarkGfm]}
         components={{
+          table: ({ children }) => (
+            <div className="coding-table-scroll">
+              <table>{children}</table>
+            </div>
+          ),
           code: ({ node: _node, children, ...props }) => {
             void _node;
             if (
