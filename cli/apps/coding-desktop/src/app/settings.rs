@@ -263,11 +263,12 @@ impl Desktop {
                     cancel.set_sensitive(true);
                     match result {
                         Ok(updated) => {
-                            if let Some(app) = weak.upgrade() {
-                                app.apply_instance_settings(updated, &deployment);
-                            }
                             if let Some(window) = window.upgrade() {
                                 window.close();
+                            }
+                            if let Some(app) = weak.upgrade() {
+                                app.apply_instance_settings(updated, &deployment);
+                                app.focus_editor();
                             }
                         }
                         Err(error) => {

@@ -339,6 +339,7 @@ impl Form {
                     {
                         app.filter.set_selected(0);
                         app.open_instance(instance);
+                        app.focus_editor();
                         app.refresh_fleet();
                     }
                 }

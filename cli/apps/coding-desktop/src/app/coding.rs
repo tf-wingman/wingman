@@ -203,6 +203,12 @@ impl Desktop {
         }
     }
 
+    pub(super) fn focus_editor(&self) {
+        if self.coding.input_frame.is_visible() {
+            self.coding.input.grab_focus();
+        }
+    }
+
     pub(super) fn open_composer(self: &Rc<Self>) {
         self.coding.request.cancel();
         self.reset_live();

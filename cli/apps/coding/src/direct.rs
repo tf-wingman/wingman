@@ -568,6 +568,7 @@ impl App {
                 }
                 self.model_settings = None;
                 self.form = None;
+                self.compose();
             }
             WriteReply::Settings(Err(error)) => {
                 if rejection(&error) {
@@ -614,6 +615,7 @@ impl App {
                 self.form = None;
                 self.history = false;
                 self.open_thread(instance);
+                self.compose();
             }
             WriteReply::Created(Err(error)) => {
                 if rejection(&error)
