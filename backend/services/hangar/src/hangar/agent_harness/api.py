@@ -18,6 +18,7 @@ from hangar.agent_harness.decisions import Answer, Decision
 from hangar.agent_harness.turn import CommanderText, accept_commander_text, read
 from hangar.agent_registry.gateway import NodeGateway
 from hangar.agent_registry.instances import InstanceDirectory
+from hangar.coding_agent_connector.work import WorkReport, WorkSummary
 
 
 class CodingInput(WireModel):
@@ -65,6 +66,7 @@ class CodingState(WireModel):
 
 class CodingActivity(CodingState):
     text: str
+    work: WorkSummary | None = None
 
 
 async def owner(connection, instance_id, cluster_id):
@@ -196,7 +198,15 @@ def configure(app):
                     if turn and turn.state in ("pending", "running")
                     else ""
                 )
-                body = CodingActivity(**current.model_dump(), text=text).model_dump_json()
+                capture = (
+                    app.state.harness.live_work.get(str(turn.request_id))
+                    if turn and turn.state in ("pending", "running")
+                    else None
+                )
+                work = capture.report() if capture else None
+                body = CodingActivity(
+                    **current.model_dump(), text=text, work=work.summary() if work else None
+                ).model_dump_json()
                 now = monotonic()
                 if body != last:
                     cursor = sha256(body.encode()).hexdigest()
@@ -258,6 +268,34 @@ def configure(app):
         if turn["instance_id"] != instance_id or turn["commander_text"] is None:
             raise ApiError(404, "unknown_turn", "No Coding turn belongs to this instance and key")
         return TurnReceipt.from_turn(turn)
+
+    @router.get(
+        "/instances/{instance_id}/turns/{request_id}/work", response_model=WorkReport | None
+    )
+    async def turn_work(instance_id: UUID, request_id: UUID):
+        database, settings = app.state.database, app.state.settings
+        async with database.transaction() as connection:
+            node_id = await owner(connection, instance_id, settings.cluster_id)
+            row = await (
+                await connection.execute(
+                    "SELECT work->'report' AS report,state_id FROM hangar.thread_turn "
+                    "WHERE instance_id=%s AND request_id=%s",
+                    (instance_id, request_id),
+                )
+            ).fetchone()
+        if row is None:
+            raise ApiError(404, "unknown_turn", "No turn belongs to this instance and key")
+        if row["report"] is not None or row["state_id"] not in (1, 2):
+            return row["report"]
+        if node_id == settings.node_id:
+            capture = app.state.harness.live_work.get(str(request_id))
+            return capture.report() if capture else None
+        status, result = await NodeGateway(database, settings).call(
+            node_id, "GET", f"instances/{instance_id}/turns/{request_id}/work"
+        )
+        if status >= 400:
+            raise ApiError(status, **result)
+        return result
 
     @router.post(
         "/instances/{instance_id}/turns/{request_id}/{action}",

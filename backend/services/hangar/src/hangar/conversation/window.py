@@ -102,6 +102,7 @@ async def window(database, connection, cluster_id, conversation_id, query):
     rows = await (
         await connection.execute(
             "SELECT e.*,k.code AS kind,a.code AS actor_kind,m.text AS source_text,"
+            "t.work->'summary' AS work,"
             "COALESCE((SELECT jsonb_agg("
             "jsonb_build_object('hash',f.hash,'filename',f.filename) ORDER BY f.position) "
             "FROM hangar.file_in_conversation_entry f "
@@ -109,6 +110,7 @@ async def window(database, connection, cluster_id, conversation_id, query):
             "AS attachments FROM hangar.conversation_entry e "
             "JOIN hangar.conversation_entry_kind k ON k.id=e.kind_id "
             "JOIN hangar.conversation_actor_kind a ON a.id=e.actor_kind_id "
+            "LEFT JOIN hangar.thread_turn t ON t.output_entry_id=e.id "
             "LEFT JOIN hangar.inbound_message m ON k.code='input' AND m.id=e.source_message_id "
             "AND m.instance_id=%s "
             "WHERE e.id=ANY(%s::uuid[]) ORDER BY e.sequence",
@@ -135,6 +137,7 @@ async def window(database, connection, cluster_id, conversation_id, query):
                 text=row["text"],
                 commander_text=row["commander_text"],
                 source_text=row["source_text"],
+                work=row["work"],
                 attachments=row["attachments"],
                 source_message_id=row["source_message_id"],
                 dispatch_id=row["dispatch_id"],

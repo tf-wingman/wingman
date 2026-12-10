@@ -18,6 +18,7 @@ class ConnectorRuntime:
         self._locks = {connector_id: asyncio.Lock() for connector_id in PROVIDERS}
         self.env = env
         self.on_text = None
+        self.on_work = None
         self.on_request = None
 
     async def provider(self, workspace: Path, *, connector_id=1):
@@ -33,6 +34,7 @@ class ConnectorRuntime:
                 forms = {"enable_forms": True} if self.on_request and connector_id in (1, 3) else {}
                 provider = await PROVIDERS[connector_id].start(workspace, env=self.env, **forms)
                 provider.on_text = self.on_text
+                provider.on_work = self.on_work
                 if self.on_request:
                     provider.on_request = self.on_request
                     provider.rpc.on_request = provider.request

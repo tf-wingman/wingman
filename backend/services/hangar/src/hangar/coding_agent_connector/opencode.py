@@ -21,6 +21,7 @@ from hangar.coding_agent_connector.types import (
     TurnResult,
     UnsupportedSetting,
 )
+from hangar.coding_agent_connector.work import acp_item
 
 
 @dataclass
@@ -46,6 +47,7 @@ class OpenCode:
         self.turns: dict[str, ActiveTurn] = {}
         self._external_notice = rpc.on_notification
         self.on_text = None
+        self.on_work = None
         self.on_request = None
         rpc.on_notification = self._observe
 
@@ -74,17 +76,28 @@ class OpenCode:
             if session and update.get("sessionUpdate") == "config_option_update":
                 session.config_options = update["configOptions"]
             turn = self.turns.get(thread_id)
+            parent = not (update.get("_meta") or {}).get("opencode/child-session")
             if (
                 turn
                 and update.get("sessionUpdate")
                 in {"agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update"}
-                and not (update.get("_meta") or {}).get("opencode/child-session")
+                and parent
             ):
                 turn.confirm_start()
             if (
                 turn
+                and session
+                and parent
+                and self.on_work
+                and update.get("sessionUpdate") in ("tool_call", "tool_call_update")
+            ):
+                self.on_work(
+                    turn.dispatch_id, update.get("toolCallId"), acp_item, update, session.workspace
+                )
+            if (
+                turn
                 and update.get("sessionUpdate") == "agent_message_chunk"
-                and not (update.get("_meta") or {}).get("opencode/child-session")
+                and parent
                 and update.get("content", {}).get("type") == "text"
             ):
                 message_id = update.get("messageId") or "anonymous"

@@ -67,6 +67,18 @@ Each connection begins with a fresh snapshot, including on reconnect with
 from Conversation and replace the live text. An `unavailable` event carries
 a standard API error if the owning Hangar could not provide the stream.
 
+Snapshots may include a `work` summary containing the request ID and observed
+counts of changed files, file operations, commands, failed operations and
+omitted records, plus the current operation when known. Conversation exposes
+the settled summary on the outcome entry. Read details via
+`GET /instances/{instance_id}/turns/{request_id}/work`. The owner supplies live
+details and any reachable peer can read the settled report. A missing report
+returns null. A report lists up to 32 ordered observations, each with an ID,
+kind and state. File operations can list up to 16 paths and their patch
+excerpts. Command observations can include the command, exit code and output
+excerpt. Excerpts are capped at 4 KiB and use an ellipsis when truncated.
+Unknown outcomes and unavailable excerpts remain explicit.
+
 ## Task input over the Formation connection
 
 Each request carries a stable `dispatch_id`, the operation (start a turn or

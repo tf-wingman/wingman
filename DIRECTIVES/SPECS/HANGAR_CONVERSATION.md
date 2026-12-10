@@ -11,7 +11,9 @@ coverage. The current scope covers these inputs and outcomes.
 - Timeouts, provider safety stops, and other execution errors, including when
   the thread returns no final output.
 
-Detailed tool calls, reasoning logs, and subagent logs stay in the coding tool.
+Hangar retains bounded, user-visible evidence of file changes and commands for
+observed turns. Conversation exposes the summary on the outcome entry. The
+underlying tool retains the raw payloads, reasoning and subagent logs.
 
 ## Conversation and Task history
 

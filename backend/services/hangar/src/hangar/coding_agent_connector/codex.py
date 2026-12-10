@@ -18,6 +18,7 @@ from hangar.coding_agent_connector.types import (
     TurnNotActive,
     UnsupportedSetting,
 )
+from hangar.coding_agent_connector.work import codex_item
 
 
 class Codex:
@@ -31,6 +32,7 @@ class Codex:
         }
         self.external_notice = rpc.on_notification
         self.on_text = None
+        self.on_work = None
         self.on_request = None
         rpc.on_notification = self.observe
 
@@ -38,6 +40,19 @@ class Codex:
         turn = self.turns.get(params.get("threadId"))
         if turn:
             turn.observe(method, params)
+            session = self.sessions.get(params.get("threadId"))
+            if self.on_work and session and turn.turn_id:
+                items = []
+                if method in ("item/started", "item/completed") and turn.turn_id == params.get(
+                    "turnId"
+                ):
+                    items = (params["item"],)
+                elif method == "turn/completed" and turn.turn_id == params["turn"].get("id"):
+                    items = params["turn"].get("items", [])
+                for item in items:
+                    self.on_work(
+                        turn.dispatch_id, item.get("id"), codex_item, item, session.workspace
+                    )
             if (
                 self.on_text
                 and method == "item/agentMessage/delta"

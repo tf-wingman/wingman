@@ -35,7 +35,10 @@ class CommanderText(WireModel):
 async def read(connection, request_id, node_id):
     row = await (
         await connection.execute(
-            "SELECT t.*,s.code AS state,v.id AS conversation_id,i.text AS prompt,i.commander_text,"
+            "SELECT t.id,t.instance_id,t.request_id,t.request_fingerprint,t.input_entry_id,"
+            "t.output_entry_id,t.state_id,t.model,t.effort,t.created_at,t.updated_at,t.attempted_at,"
+            "t.started_at,t.completed_at,t.error_code,t.provider_turn_ref,t.stop_reason,t.usage,"
+            "s.code AS state,v.id AS conversation_id,i.text AS prompt,i.commander_text,"
             "i.task_id,i.dispatch_id,i.source_message_id,d.operation AS delivery_operation,"
             "a.workspace,a.node_id,b.provider_thread_ref,b.connector_id,o.text AS output,"
             "to_jsonb(p) - 'actor_key' - 'idempotency_key' AS project_launch "

@@ -16,6 +16,7 @@ from hangar.agent_registry.lifecycle import record_thread_loss
 from hangar.chat_adapter.outgoing import enqueue as enqueue_chat
 from hangar.coding_agent_connector.jsonrpc import RequestTimeout
 from hangar.coding_agent_connector.types import ThreadMissing
+from hangar.coding_agent_connector.work import WorkCapture
 from hangar.conversation.record import EntryDraft, append
 from hangar.task_delivery.files import AttachmentCache
 from hangar.task_delivery.queue import TurnDecision, queue
@@ -31,15 +32,34 @@ class AgentHarness:
         self.changed = asyncio.Event()
         self.files = files or AttachmentCache(settings)
         self.live_text = {}
+        self.live_work = {}
         self.live_targets = {}
         self.decisions = Decisions(database, settings)
         if self.runtime is not None:
             self.runtime.on_text = self._text
+            self.runtime.on_work = self._work
             self.runtime.on_request = self.decisions.ask
 
     def _text(self, request_id, text):
         if request_id in self.live_text:
             self.live_text[request_id] = (self.live_text[request_id] + text)[-32_768:]
+
+    def _work(self, request_id, item_id, parse, payload, workspace):
+        capture = self.live_work.get(request_id)
+        if capture:
+            capture.observe(item_id, parse, payload, workspace)
+
+    def _saved_work(self, turn):
+        capture = self.live_work.get(str(turn["request_id"]))
+        report = capture.report(settled=True) if capture else None
+        if report:
+            return Jsonb(
+                {
+                    "report": report.model_dump(mode="json"),
+                    "summary": report.summary().model_dump(mode="json"),
+                }
+            )
+        return None
 
     async def commander_text(self, request, *, timeout=None):
         await accept_commander_text(
@@ -68,6 +88,7 @@ class AgentHarness:
 
     def _forget(self, request_id, task):
         self.jobs.pop(request_id, None)
+        self.live_work.pop(str(request_id), None)
         if not task.cancelled():
             task.exception()  # Retrieve errors even if every waiting caller disconnected.
 
@@ -134,6 +155,7 @@ class AgentHarness:
             # No pool connection or row lock is held while the model does its work.
             started = asyncio.Event()
             self.live_text[str(request_id)] = ""
+            self.live_work[str(request_id)] = WorkCapture(request_id)
             self.live_targets[request_id] = (provider, session)
             native = asyncio.create_task(
                 provider.run_turn(
@@ -252,13 +274,14 @@ class AgentHarness:
                 await enqueue_chat(connection, turn["instance_id"], output["id"])
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
-                "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,"
+                "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,work=%s,"
                 "updated_at=clock_timestamp() WHERE id=%s",
                 (
                     output["id"],
                     result.message_id,
                     result.stop_reason,
                     Jsonb(result.usage) if result.usage is not None else None,
+                    self._saved_work(turn),
                     turn["id"],
                 ),
             )
@@ -289,13 +312,14 @@ class AgentHarness:
                 await enqueue_chat(connection, turn["instance_id"], output["id"])
             await connection.execute(
                 "UPDATE hangar.thread_turn SET state_id=3,completed_at=clock_timestamp(),"
-                "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,"
+                "output_entry_id=%s,provider_turn_ref=%s,stop_reason=%s,usage=%s,work=%s,"
                 "error_code='provider_safety_stop',updated_at=clock_timestamp() WHERE id=%s",
                 (
                     output["id"],
                     result.message_id,
                     result.stop_reason,
                     Jsonb(result.usage) if result.usage is not None else None,
+                    self._saved_work(turn),
                     turn["id"],
                 ),
             )
@@ -333,10 +357,18 @@ class AgentHarness:
             if turn.get("delivery_operation") != "notice" and turn["commander_text"] is None:
                 await enqueue_chat(connection, turn["instance_id"], output["id"])
             await connection.execute(
-                "UPDATE hangar.thread_turn SET state_id=%s,output_entry_id=%s,error_code=%s,"
+                "UPDATE hangar.thread_turn SET state_id=%s,output_entry_id=%s,"
+                "error_code=%s,work=%s,"
                 "completed_at=CASE WHEN %s THEN clock_timestamp() ELSE NULL END,"
                 "updated_at=clock_timestamp() WHERE id=%s",
-                (5 if terminal else 4, output["id"], code, terminal, turn["id"]),
+                (
+                    5 if terminal else 4,
+                    output["id"],
+                    code,
+                    self._saved_work(turn),
+                    terminal,
+                    turn["id"],
+                ),
             )
             if terminal:
                 await record_thread_loss(connection, turn["instance_id"], self.settings.node_id)

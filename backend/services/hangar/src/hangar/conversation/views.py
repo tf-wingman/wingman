@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 from wingman_wire.models import Actor, Attachment, WireModel
 
+from hangar.coding_agent_connector.work import WorkSummary
 from hangar.conversation.record import EntryKind
 
 
@@ -25,6 +26,7 @@ class EntryView(WireModel):
     text: str
     commander_text: str | None = None
     source_text: str | None = None
+    work: WorkSummary | None = None
     attachments: list[Attachment]
     source_message_id: UUID | None
     dispatch_id: UUID | None
