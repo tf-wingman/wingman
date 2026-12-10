@@ -1,11 +1,14 @@
 mod direct;
 mod live;
 mod managed;
+mod markdown;
 mod model;
+mod session;
 mod timeline;
 mod view;
 
 use anyhow::{Result, anyhow};
+use clap::Parser;
 use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
@@ -15,6 +18,7 @@ use live::{Control, Dialog, Live, Pending, Receipt, Update};
 use managed::{Command as ManagedCommand, Managed, PageMove, Receipt as ManagedReceipt, Target};
 use model::{Conversation, Instance, page_path};
 use ratatui::{layout::Position, widgets::ListState};
+use session::{LastThread, Options, ThemePicker};
 use std::{
     collections::{HashMap, VecDeque},
     io::{self, IsTerminal},
@@ -30,13 +34,12 @@ use wingman_client::{
     profile::{self, ConnectionSettings, Service},
 };
 use wingman_terminal::{
-    Arguments,
     form::{Form, FormAction},
     reader::Reader,
     shell::{HitTarget, Pointer},
     terminal::{SUSPEND_SIGNAL, TerminalSession},
     text::inert,
-    theme::{ColorDepth, Palette, THEMES},
+    theme::{ColorDepth, THEMES},
 };
 
 #[derive(Clone, PartialEq, Eq)]
@@ -44,6 +47,10 @@ enum Action {
     Menu,
     History,
     Theme,
+    ChooseTheme(&'static str),
+    MenuItem(usize),
+    Prepared,
+    Refresh,
     Connection,
     Help,
     Navigate(String),
@@ -76,7 +83,14 @@ enum Reply {
     Transcript(Conversation),
     Coding(CodingState, Option<Box<Instance>>),
     Catalog(Box<Creation>),
+    Initial(Box<InitialThread>),
     Settings(Box<SettingsEditor>),
+}
+
+struct InitialThread {
+    result: Result<Instance>,
+    fallback: Option<Instance>,
+    explicit: bool,
 }
 
 type Scope = (String, String);
@@ -126,7 +140,10 @@ struct App {
     inspected: Option<Instance>,
     write: Option<JoinHandle<WriteReply>>,
     form: Option<Form>,
-    menu: bool,
+    menu: Option<usize>,
+    theme_picker: Option<ThemePicker>,
+    explicit_thread: Option<Uuid>,
+    starting: bool,
     help: bool,
     history: bool,
     fleet: Option<Page<Instance>>,
@@ -134,7 +151,7 @@ struct App {
     back: VecDeque<Option<String>>,
     selection: ListState,
     reading: bool,
-    rail: bool,
+    rail: Option<bool>,
     timeline: Timeline,
     transcript: Option<Conversation>,
     reader: Reader,
@@ -147,7 +164,11 @@ struct App {
 }
 
 impl App {
-    fn new(args: Arguments) -> Result<Self> {
+    fn new(options: Options) -> Result<Self> {
+        let Options {
+            connection: args,
+            thread,
+        } = options;
         let path = args.config.map_or_else(profile::default_path, Ok)?;
         let baseline = profile::load(&path, &args.profile, Service::Hangar)?;
         let mut file_store = profile::load(&path, &args.profile, Service::FileStore)?;
@@ -210,7 +231,10 @@ impl App {
             inspected: None,
             write: None,
             form: None,
-            menu: false,
+            menu: None,
+            theme_picker: None,
+            explicit_thread: thread,
+            starting: true,
             help: false,
             history: false,
             fleet: None,
@@ -218,7 +242,7 @@ impl App {
             back: VecDeque::new(),
             selection: ListState::default(),
             reading: false,
-            rail: true,
+            rail: None,
             timeline: Timeline::default(),
             transcript: None,
             reader: Reader::default(),
@@ -244,6 +268,9 @@ impl App {
         self.deployment.clear();
         self.endpoint_identity.clear();
         self.coding_enabled = false;
+        self.starting = true;
+        self.rail = None;
+        self.history = false;
         self.clear_thread();
         self.creation = None;
         self.fleet = None;
@@ -362,6 +389,30 @@ impl App {
                 }
                 self.fleet_cursor = cursor;
                 self.fleet = Some(page);
+                if self.starting {
+                    self.starting = false;
+                    self.initial_thread();
+                }
+            }
+            Ok(Reply::Initial(selection)) => {
+                let InitialThread {
+                    result,
+                    fallback,
+                    explicit,
+                } = *selection;
+                match result {
+                    Ok(instance) if explicit || instance.status != "ended" => {
+                        self.open_thread(instance)
+                    }
+                    other => {
+                        if let Some(instance) = fallback {
+                            self.open_thread(instance);
+                        }
+                        if explicit && let Err(error) = other {
+                            self.error = Some(format!("Open requested thread · {error}"));
+                        }
+                    }
+                }
             }
             Ok(Reply::Transcript(window)) => {
                 if let Some(turn) = self.coding.as_ref().and_then(|state| state.turn.as_ref())
@@ -419,6 +470,44 @@ impl App {
         }
     }
 
+    fn initial_thread(&mut self) {
+        let saved = LastThread::new(&self.prefs, &self.endpoint_identity).load();
+        let explicit = self.explicit_thread.take();
+        let fallback = self
+            .fleet
+            .as_ref()
+            .and_then(|page| page.items.first())
+            .cloned();
+        if let Some(id) = explicit.or(saved) {
+            let id = id.to_string();
+            if let Some(instance) = self
+                .fleet
+                .as_ref()
+                .and_then(|page| page.items.iter().find(|instance| instance.id == id))
+                .cloned()
+            {
+                self.open_thread(instance);
+            } else if let Some(client) = self.client.clone() {
+                self.job = Some(tokio::spawn(async move {
+                    let result = client
+                        .get::<Instance>(&format!("instances/{id}"))
+                        .await
+                        .and_then(|instance| {
+                            anyhow::ensure!(instance.id == id, "Hangar returned another thread");
+                            Ok(instance)
+                        });
+                    Ok(Reply::Initial(Box::new(InitialThread {
+                        result,
+                        fallback,
+                        explicit: explicit.is_some(),
+                    })))
+                }));
+            }
+        } else if let Some(instance) = fallback {
+            self.open_thread(instance);
+        }
+    }
+
     fn active_turn(&self) -> bool {
         self.coding
             .as_ref()
@@ -427,6 +516,10 @@ impl App {
     }
 
     fn apply_coding(&mut self, state: CodingState) {
+        let focus_new_editor = self.coding.is_none()
+            && self.draft().is_none()
+            && self.rail.is_none()
+            && self.form.is_none();
         let previous = self.coding.as_ref().and_then(|s| s.turn.as_ref());
         let latest = state.turn.as_ref();
         let changed = latest.is_some_and(|turn| {
@@ -458,6 +551,9 @@ impl App {
         }
         self.coding = Some(state);
         self.sync_managed();
+        if focus_new_editor && self.can_send() {
+            self.compose();
+        }
         self.refresh_timeline();
         if changed
             && matches!(self.managed.target, Some(Target::Task(_)))
@@ -675,8 +771,24 @@ impl App {
         self.stop_read();
         self.clear_thread();
         self.reading = true;
+        self.rail = None;
+        let id = instance.id.clone();
         self.inspected = Some(instance);
         self.sync_managed();
+        if let Some(index) = self
+            .fleet
+            .as_ref()
+            .and_then(|page| page.items.iter().position(|item| item.id == id))
+        {
+            self.selection.select(Some(index));
+        }
+        self.compose();
+        if self.current().is_some_and(|item| item.status != "ended")
+            && let Ok(id) = id.parse()
+            && let Err(error) = LastThread::new(&self.prefs, &self.endpoint_identity).save(id)
+        {
+            self.error = Some(error.to_string());
+        }
         if self.coding_enabled {
             if let Some((client, current)) = self.client.clone().zip(self.current()) {
                 self.live.open(client, current.id.clone());
@@ -701,29 +813,134 @@ impl App {
         }
     }
 
-    fn action(&mut self, action: Action, column: usize, width: usize) {
-        if action != Action::Menu {
-            self.menu = false;
+    fn toggle_threads(&mut self) {
+        if let Some(was_composing) = self.rail.take() {
+            self.composing = was_composing;
+            return;
         }
+        self.rail = Some(self.composing);
+        self.composing = false;
+        if let Some(id) = self.current().map(|item| item.id.clone())
+            && let Some(index) = self
+                .fleet
+                .as_ref()
+                .and_then(|page| page.items.iter().position(|item| item.id == id))
+        {
+            self.selection.select(Some(index));
+        }
+    }
+
+    fn change_theme(&mut self, theme: &'static str) {
+        if let Some(picker) = self.theme_picker.take()
+            && picker.from_command
+            && let Some(draft) = self.draft_mut()
+        {
+            draft.text = wingman_terminal::textarea::TextArea::new(String::new());
+        }
+        self.settings.theme = theme.into();
+        self.saved.theme = self.settings.theme.clone();
+        self.save_preferences();
+    }
+
+    fn commands(&self) -> Vec<(&'static str, Action)> {
+        let mut commands = vec![
+            ("Threads", Action::Rail),
+            ("New thread", Action::Create),
+            ("Theme", Action::Theme),
+        ];
+        if self.reading {
+            if self.file_store.url.is_some()
+                && (self.can_send() || self.managed.attachments_enabled())
+                && self.draft().is_none_or(|draft| draft.pending.is_none())
+            {
+                commands.push(("Attach file", Action::Attach));
+            }
+            if self.model_settings_available() {
+                commands.push(("Model and reasoning", Action::Settings));
+            }
+            if let Some(state) = &self.coding
+                && let Some(turn) = &state.turn
+            {
+                if self.has_action("steer") {
+                    commands.push((
+                        "Steer turn",
+                        Action::Control(Control::Steer, turn.request_id.clone()),
+                    ));
+                }
+                if self.has_action("interrupt") {
+                    commands.push((
+                        "Interrupt turn",
+                        Action::Control(Control::Interrupt, turn.request_id.clone()),
+                    ));
+                }
+                if !state.requests.is_empty() {
+                    commands.push(("Turn requests", Action::Decisions(turn.request_id.clone())));
+                }
+            }
+            if let Some(target) = &self.managed.target {
+                commands.push(("Formation work", Action::Manage(target.clone())));
+            }
+            if self
+                .scope()
+                .is_some_and(|scope| self.pending_control.contains_key(&scope))
+            {
+                commands.push(("Retry turn control", Action::RetryControl));
+            }
+            commands.push(("Prepared input", Action::Prepared));
+        }
+        commands.extend([
+            (
+                if self.history {
+                    "Open threads"
+                } else {
+                    "Ended threads"
+                },
+                Action::History,
+            ),
+            ("Refresh", Action::Refresh),
+            ("Connection", Action::Connection),
+            ("Keyboard shortcuts", Action::Help),
+        ]);
+        commands
+    }
+
+    fn action(&mut self, action: Action, column: usize, width: usize) {
+        let menu = self.menu.take();
         match action {
-            Action::Menu => self.menu = !self.menu,
+            Action::Menu => self.menu = if menu.is_some() { None } else { Some(0) },
+            Action::MenuItem(index) => {
+                if let Some((_, command)) = self.commands().get(index).cloned() {
+                    self.action(command, 0, 0);
+                }
+            }
             Action::History => {
                 self.history = !self.history;
                 self.fleet = None;
                 self.selection = ListState::default();
-                self.clear_thread();
+                if self.rail.is_none() {
+                    self.toggle_threads();
+                }
                 self.fleet(Direction::First);
             }
             Action::Connection => self.connection_form(),
             Action::Theme => {
-                let selected = THEMES
-                    .iter()
-                    .position(|name| *name == self.settings.theme)
-                    .unwrap_or(0);
-                self.settings.theme = THEMES[(selected + 1) % THEMES.len()].into();
-                self.saved.theme = self.settings.theme.clone();
-                self.save_preferences();
+                self.theme_picker = Some(ThemePicker::new(&self.settings.theme, false))
             }
+            Action::ChooseTheme(theme) => self.change_theme(theme),
+            Action::Prepared => {
+                self.prepared = !self.prepared;
+                self.refresh_timeline();
+            }
+            Action::Refresh if self.client.is_none() => self.connect(),
+            Action::Refresh if self.reading => {
+                if self.coding_enabled {
+                    self.poll_at = Some(Instant::now());
+                }
+                self.load_transcript(Direction::First);
+                self.managed
+                    .load(&self.formation_settings, PageMove::Current);
+            }
+            Action::Refresh => self.fleet(Direction::First),
             Action::Help => self.help = !self.help,
             Action::Navigate(id) => {
                 let index = self
@@ -739,7 +956,7 @@ impl App {
             Action::Compose => self.compose(),
             Action::Send => self.send(),
             Action::Attach => self.attach(),
-            Action::Rail => self.rail = !self.rail,
+            Action::Rail => self.toggle_threads(),
             Action::Disclose(key) => self.toggle_disclosure(key),
             Action::Settings => self.model_settings_form(),
             Action::Control(control, id) => self.control_dialog(control, Some(&id)),
@@ -755,6 +972,35 @@ impl App {
     fn key(&mut self, key: KeyEvent) -> bool {
         if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('c') {
             return false;
+        }
+        if let Some(picker) = &mut self.theme_picker {
+            match key.code {
+                KeyCode::Esc => self.theme_picker = None,
+                KeyCode::Enter => {
+                    if let Some(theme) = picker.selected() {
+                        self.change_theme(theme);
+                    }
+                }
+                _ => picker.key(key),
+            }
+            return true;
+        }
+        if let Some(selection) = self.menu {
+            let last = self.commands().len().saturating_sub(1);
+            let selection = selection.min(last);
+            match key.code {
+                KeyCode::Esc => self.menu = None,
+                KeyCode::Up | KeyCode::Char('k') => self.menu = Some(selection.saturating_sub(1)),
+                KeyCode::Down | KeyCode::Char('j') => self.menu = Some((selection + 1).min(last)),
+                KeyCode::Home => self.menu = Some(0),
+                KeyCode::End => self.menu = Some(last),
+                KeyCode::Enter => self.action(Action::MenuItem(selection), 0, 0),
+                KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    self.menu = None
+                }
+                _ => {}
+            }
+            return true;
         }
         if self.managed.dialog.is_some() {
             self.managed_key(key);
@@ -830,8 +1076,34 @@ impl App {
             self.action(Action::Menu, 0, 0);
             return true;
         }
+        if self.rail.is_some() {
+            match key.code {
+                KeyCode::Esc | KeyCode::Left => self.toggle_threads(),
+                KeyCode::Up | KeyCode::Char('k') => self.select(-1),
+                KeyCode::Down | KeyCode::Char('j') => self.select(1),
+                KeyCode::Enter | KeyCode::Right => self.enter(),
+                KeyCode::Home => self.select(isize::MIN),
+                KeyCode::End => self.select(isize::MAX),
+                KeyCode::PageUp | KeyCode::Char('[') => self.fleet(Direction::Previous),
+                KeyCode::PageDown | KeyCode::Char(']') => self.fleet(Direction::Next),
+                KeyCode::Char('n') => self.create_form(),
+                KeyCode::Char('h') => self.action(Action::History, 0, 0),
+                _ => {}
+            }
+            return true;
+        }
         if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('s') {
-            self.send();
+            if self.composing
+                && self.draft().is_some_and(|draft| {
+                    draft.text.text() == "/theme"
+                        && draft.attachments.is_empty()
+                        && draft.pending.is_none()
+                })
+            {
+                self.theme_picker = Some(ThemePicker::new(&self.settings.theme, true));
+            } else {
+                self.send();
+            }
             return true;
         }
         if self.composing {
@@ -872,10 +1144,7 @@ impl App {
                     draft.attachments.pop();
                 }
             }
-            KeyCode::Char('p') if self.reading => {
-                self.prepared = !self.prepared;
-                self.refresh_timeline();
-            }
+            KeyCode::Char('p') if self.reading => self.action(Action::Prepared, 0, 0),
             KeyCode::Char('l') if self.reading => self.action(Action::Rail, 0, 0),
             KeyCode::Tab | KeyCode::BackTab if self.reading => {
                 self.select_disclosure(key.code == KeyCode::BackTab)
@@ -888,22 +1157,8 @@ impl App {
                     self.toggle_disclosure(key);
                 }
             }
-            KeyCode::Esc if self.menu => self.menu = false,
-            KeyCode::Esc | KeyCode::Left if self.reading => {
-                self.stop_read();
-                self.clear_thread();
-                self.error = None;
-            }
-            KeyCode::Char('r') if self.client.is_none() => self.connect(),
-            KeyCode::Char('r') if self.reading => {
-                if self.coding_enabled {
-                    self.poll_at = Some(Instant::now());
-                }
-                self.load_transcript(Direction::First);
-                self.managed
-                    .load(&self.formation_settings, PageMove::Current);
-            }
-            KeyCode::Char('r') => self.fleet(Direction::First),
+            KeyCode::Esc | KeyCode::Left if self.reading => self.toggle_threads(),
+            KeyCode::Char('r') => self.action(Action::Refresh, 0, 0),
             KeyCode::Enter | KeyCode::Right | KeyCode::Tab if !self.reading => self.enter(),
             KeyCode::Up | KeyCode::Char('k') if self.reading => self.reader.scroll(-1, height),
             KeyCode::Down | KeyCode::Char('j') if self.reading => self.reader.scroll(1, height),
@@ -935,7 +1190,7 @@ impl App {
     }
 }
 
-async fn run(args: Arguments) -> Result<()> {
+async fn run(args: Options) -> Result<()> {
     let mut app = App::new(args)?;
     app.connect();
     let mut terminal = TerminalSession::enter(app.settings.mouse)?;
@@ -956,7 +1211,12 @@ async fn run(args: Arguments) -> Result<()> {
                 app.load_transcript(Direction::First);
             }
         }
-        let palette = Palette::new(&app.settings.theme, depth)?;
+        let theme = app
+            .theme_picker
+            .as_ref()
+            .and_then(ThemePicker::selected)
+            .unwrap_or(&app.settings.theme);
+        let palette = view::SessionPalette::new(theme, depth)?;
         terminal
             .screen
             .draw(|frame| view::draw(frame, &mut app, palette))?;
@@ -1019,7 +1279,9 @@ async fn run(args: Arguments) -> Result<()> {
                         }
                     }
                     Event::Paste(text) => {
-                        if let Some(dialog) = &mut app.managed.dialog {
+                        if let Some(picker) = &mut app.theme_picker {
+                            picker.paste(&text);
+                        } else if let Some(dialog) = &mut app.managed.dialog {
                             if dialog.accepts_text() {
                                 dialog.form.paste(&text);
                             }
@@ -1057,12 +1319,10 @@ async fn run(args: Arguments) -> Result<()> {
                                 let over_fleet = app.targets.iter().any(|t| {
                                     t.area.contains(position) && matches!(t.action, Action::Navigate(_))
                                 });
-                                if app.reading {
-                                    if !over_fleet {
-                                        app.reader.scroll(delta * 3, app.detail_rows);
-                                    }
-                                } else {
+                                if app.rail.is_some() && over_fleet {
                                     app.select(delta);
+                                } else if app.reading && app.theme_picker.is_none() && app.menu.is_none() {
+                                    app.reader.scroll(delta * 3, app.detail_rows);
                                 }
                             }
                             _ => {}
@@ -1081,7 +1341,7 @@ async fn run(args: Arguments) -> Result<()> {
 
 #[tokio::main]
 async fn main() {
-    let args = Arguments::parse_for("wingman-coding");
+    let args = Options::parse();
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         eprintln!("wingman-coding requires an interactive terminal");
         std::process::exit(2);

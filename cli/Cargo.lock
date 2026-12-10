@@ -2953,11 +2953,17 @@ name = "wingman-coding"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "clap",
  "crossterm",
  "futures-util",
+ "hex",
+ "pulldown-cmark",
  "ratatui",
  "serde",
+ "sha2",
+ "tempfile",
  "tokio",
+ "unicode-width",
  "url",
  "uuid",
  "wingman-client",

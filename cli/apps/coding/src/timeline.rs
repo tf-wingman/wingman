@@ -1,11 +1,18 @@
 //! The terminal transcript uses the same reader for saved and live rows.
 
-use crate::{App, model};
+use crate::{
+    App,
+    markdown::{self, Accent, Fragments},
+    model,
+};
 use anyhow::Result;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 use tokio::task::JoinHandle;
 use wingman_client::coding::{
-    transcript::{Entry, format_reply},
+    transcript::Entry,
     work::{WorkReport, WorkSummary, read_work, state_label},
 };
 use wingman_terminal::text::inert;
@@ -33,6 +40,7 @@ pub struct Row {
     pub offset: usize,
     pub tone: Tone,
     pub disclosure: Option<Disclosure>,
+    pub accents: Vec<(Range<usize>, Accent)>,
 }
 
 type WorkRead = JoinHandle<(String, Result<Option<WorkReport>>)>;
@@ -41,6 +49,7 @@ type WorkRead = JoinHandle<(String, Result<Option<WorkReport>>)>;
 pub struct Timeline {
     pub rows: Vec<Row>,
     pub selected: Option<Disclosure>,
+    pub width: usize,
     open: HashSet<Disclosure>,
     reports: HashMap<String, Result<Option<WorkReport>>>,
     pub load: Option<WorkRead>,
@@ -62,13 +71,32 @@ struct Builder {
 
 impl Builder {
     fn row(&mut self, text: &str, tone: Tone, disclosure: Option<Disclosure>) {
+        self.row_fragments(vec![(None, inert(text))], tone, disclosure);
+    }
+
+    fn row_fragments(&mut self, parts: Fragments, tone: Tone, disclosure: Option<Disclosure>) {
+        let offset = self.text.len();
+        let mut accents = Vec::new();
+        for (accent, part) in parts {
+            let start = self.text.len();
+            self.text.push_str(&part);
+            if let Some(accent) = accent {
+                accents.push((start..self.text.len(), accent));
+            }
+        }
         self.rows.push(Row {
-            offset: self.text.len(),
+            offset,
             tone,
             disclosure,
+            accents,
         });
-        self.text.push_str(&inert(text));
         self.text.push('\n');
+    }
+
+    fn reply(&mut self, text: &str, width: usize) {
+        for row in markdown::render(text, width) {
+            self.row_fragments(row, Tone::Body, None);
+        }
     }
 
     fn disclosure(&mut self, title: &str, key: Disclosure, open: bool, tone: Tone) {
@@ -79,6 +107,7 @@ impl Builder {
     fn entry(&mut self, app: &App, entry: &Entry, detailed: bool) {
         if let Some(work) = &entry.work {
             self.work(&app.timeline, work);
+            self.row("", Tone::Body, None);
         }
         if detailed {
             self.row(
@@ -87,44 +116,33 @@ impl Builder {
                 None,
             );
         }
-        let body = if entry.reply() {
-            format_reply(entry.content(), false)
-        } else {
-            entry.content().to_owned()
-        };
-        if entry.reply()
-            && !matches!(
-                app.current().map(|thread| thread.base_group.as_str()),
-                Some("direct")
-            )
-        {
+        if entry.prompt() {
+            self.row("", Tone::Prompt, None);
+            for line in entry.content().split('\n') {
+                self.row(line, Tone::Prompt, None);
+            }
+            self.row("", Tone::Prompt, None);
+        } else if entry.reply() {
+            self.reply(entry.content(), app.detail_cols);
+            self.row("", Tone::Body, None);
+            let timestamp = entry.at.split('.').next().unwrap_or(&entry.at);
             self.row(
-                entry.actor_label.as_deref().unwrap_or("Assistant"),
-                Tone::Heading,
+                &timestamp.trim_end_matches('Z').replace('T', " "),
+                Tone::Detail,
                 None,
             );
-        }
-        for line in body.lines() {
-            if entry.prompt() {
-                self.row(&format!("▏ {line}"), Tone::Prompt, None);
-            } else {
-                let tone = if entry.reply() {
-                    Tone::Body
-                } else {
-                    Tone::Failed
-                };
-                self.row(line, tone, None);
+        } else {
+            for line in entry.content().lines() {
+                self.row(line, Tone::Failed, None);
             }
         }
-        if let Some(prepared) = entry.prepared() {
+        if let Some(prepared) = entry.prepared()
+            && detailed
+        {
             let key = Disclosure::Prepared(entry.sequence);
             let open = app.timeline.open.contains(&key);
-            if detailed || open {
-                self.disclosure("Prepared input", key, open, Tone::Detail);
-                self.row(prepared, Tone::Detail, None);
-            } else {
-                self.disclosure("Prepared input", key, false, Tone::Detail);
-            }
+            self.disclosure("Prepared input", key, open, Tone::Detail);
+            self.row(prepared, Tone::Detail, None);
         }
         let references = model::entry_references(entry, app.meta.as_ref());
         if !references.is_empty() {
@@ -281,14 +299,15 @@ impl App {
                 output.row(activity, Tone::Detail, None);
             }
             if !self.live.text.is_empty() {
-                output.row(&format_reply(&self.live.text, false), Tone::Body, None);
+                output.reply(&self.live.text, self.detail_cols);
             }
         }
         let anchor = self.reader.anchor();
         let height = self.detail_rows.max(1);
         let follows =
             self.reader.row_count() <= height || self.reader.visible(height + 1).count() <= height;
-        self.reader.set(&output.text, self.detail_cols);
+        let text = output.text.strip_suffix('\n').unwrap_or(&output.text);
+        self.reader.set(text, self.detail_cols);
         if follows
             && !self
                 .timeline
@@ -301,6 +320,7 @@ impl App {
             self.reader.seek(anchor);
         }
         self.timeline.rows = output.rows;
+        self.timeline.width = self.detail_cols;
     }
 
     pub fn select_disclosure(&mut self, back: bool) {

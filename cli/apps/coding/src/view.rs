@@ -1,99 +1,221 @@
-use crate::{Action, App, live::Control, model, timeline::Tone};
+use crate::{Action, App, live::Control, markdown::Accent, model, timeline::Tone};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::Modifier,
-    text::Line,
-    widgets::{Block, Borders, Clear, List, ListItem, Paragraph},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Clear, List, ListItem, Paragraph},
 };
 use wingman_client::api::web_link;
 use wingman_client::coding::tool_name;
 use wingman_terminal::{
     form::{Form, FormAction},
     reader::Reader,
-    shell::{HitTarget, Shell},
+    shell::HitTarget,
     text::cell,
-    theme::Palette,
+    theme::{ColorDepth, Palette, convert},
 };
 
-pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
+#[derive(Clone, Copy)]
+pub struct SessionPalette {
+    ink: Palette,
+    rail: Color,
+    prompt: Color,
+    composer: Color,
+    popup: Color,
+    strong: Color,
+    code: Color,
+    rule: Color,
+    table_rule: Color,
+}
+
+impl SessionPalette {
+    pub fn new(name: &str, depth: ColorDepth) -> anyhow::Result<Self> {
+        let mut ink = Palette::new(name, depth)?;
+        let colors = match name {
+            // Canvas, text, muted, rule, selected, rail, prompt, composer, popup, strong, code.
+            "solarized-dark" => [
+                0x002b36, 0x839496, 0x81969a, 0x46a5e8, 0x194653, 0x002531, 0x04313c, 0x0b3642,
+                0x0a3440, 0xff8d53, 0xa6ad31,
+            ],
+            "solarized-light" => [
+                0xfdf6e3, 0x334b54, 0x526970, 0x006b9f, 0xe0edf0, 0xf0e8d3, 0xf1ead6, 0xeee8d5,
+                0xf3eddc, 0xa83d11, 0x546a05,
+            ],
+            "monokai-dark" => [
+                0x272822, 0xf8f8f2, 0xb7b8ae, 0xba94ff, 0x47483e, 0x23241f, 0x2d2e29, 0x36372e,
+                0x35362f, 0xfd971f, 0xa6e22e,
+            ],
+            "monokai-light" => [
+                0xf8f5ec, 0x292b24, 0x666454, 0x753991, 0xf3e6ed, 0xf2eddf, 0xf3eddf, 0xf0e9da,
+                0xf3ecdf, 0x9b4105, 0x4d6413,
+            ],
+            "material-dark" => [
+                0x141720, 0xedf1f9, 0xa7b1c4, 0xb2bfff, 0x2f3959, 0x161a26, 0x1b2131, 0x222a3d,
+                0x222a3d, 0xffbf91, 0x9be0bf,
+            ],
+            _ => [
+                0xf5f6f9, 0x202737, 0x586376, 0x3448a3, 0xe4e9fc, 0xebedf2, 0xeff1f9, 0xe8ecf8,
+                0xeceff8, 0x993d15, 0x156346,
+            ],
+        };
+        let [
+            background,
+            foreground,
+            muted,
+            accent,
+            selection,
+            rail,
+            prompt,
+            composer,
+            popup,
+            strong,
+            code,
+        ] = colors.map(|value| convert(value, depth));
+        ink.background = background;
+        ink.foreground = foreground;
+        ink.muted = muted;
+        ink.accent = accent;
+        ink.selection = selection;
+        ink.border = composer;
+        Ok(Self {
+            ink,
+            rail,
+            prompt,
+            composer,
+            popup,
+            strong,
+            code,
+            rule: if name == "solarized-dark" {
+                convert(0x268bd2, depth)
+            } else {
+                accent
+            },
+            table_rule: if name == "solarized-dark" {
+                convert(0x073642, depth)
+            } else {
+                composer
+            },
+        })
+    }
+}
+
+pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
     app.targets.clear();
-    let status = if let Some(error) = &app.error {
-        format!("{error} · r Retry · c Connection")
-    } else if app.write.is_some() {
-        "Working…".into()
-    } else if let Some(status) = &app.control_status {
-        status.clone()
-    } else if let Some(notice) = &app.managed.notice {
-        notice.clone()
-    } else if app.job.is_some() && !app.reading {
-        "Loading…".into()
-    } else if app.composing {
-        "Ctrl-S Send · Enter New line · Esc Back to Conversation".into()
-    } else if app.reading {
-        "Esc Threads · Tab Work · ↵ Expand · i Edit · o Model · Ctrl-P Actions".into()
-    } else {
-        "↵ Open · n New · PgUp/Dn Pages · h Ended · t Theme · ? Help".into()
-    };
-    let links = [
-        if app.history {
-            "Show open"
-        } else {
-            "Show ended"
-        },
-        "New thread",
-        "Connection",
-        "Next theme",
-        "Help",
-    ];
-    let deployment = app.deployment.clone();
-    let shell = Shell {
-        title: "Wingman Coding",
-        deployment: &deployment,
-        navigation: &links,
-        selected: 0,
-        navigation_open: app.menu,
-        status: &status,
-    };
-    let areas = shell.draw(frame, palette);
-    let body = areas.body;
-    let menu_area = areas.navigation;
-    if app.form.is_none() && !app.help {
+    let palette = colors.ink;
+    let area = frame.area();
+    frame.render_widget(Block::new().style(palette.base()), area);
+    let rows = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .split(area);
+    let body = rows[1];
+    let tab = Rect::new(area.x, area.y, area.width.min(32), 1.min(area.height));
+    let title = app
+        .current()
+        .filter(|_| app.reading)
+        .map_or("Wingman Coding", |item| &item.label);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled(
+                if app.reading { " • " } else { "   " },
+                Style::new().fg(palette.muted),
+            ),
+            Span::raw(cell(title, tab.width.saturating_sub(3).into())),
+        ]))
+        .style(
+            palette
+                .base()
+                .bg(colors.composer)
+                .add_modifier(Modifier::BOLD),
+        ),
+        tab,
+    );
+    app.targets.push(HitTarget {
+        area: tab,
+        action: Action::Rail,
+    });
+    if app.reading {
+        let add = Rect::new(
+            tab.right(),
+            tab.y,
+            area.right().saturating_sub(tab.right()).min(3),
+            tab.height,
+        );
+        frame.render_widget(
+            Paragraph::new(" + ").style(palette.base().fg(palette.muted)),
+            add,
+        );
         app.targets.push(HitTarget {
-            area: areas.menu,
-            action: Action::Menu,
+            area: add,
+            action: Action::Create,
         });
     }
 
-    if body.width >= 120 && app.rail && app.reading {
+    let docked = app.rail.is_some() && area.width >= 120;
+    if docked {
         let columns = Layout::horizontal([Constraint::Length(31), Constraint::Min(0)]).split(body);
-        fleet(frame, columns[0], app, palette);
-        detail(frame, columns[1], app, palette);
-    } else if app.reading {
-        detail(frame, body, app, palette);
+        detail(frame, columns[1], app, colors);
+        fleet(
+            frame,
+            columns[0],
+            app,
+            Palette {
+                background: colors.rail,
+                ..palette
+            },
+        );
     } else {
-        fleet(frame, body, app, palette);
-    }
-
-    if app.menu {
-        shell.draw_navigation(frame, menu_area, palette);
-        app.targets.retain(|hit| !hit.area.intersects(menu_area));
-        for (row, action) in [
-            Action::History,
-            Action::Create,
-            Action::Connection,
-            Action::Theme,
-            Action::Help,
-        ]
-        .into_iter()
-        .enumerate()
-        .take(menu_area.height.into())
-        {
-            app.targets.push(HitTarget {
-                area: Rect::new(menu_area.x, menu_area.y + row as u16, menu_area.width, 1),
-                action,
-            });
+        detail(frame, body, app, colors);
+        if app.rail.is_some() {
+            let drawer = Rect::new(body.x, body.y, body.width.min(39), body.height);
+            app.targets.retain(|target| !target.area.intersects(drawer));
+            frame.render_widget(Clear, drawer);
+            fleet(
+                frame,
+                drawer,
+                app,
+                Palette {
+                    background: colors.rail,
+                    ..palette
+                },
+            );
         }
+    }
+    footer(frame, rows[2], app, palette);
+
+    if let Some(selected) = app.menu {
+        let commands = app.commands();
+        let names = commands.iter().map(|(label, _)| *label).collect::<Vec<_>>();
+        picker(
+            frame,
+            app,
+            body,
+            colors,
+            "Commands",
+            None,
+            &names,
+            selected,
+            Action::MenuItem,
+        );
+    } else if let Some(theme) = &app.theme_picker {
+        let names = theme.filtered().collect::<Vec<_>>();
+        let input = theme.query.clone();
+        let selection = theme.selection;
+        picker(
+            frame,
+            app,
+            body,
+            colors,
+            "Theme",
+            Some(&input),
+            &names,
+            selection,
+            |index| Action::ChooseTheme(names[index]),
+        );
     }
 
     if app.help {
@@ -164,6 +286,157 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     }
 }
 
+fn footer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
+    let area = Rect::new(
+        area.x + 2.min(area.width),
+        area.y,
+        area.width.saturating_sub(4),
+        area.height,
+    );
+    let footer = Layout::horizontal([Constraint::Min(0), Constraint::Length(17)]).split(area);
+    let context = app.current().filter(|_| app.reading).map_or_else(
+        || app.deployment.clone(),
+        |item| {
+            let host = model::label(&item.node);
+            let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+            format!("{}:{host}", item.workspace)
+        },
+    );
+    let left = app
+        .error
+        .clone()
+        .or_else(|| app.control_status.clone())
+        .or_else(|| app.managed.notice.clone())
+        .unwrap_or_else(|| {
+            if app.write.is_some() {
+                "Working…".into()
+            } else {
+                context
+            }
+        });
+    frame.render_widget(
+        Paragraph::new(cell(&left, footer[0].width.into())).style(palette.base().fg(palette.muted)),
+        footer[0],
+    );
+    frame.render_widget(
+        Paragraph::new("Ctrl-P commands")
+            .right_aligned()
+            .style(palette.base().fg(palette.muted)),
+        footer[1],
+    );
+    app.targets.push(HitTarget {
+        area: footer[1],
+        action: Action::Menu,
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn picker(
+    frame: &mut Frame,
+    app: &mut App,
+    bounds: Rect,
+    colors: SessionPalette,
+    title: &str,
+    input: Option<&wingman_terminal::text::TextInput>,
+    names: &[&str],
+    selected: usize,
+    action: impl Fn(usize) -> Action,
+) {
+    let width = bounds.width.saturating_sub(4).min(60);
+    let height = ((names.len().max(1) as u16) + 4).min(bounds.height);
+    let area = Rect::new(
+        bounds.x + (bounds.width - width) / 2,
+        bounds.y + ((bounds.height - height) / 3).min(8),
+        width,
+        height,
+    );
+    frame.render_widget(Clear, area);
+    let palette = Palette {
+        background: colors.popup,
+        ..colors.ink
+    };
+    frame.render_widget(Block::new().style(palette.base()), area);
+    let inner = Rect::new(
+        area.x + area.width.min(4),
+        area.y,
+        area.width.saturating_sub(8),
+        area.height,
+    );
+    let top = Rect::new(
+        inner.x,
+        inner.y + 1.min(inner.height),
+        inner.width,
+        inner.height.saturating_sub(1).min(1),
+    );
+    let header = input.map_or(title, |field| {
+        if field.text().is_empty() {
+            "Search themes"
+        } else {
+            field.text()
+        }
+    });
+    let rows = Layout::horizontal([Constraint::Min(0), Constraint::Length(3)]).split(top);
+    frame.render_widget(
+        Paragraph::new(cell(header, rows[0].width.into())).style(palette.base().fg(
+            if input.is_some_and(|field| field.text().is_empty()) {
+                palette.muted
+            } else {
+                palette.foreground
+            },
+        )),
+        rows[0],
+    );
+    frame.render_widget(
+        Paragraph::new("Esc").style(palette.base().fg(palette.muted)),
+        rows[1],
+    );
+    if let Some(field) = input
+        && rows[0].width > 0
+        && rows[0].height > 0
+    {
+        frame.set_cursor_position((
+            rows[0].x + field.cursor_columns().min(rows[0].width as usize - 1) as u16,
+            rows[0].y,
+        ));
+    }
+    app.targets.clear();
+    let available = usize::from(area.height.saturating_sub(4));
+    let start = selected.saturating_sub(available.saturating_sub(1));
+    for (row, (index, name)) in names
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(available)
+        .enumerate()
+    {
+        let row = Rect::new(area.x, area.y + 3 + row as u16, area.width, 1);
+        let style = if index == selected {
+            palette.selected()
+        } else {
+            palette.base()
+        };
+        let symbol = if index == selected { "▎   " } else { "    " };
+        frame.render_widget(
+            Paragraph::new(Line::styled(
+                format!("{symbol}{}", cell(name, inner.width.into())),
+                style,
+            ))
+            .style(style),
+            row,
+        );
+        app.targets.push(HitTarget {
+            area: row,
+            action: action(index),
+        });
+    }
+    if names.is_empty() && available > 0 {
+        frame.render_widget(
+            Paragraph::new("No themes").style(palette.base()),
+            Rect::new(inner.x, inner.y + 3, inner.width, 1),
+        );
+    }
+}
+
 fn overlay(
     frame: &mut Frame,
     body: Rect,
@@ -204,24 +477,37 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     };
     let block = Block::bordered().title(title).style(palette.base());
     let inner = block.inner(area);
-    let rows = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(inner);
+    let rows = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ])
+    .split(inner);
     frame.render_widget(block, area);
+    frame.render_widget(
+        Paragraph::new("+ New thread").style(palette.base().fg(palette.accent)),
+        rows[0],
+    );
+    app.targets.push(HitTarget {
+        area: rows[0],
+        action: Action::Create,
+    });
     let Some(page) = &app.fleet else {
         let message = if app.job.is_some() {
             "Loading fleet…"
         } else {
             "Connect to Hangar."
         };
-        frame.render_widget(Paragraph::new(message).style(palette.base()), rows[0]);
+        frame.render_widget(Paragraph::new(message).style(palette.base()), rows[1]);
         return;
     };
     if page.items.is_empty() {
         frame.render_widget(
             Paragraph::new("No instances.").style(palette.base()),
-            rows[0],
+            rows[1],
         );
     } else {
-        let width = rows[0].width.saturating_sub(2) as usize;
+        let width = rows[1].width.saturating_sub(2) as usize;
         let items = page.items.iter().map(|i| {
             let caption = if i.reachability == "offline" {
                 format!("{} · Offline", i.label)
@@ -235,7 +521,7 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             let name = cell(&caption, width);
             let location = model::label(&i.node);
             let host = location.rsplit_once('@').map_or(location, |(_, host)| host);
-            let host = cell(&format!("{host} · {}", tool_name(&i.connector)), width);
+            let host = cell(&format!("{host} · {}", i.workspace), width);
             ListItem::new(vec![
                 Line::from(name).style(palette.base().add_modifier(Modifier::BOLD)),
                 Line::from(host).style(palette.base().fg(palette.muted)),
@@ -246,17 +532,17 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
                 .style(palette.base())
                 .highlight_style(palette.selected())
                 .highlight_symbol("› "),
-            rows[0],
+            rows[1],
             &mut app.selection,
         );
         for (row, instance) in page.items.iter().skip(app.selection.offset()).enumerate() {
-            let y = rows[0].y.saturating_add((row * 2) as u16);
-            let height = rows[0].bottom().saturating_sub(y).min(2);
+            let y = rows[1].y.saturating_add((row * 2) as u16);
+            let height = rows[1].bottom().saturating_sub(y).min(2);
             if height == 0 {
                 break;
             }
             app.targets.push(HitTarget {
-                area: Rect::new(rows[0].x, y, rows[0].width, height),
+                area: Rect::new(rows[1].x, y, rows[1].width, height),
                 action: Action::Navigate(instance.id.clone()),
             });
         }
@@ -269,34 +555,50 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     };
     frame.render_widget(
         Paragraph::new(pagination).style(palette.base().fg(palette.muted)),
-        rows[1],
+        rows[2],
     );
 }
 
-fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
+fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) {
+    let palette = colors.ink;
     let inner = Rect::new(
         area.x.saturating_add(2),
         area.y,
         area.width.saturating_sub(4),
         area.height,
     );
-    let Some(instance) = app.current() else {
+    let Some(instance) = app.current().filter(|_| app.reading) else {
+        let label = if app.job.is_some() {
+            "Opening thread…"
+        } else if app.client.is_none() {
+            "Connect to Hangar · c"
+        } else {
+            "+ New thread"
+        };
+        let target = Rect::new(
+            inner.x,
+            inner.y + inner.height.min(2),
+            inner.width.min(26),
+            inner.height.saturating_sub(2).min(1),
+        );
+        frame.render_widget(
+            Paragraph::new(label).style(palette.base().fg(palette.accent)),
+            target,
+        );
+        if app.job.is_none() {
+            app.targets.push(HitTarget {
+                area: target,
+                action: if app.client.is_some() {
+                    Action::Create
+                } else {
+                    Action::Connection
+                },
+            });
+        }
         return;
     };
-    let width = inner.width.into();
-    let host = model::label(&instance.node);
-    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
-    let workspace = std::path::Path::new(&instance.workspace)
-        .file_name()
-        .and_then(|part| part.to_str())
-        .unwrap_or("/");
-    let mut heading = vec![
-        Line::from(cell(
-            &format!("{}  /  {host} · {workspace}", instance.label),
-            width,
-        ))
-        .style(palette.base().add_modifier(Modifier::BOLD)),
-    ];
+    let width = usize::from(inner.width.saturating_sub(3)).max(1);
+    let mut heading = Vec::new();
     if app.prepared {
         for context in [
             format!(
@@ -400,14 +702,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     };
     let compose = app.reading && app.can_edit_draft();
     let editor_height = app.draft().map_or(1, |draft| {
-        let wrap_width = width.saturating_sub(2).max(1);
-        draft
-            .text
-            .text()
-            .split('\n')
-            .map(|line| line.len().max(1).div_ceil(wrap_width))
-            .sum::<usize>()
-            .clamp(1, 5) as u16
+        draft.text.row_count(width.saturating_sub(2)).clamp(1, 5) as u16
     });
     let paged = app
         .transcript
@@ -418,7 +713,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         Constraint::Min(0),
         Constraint::Length(u16::from(paged)),
         Constraint::Length(u16::from(!buttons.is_empty())),
-        Constraint::Length(if compose { editor_height + 1 } else { 0 }),
+        Constraint::Length(if compose { editor_height + 4 } else { 0 }),
     ])
     .split(inner);
     frame.render_widget(
@@ -432,46 +727,56 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         );
     } else if instance.conversation_id.is_none() {
         frame.render_widget(Paragraph::new("No Conversation attached."), rows[1]);
-    } else if let Some(window) = &app.transcript {
+    } else if app.transcript.is_some() {
         app.detail_rows = rows[1].height.into();
-        app.detail_cols = width;
-        app.reader.resize(width);
+        if app.timeline.width != width {
+            app.detail_cols = width;
+            app.refresh_timeline();
+        } else {
+            app.reader.resize(width);
+        }
         if app.pending_end {
             app.reader.end(app.detail_rows);
             app.pending_end = false;
         }
-        let text: Vec<_> = app
-            .reader
-            .visible_with_offsets(app.detail_rows)
-            .enumerate()
-            .map(|(index, (offset, text))| {
-                let row = app
-                    .timeline
-                    .rows
-                    .partition_point(|row| row.offset <= offset)
-                    .checked_sub(1)
-                    .map(|position| &app.timeline.rows[position]);
-                let style = match row.map(|row| row.tone) {
-                    Some(Tone::Prompt) => palette.base().bg(palette.selection),
-                    Some(Tone::Detail) => palette.base().fg(palette.muted),
-                    Some(Tone::Heading) => palette.base().fg(palette.accent),
-                    Some(Tone::Added) => palette.base().fg(palette.good),
-                    Some(Tone::Failed) => palette.base().fg(palette.bad),
-                    Some(Tone::Body) | None => palette.base(),
-                };
-                if let Some(key) = row.and_then(|row| row.disclosure.as_ref()) {
-                    app.targets.push(HitTarget {
-                        area: Rect::new(rows[1].x, rows[1].y + index as u16, rows[1].width, 1),
-                        action: Action::Disclose(key.clone()),
-                    });
-                    if app.timeline.selected.as_ref() == Some(key) && !app.composing {
-                        return Line::styled(text, style.add_modifier(Modifier::REVERSED));
-                    }
+        for (index, (offset, text)) in app.reader.visible_with_offsets(app.detail_rows).enumerate()
+        {
+            let row = app
+                .timeline
+                .rows
+                .partition_point(|row| row.offset <= offset)
+                .checked_sub(1)
+                .map(|position| &app.timeline.rows[position]);
+            let band = Rect::new(rows[1].x, rows[1].y + index as u16, rows[1].width, 1);
+            let mut style = match row.map(|row| row.tone) {
+                Some(Tone::Prompt) => palette.base().bg(colors.prompt),
+                Some(Tone::Detail) => palette.base().fg(palette.muted),
+                Some(Tone::Heading) => palette.base().fg(palette.accent),
+                Some(Tone::Added) => palette.base().fg(palette.good),
+                Some(Tone::Failed) => palette.base().fg(palette.bad),
+                Some(Tone::Body) | None => palette.base(),
+            };
+            if row.is_some_and(|row| matches!(row.tone, Tone::Prompt)) {
+                frame.render_widget(Block::new().style(style), band);
+                rule(frame, band, colors.rule, colors.prompt);
+            }
+            if let Some(key) = row.and_then(|row| row.disclosure.as_ref()) {
+                app.targets.push(HitTarget {
+                    area: band,
+                    action: Action::Disclose(key.clone()),
+                });
+                if app.timeline.selected.as_ref() == Some(key) && !app.composing {
+                    style = style.add_modifier(Modifier::REVERSED);
                 }
-                Line::styled(text, style)
-            })
-            .collect();
-        frame.render_widget(Paragraph::new(text).style(palette.base()), rows[1]);
+            }
+            let bounds = inset(band, 3, 0);
+            let line = row.map_or_else(
+                || Line::styled(text, style),
+                |row| rich_line(offset, text, &row.accents, style, colors),
+            );
+            frame.render_widget(Paragraph::new(line), bounds);
+        }
+        let window = app.transcript.as_ref().expect("current transcript");
         let earlier = if window.previous_cursor.is_some() {
             "[ Earlier    "
         } else {
@@ -507,8 +812,46 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         x += width;
     }
     if compose {
-        composer(frame, rows[4], app, palette);
+        composer(frame, rows[4], app, colors);
     }
+}
+
+fn rich_line<'a>(
+    offset: usize,
+    text: &'a str,
+    accents: &[(std::ops::Range<usize>, Accent)],
+    style: Style,
+    colors: SessionPalette,
+) -> Line<'a> {
+    let limit = offset + text.len();
+    let mut at = offset;
+    let mut spans = Vec::new();
+    for (range, accent) in accents {
+        let start = range.start.max(offset);
+        let end = range.end.min(limit);
+        if start >= end {
+            continue;
+        }
+        if at < start {
+            spans.push(Span::styled(&text[at - offset..start - offset], style));
+        }
+        let mark = match accent {
+            Accent::Strong => style.fg(colors.strong).add_modifier(Modifier::BOLD),
+            Accent::Code => style.fg(colors.code),
+            Accent::Link => style
+                .fg(colors.ink.accent)
+                .add_modifier(Modifier::UNDERLINED),
+            Accent::Marker => style.fg(colors.ink.accent),
+            Accent::TableHeader => style.fg(colors.ink.accent).add_modifier(Modifier::BOLD),
+            Accent::Rule => style.fg(colors.table_rule),
+        };
+        spans.push(Span::styled(&text[start - offset..end - offset], mark));
+        at = end;
+    }
+    if at < limit {
+        spans.push(Span::styled(&text[at - offset..], style));
+    }
+    Line::from(spans)
 }
 
 fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
@@ -552,45 +895,75 @@ fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
     buttons
 }
 
-fn composer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
+fn inset(area: Rect, left: u16, right: u16) -> Rect {
+    Rect::new(
+        area.x.saturating_add(area.width.min(left)),
+        area.y,
+        area.width.saturating_sub(left + right),
+        area.height,
+    )
+}
+
+fn rule(frame: &mut Frame, area: Rect, foreground: Color, background: Color) {
+    if area.width > 0 {
+        let style = ratatui::style::Style::default()
+            .fg(foreground)
+            .bg(background);
+        for y in area.y..area.bottom() {
+            frame.render_widget(Paragraph::new("│").style(style), Rect::new(area.x, y, 1, 1));
+        }
+    }
+}
+
+fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) {
+    let palette = colors.ink;
     let pending = app.draft().is_some_and(|draft| draft.pending.is_some());
     let focused = app.composing;
     let can_send = app.can_send();
-    let block = Block::default()
-        .borders(Borders::LEFT)
-        .border_style(palette.base().fg(if focused {
-            palette.accent
-        } else {
-            palette.border
-        }))
-        .style(palette.base().bg(palette.selection));
-    let content = block.inner(area);
-    frame.render_widget(block, area);
-    let rows = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(content);
-    let model = app
-        .current()
-        .map(|instance| {
-            format!(
-                "{} · {}",
-                tool_name(&instance.connector),
-                model::model_name(&instance.model)
-            )
-        })
-        .unwrap_or_default();
-    let editor_palette = Palette {
-        background: palette.selection,
+    let editor = Palette {
+        background: colors.composer,
         ..palette
     };
-    let files = if let Some(draft) = app.draft_mut() {
-        if focused || !draft.text.text().is_empty() {
-            draft.text.draw(frame, rows[0], editor_palette, focused);
+    let content = inset(area, 3, 2);
+    let top = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
+    frame.render_widget(Block::new().style(editor.base()), top);
+    rule(frame, top, colors.rule, colors.composer);
+    let rows = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .split(content);
+    if area.height >= 5 && area.width > 0 {
+        let style = palette.base().fg(colors.composer);
+        let bottom = Rect::new(area.x, rows[4].y, area.width, 1);
+        frame.render_widget(
+            Paragraph::new("▀".repeat(usize::from(area.width))).style(style),
+            bottom,
+        );
+        frame.render_widget(
+            Paragraph::new("╵").style(palette.base().fg(colors.rule)),
+            Rect::new(area.x, bottom.y, 1, 1),
+        );
+    }
+    let metadata = app.current().map(|instance| {
+        let role = cell(model::label(&instance.group), usize::from(content.width));
+        let effort = if instance.effort.is_empty() {
+            String::new()
         } else {
-            frame.render_widget(
-                Paragraph::new(" Ask a follow-up… · i Edit")
-                    .style(editor_palette.base().fg(palette.muted)),
-                rows[0],
-            );
-        }
+            format!(" · {}", instance.effort)
+        };
+        let model = format!(
+            " · {} {}{effort}",
+            model::model_name(&instance.model),
+            tool_name(&instance.connector)
+        );
+        (role, model)
+    });
+    let files = if let Some(draft) = app.draft_mut() {
+        draft.text.draw(frame, rows[1], editor, focused);
         draft
             .attachments
             .iter()
@@ -602,58 +975,75 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     };
     if !pending {
         app.targets.push(HitTarget {
-            area: rows[0],
+            area: rows[1],
             action: Action::Compose,
         });
     }
-    let buttons = Layout::horizontal([
+    let send = can_send
+        && app
+            .draft()
+            .is_some_and(|draft| !draft.text.text().is_empty() || !draft.attachments.is_empty());
+    let attach = send && !pending && app.file_store.url.is_some();
+    let send_label = if pending { "Recover" } else { "Send" };
+    let toolbar = Layout::horizontal([
         Constraint::Min(0),
-        Constraint::Length(if can_send && !pending && app.file_store.url.is_some() {
-            12
+        Constraint::Length(if attach { 9 } else { 0 }),
+        Constraint::Length(if pending {
+            8
+        } else if send {
+            6
         } else {
             0
         }),
-        Constraint::Length(if can_send || pending { 17 } else { 0 }),
     ])
-    .split(rows[1]);
-    let details = if files.is_empty() {
-        model
-    } else {
-        format!("{model} · {files}")
-    };
-    frame.render_widget(
-        Paragraph::new(cell(&details, buttons[0].width.into()))
-            .style(editor_palette.base().fg(palette.muted)),
-        buttons[0],
-    );
-    if app.model_settings_available() {
-        app.targets.push(HitTarget {
-            area: buttons[0],
-            action: Action::Settings,
-        });
-    }
-    if buttons[1].width > 0 {
+    .split(rows[3]);
+    if let Some((role, rest)) = metadata {
+        use ratatui::text::Span;
+        use unicode_width::UnicodeWidthStr;
+        let room = usize::from(toolbar[0].width).saturating_sub(role.width());
+        let rest = if files.is_empty() {
+            rest
+        } else {
+            format!("{rest} · {files}")
+        };
         frame.render_widget(
-            Paragraph::new(" a Attach").style(editor_palette.base().fg(palette.accent)),
-            buttons[1],
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    cell(&role, toolbar[0].width.into()),
+                    editor.base().fg(palette.accent),
+                ),
+                Span::styled(cell(&rest, room), editor.base().fg(palette.muted)),
+            ])),
+            toolbar[0],
+        );
+        if app.model_settings_available() {
+            app.targets.push(HitTarget {
+                area: toolbar[0],
+                action: Action::Settings,
+            });
+        }
+    }
+    if attach {
+        frame.render_widget(
+            Paragraph::new("Attach")
+                .right_aligned()
+                .style(editor.base().fg(palette.muted)),
+            toolbar[1],
         );
         app.targets.push(HitTarget {
-            area: buttons[1],
+            area: toolbar[1],
             action: Action::Attach,
         });
     }
-    if buttons[2].width > 0 {
-        let send = if pending {
-            " Ctrl-S Recover"
-        } else {
-            " Ctrl-S Send"
-        };
+    if toolbar[2].width > 0 {
         frame.render_widget(
-            Paragraph::new(send).style(editor_palette.base().fg(palette.accent)),
-            buttons[2],
+            Paragraph::new(send_label)
+                .right_aligned()
+                .style(editor.base().fg(palette.accent)),
+            toolbar[2],
         );
         app.targets.push(HitTarget {
-            area: buttons[2],
+            area: toolbar[2],
             action: Action::Send,
         });
     }

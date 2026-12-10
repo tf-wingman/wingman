@@ -218,6 +218,10 @@ impl TextArea {
         rows
     }
 
+    pub fn row_count(&self, width: usize) -> usize {
+        self.rows(width).len()
+    }
+
     pub fn click(&mut self, column: usize, row: usize, width: usize) {
         let rows = self.rows(width);
         if let Some(row) = rows.get(self.first + row) {

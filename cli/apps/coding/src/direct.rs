@@ -483,14 +483,19 @@ impl App {
     }
 
     pub(super) fn can_edit_draft(&self) -> bool {
-        self.draft().is_some() && self.managed.target.is_none()
+        if self
+            .current()
+            .is_none_or(|instance| instance.status == "ended")
+        {
+            return false;
+        }
+        self.can_send()
+            || self.draft().is_some() && self.managed.target.is_none()
             || self.current().is_some_and(|instance| {
                 matches!(
                     instance.base_group.as_str(),
                     "direct" | "wingman" | "coordinator"
                 ) && self.coding_enabled
-                    && instance.status != "ended"
-                    && !self.history
             })
     }
 

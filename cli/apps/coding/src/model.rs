@@ -80,6 +80,8 @@ pub fn page_path(resource: &str, lifecycle: Option<&str>, cursor: Option<&str>) 
     format!("{resource}?{}", query.finish())
 }
 
+pub use wingman_client::coding::model_name;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,5 +94,3 @@ mod tests {
         );
     }
 }
-
-pub use wingman_client::coding::model_name;

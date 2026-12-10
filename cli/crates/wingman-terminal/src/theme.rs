@@ -146,7 +146,7 @@ fn distance(left: u32, right: u32) -> u32 {
         + (i32::from(lb) - i32::from(rb)).pow(2) as u32
 }
 
-fn convert(color: u32, depth: ColorDepth) -> Color {
+pub fn convert(color: u32, depth: ColorDepth) -> Color {
     if depth == ColorDepth::Monochrome {
         return Color::Reset;
     }
