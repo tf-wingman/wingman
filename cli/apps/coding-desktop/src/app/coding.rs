@@ -79,6 +79,7 @@ impl Composer {
             .build();
         let editor = gtk::Overlay::new();
         editor.add_css_class("coding-input");
+        editor.set_vexpand(true);
         editor.set_child(Some(&frame));
         editor.add_overlay(&placeholder);
         let send = inbox::icon_button("go-up-symbolic", "Send");
@@ -105,6 +106,7 @@ impl Composer {
         container.append(&buttons(&[&live.steer, &live.interrupt, &live.recover]));
         let surface = gtk::Box::new(gtk::Orientation::Vertical, 0);
         surface.add_css_class("coding-composer");
+        surface.set_vexpand(false);
         surface.append(&editor);
         surface.append(&attachments);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
