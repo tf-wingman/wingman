@@ -201,6 +201,44 @@ function TranscriptEntry({
   );
 }
 
+// Only detached readers need a bookmark. Follow the live edge for all other threads.
+type Bookmark = { entry?: string; block: number; offset: number; top: number };
+const bookmarks = new Map<string, Bookmark>();
+
+function readingPosition(box: HTMLElement): Bookmark {
+  const top = box.getBoundingClientRect().top;
+  const entry = Array.from(
+    box.querySelectorAll<HTMLElement>(".coding-message[id]"),
+  ).find((row) => row.getBoundingClientRect().bottom > top);
+  const blocks = Array.from(
+    entry?.querySelectorAll<HTMLElement>(".coding-markdown > *") ?? [],
+  );
+  const block = blocks.findIndex(
+    (child) => child.getBoundingClientRect().bottom > top,
+  );
+  const anchor = blocks[block] ?? entry;
+  return {
+    entry: entry?.id,
+    block,
+    offset: anchor ? top - anchor.getBoundingClientRect().top : 0,
+    top: box.scrollTop,
+  };
+}
+
+function restorePosition(box: HTMLElement, position: Bookmark) {
+  const entry = position.entry && document.getElementById(position.entry);
+  const anchor =
+    entry &&
+    (entry.querySelectorAll(".coding-markdown > *")[position.block] ?? entry);
+  box.scrollTop =
+    anchor && box.contains(anchor)
+      ? box.scrollTop +
+        anchor.getBoundingClientRect().top -
+        box.getBoundingClientRect().top +
+        position.offset
+      : position.top;
+}
+
 export function Transcript({
   id,
   instanceId,
@@ -231,19 +269,31 @@ export function Transcript({
       (live.outputId &&
         !entries.data?.items.some((entry) => entry.id === live.outputId)));
   const liveText = showLive ? live.text : "";
+  const { api } = useConnection();
+  const scope = JSON.stringify([api.base, id, cursor]);
+  const displayed = useRef("");
   const scroll = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(!cursor);
   const [target, setTarget] = useState<{ turn: string; path: string }>();
   const follow = useRef(!cursor);
   const liveWork = showLive ? live.work : undefined;
   useLayoutEffect(() => {
-    follow.current = !cursor;
-    if (scroll.current) scroll.current.scrollTop = 0;
-  }, [cursor, id]);
-  useLayoutEffect(() => {
-    if (follow.current && !cursor && scroll.current)
-      scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [cursor, entries.data, liveText, liveWork]);
+    const box = scroll.current;
+    if (!box || !entries.data) return;
+    if (displayed.current !== scope) {
+      displayed.current = scope;
+      const position = bookmarks.get(scope);
+      follow.current = !position && !cursor;
+      setFollowing(follow.current);
+      if (position) {
+        restorePosition(box, position);
+        return;
+      }
+      box.scrollTop = cursor ? 0 : box.scrollHeight;
+    } else if (follow.current && !cursor) {
+      box.scrollTop = box.scrollHeight;
+    }
+  }, [scope, cursor, entries.data, liveText, liveWork]);
 
   function jumpLatest() {
     if (cursor) {
@@ -374,6 +424,13 @@ export function Transcript({
           follow.current =
             box.scrollHeight - box.scrollTop - box.clientHeight < 48;
           setFollowing(follow.current);
+          if (displayed.current !== scope) return;
+          bookmarks.delete(scope);
+          if (!follow.current || cursor) {
+            bookmarks.set(scope, readingPosition(box));
+            if (bookmarks.size > 64)
+              bookmarks.delete(bookmarks.keys().next().value!);
+          }
         }}
       >
         {entries.data?.items.length === 0 && !showLive && (
