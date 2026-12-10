@@ -64,7 +64,7 @@ impl Inbox {
                 popup.popup();
             }
         });
-        let collapse = icon_button("sidebar-hide-symbolic", "Hide Inbox");
+        let collapse = icon_button("sidebar-show-symbolic", "Hide Inbox");
         let layout = split.downgrade();
         collapse.connect_clicked(move |_| {
             if let Some(layout) = layout.upgrade() {
