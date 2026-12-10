@@ -62,6 +62,7 @@ class WorkSummary(WireModel):
     failed: int
     omitted: int
     current: str | None = None
+    paths: list[str] = Field(default_factory=list)
 
 
 class WorkReport(WireModel):
@@ -73,16 +74,15 @@ class WorkReport(WireModel):
         current = next(
             (item for item in reversed(self.items) if item.state in ("pending", "running")), None
         )
+        paths = list(
+            dict.fromkeys(
+                file.path for item in self.items if item.state == "completed" for file in item.files
+            )
+        )
         return WorkSummary(
             request_id=self.request_id,
-            files_changed=len(
-                {
-                    file.path
-                    for item in self.items
-                    if item.state == "completed"
-                    for file in item.files
-                }
-            ),
+            files_changed=len(paths),
+            paths=paths[:MAX_FILES],
             commands=sum(item.kind == "command" for item in self.items),
             file_operations=sum(item.kind == "files" for item in self.items),
             failed=sum(item.state == "failed" for item in self.items),
@@ -121,7 +121,10 @@ class WorkCapture:
             return
         if previous is None and len(self.items) >= MAX_ITEMS and len(self.omitted) >= 256:
             return
-        item = parse(item_id, payload, workspace, previous)
+        try:
+            item = parse(item_id, payload, workspace, previous)
+        except AttributeError, KeyError, TypeError, ValueError:
+            return
         if item is None:
             return
         if previous is None and len(self.items) >= MAX_ITEMS:
@@ -198,7 +201,11 @@ def acp_item(item_id, update, workspace, previous):
             arguments.get("command") or arguments.get("cmd") or update.get("title"), 512
         )
         metadata = (update.get("rawOutput") or {}).get("metadata") or {}
-        exit_code = metadata.get("exitCode")
+        exit_code = metadata.get("exitCode", metadata.get("exit"))
+        if type(exit_code) is not int:
+            shell_result = metadata.get("metadata")
+            if isinstance(shell_result, dict):
+                exit_code = shell_result.get("exit")
         output = next(
             (
                 part["content"].get("text")
@@ -238,7 +245,7 @@ def acp_item(item_id, update, workspace, previous):
             patch += "\n…"
         files[path] = WorkFile(
             path=path,
-            change="created" if old is None else "modified" if new else "deleted",
+            change="created" if old is None else "modified",
             diff=clean(patch, EXCERPT_BYTES),
         )
     return item.model_copy(
