@@ -29,7 +29,7 @@ use timeline::{Disclosure, Timeline};
 use tokio::{task::JoinHandle, time::Instant};
 use uuid::Uuid;
 use wingman_client::{
-    api::{Meta, Page, ServiceClient},
+    api::{ApiFailure, Meta, Page, ServiceClient},
     coding::{Attachment, CodingState, TurnReceipt, upload},
     profile::{self, ConnectionSettings, Service},
 };
@@ -80,7 +80,7 @@ enum Direction {
 enum Reply {
     Connected(ServiceClient, Meta),
     Fleet(Page<Instance>, Option<String>, Direction),
-    Transcript(Conversation),
+    Transcript(Conversation, Option<String>),
     Coding(CodingState, Option<Box<Instance>>),
     Catalog(Box<Creation>),
     Initial(Box<InitialThread>),
@@ -91,6 +91,11 @@ struct InitialThread {
     result: Result<Instance>,
     fallback: Option<Instance>,
     explicit: bool,
+}
+
+struct ReaderPosition {
+    cursor: Option<String>,
+    anchor: usize,
 }
 
 type Scope = (String, String);
@@ -154,7 +159,9 @@ struct App {
     rail: Option<bool>,
     timeline: Timeline,
     transcript: Option<Conversation>,
+    transcript_cursor: Option<String>,
     reader: Reader,
+    reader_positions: HashMap<Scope, ReaderPosition>,
     pending_end: bool,
     job: Option<JoinHandle<Result<Reply>>>,
     error: Option<String>,
@@ -245,7 +252,9 @@ impl App {
             rail: None,
             timeline: Timeline::default(),
             transcript: None,
+            transcript_cursor: None,
             reader: Reader::default(),
+            reader_positions: HashMap::new(),
             pending_end: false,
             job: None,
             error: None,
@@ -263,6 +272,7 @@ impl App {
 
     fn connect(&mut self) {
         self.stop_read();
+        self.remember_reader();
         self.client = None;
         self.meta = None;
         self.deployment.clear();
@@ -279,6 +289,7 @@ impl App {
         self.selection = ListState::default();
         self.reading = false;
         self.transcript = None;
+        self.transcript_cursor = None;
         self.error = None;
         let Some(url) = self.settings.url.clone() else {
             self.connection_form();
@@ -327,8 +338,13 @@ impl App {
         let Some(id) = self.current().and_then(|i| i.conversation_id.as_deref()) else {
             return;
         };
+        let restoring = self.transcript.is_none() && matches!(direction, Direction::First);
+        let restored = restoring
+            .then(|| self.scope())
+            .flatten()
+            .and_then(|scope| self.reader_positions.get(&scope));
         let cursor = match direction {
-            Direction::First => None,
+            Direction::First => restored.and_then(|position| position.cursor.as_deref()),
             Direction::Previous => self
                 .transcript
                 .as_ref()
@@ -341,11 +357,26 @@ impl App {
         if cursor.is_none() && !matches!(direction, Direction::First) {
             return;
         }
-        let path = page_path(&format!("conversations/{id}/entries"), None, cursor);
+        let resource = format!("conversations/{id}/entries");
+        let path = page_path(&resource, None, cursor);
+        let cursor = cursor.map(str::to_owned);
         self.stop_read();
         self.error = None;
         self.job = Some(tokio::spawn(async move {
-            Ok(Reply::Transcript(client.get(&path).await?))
+            match client.get(&path).await {
+                Ok(window) => Ok(Reply::Transcript(window, cursor)),
+                Err(error)
+                    if restoring
+                        && cursor.is_some()
+                        && error
+                            .downcast_ref::<ApiFailure>()
+                            .is_some_and(|failure| failure.code == "invalid_cursor") =>
+                {
+                    let latest = page_path(&resource, None, None);
+                    Ok(Reply::Transcript(client.get(&latest).await?, None))
+                }
+                Err(error) => Err(error),
+            }
         }));
     }
 
@@ -414,7 +445,7 @@ impl App {
                     }
                 }
             }
-            Ok(Reply::Transcript(window)) => {
+            Ok(Reply::Transcript(window, cursor)) => {
                 if let Some(turn) = self.coding.as_ref().and_then(|state| state.turn.as_ref())
                     && turn
                         .output_entry_id
@@ -426,9 +457,20 @@ impl App {
                 }
                 let first = self.transcript.is_none();
                 let has_newer = window.next_cursor.is_some();
+                let restored = if first {
+                    self.scope()
+                        .and_then(|scope| self.reader_positions.remove(&scope))
+                        .filter(|position| position.cursor == cursor)
+                } else {
+                    None
+                };
+                self.transcript_cursor = cursor;
                 self.transcript = Some(window);
                 self.refresh_timeline();
-                if has_newer {
+                if let Some(position) = restored {
+                    self.reader.seek(position.anchor);
+                    self.pending_end = false;
+                } else if has_newer {
                     self.reader.start();
                     self.pending_end = false;
                 } else if first {
@@ -761,14 +803,51 @@ impl App {
     }
 
     fn enter(&mut self) {
-        self.inspected = None;
-        if let Some(instance) = self.current().cloned() {
+        if let Some(instance) = self
+            .selection
+            .selected()
+            .and_then(|index| self.fleet.as_ref()?.items.get(index))
+            .cloned()
+        {
             self.open_thread(instance);
         }
     }
 
+    fn remember_reader(&mut self) {
+        if self.reading
+            && let Some(scope) = self.scope()
+        {
+            let height = self.detail_rows.max(1);
+            if self.transcript.is_some() {
+                if self.transcript_cursor.is_some()
+                    || self.reader.visible(height + 1).count() > height
+                {
+                    self.reader_positions.insert(
+                        scope,
+                        ReaderPosition {
+                            cursor: self.transcript_cursor.clone(),
+                            anchor: self.reader.anchor(),
+                        },
+                    );
+                } else {
+                    self.reader_positions.remove(&scope);
+                }
+            }
+        }
+    }
+
     fn open_thread(&mut self, instance: Instance) {
+        if self.reading
+            && self
+                .current()
+                .is_some_and(|current| current.id == instance.id)
+        {
+            self.rail = None;
+            self.compose();
+            return;
+        }
         self.stop_read();
+        self.remember_reader();
         self.clear_thread();
         self.reading = true;
         self.rail = None;
@@ -796,8 +875,10 @@ impl App {
             self.poll_at = Some(Instant::now());
         }
         self.transcript = None;
+        self.transcript_cursor = None;
         self.reader = Reader::default();
         self.reader.wrap_words();
+        self.pending_end = false;
         self.timeline = Timeline::default();
         self.load_transcript(Direction::First);
     }
