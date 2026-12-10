@@ -2,6 +2,8 @@
 
 Deliver one fleet-wide coding workspace as a TypeScript webapp, a native Rust Linux desktop app and a native Rust Linux terminal client. Each addresses an Agent Instance by its Wingman ID through the Wingman APIs. Only the owning Hangar node communicates with the native coding tool. A Commander can start a turn in one client, answer a pending approval in another and read the committed result in the third.
 
+The [Coding workspace redesign](CODING_CLIENTS_UX.md) covers the OpenCode visual comparison, turn activity, native interactions and cross-client UX acceptance.
+
 ## Starting point
 
 At `a89f32a`, Hangar provides a cluster-wide instance directory, owner-routed creation, model and effort settings, and paged Conversation history. The runtime supports Codex and OpenCode. Formation owns Projects, Tasks and dispatch. File Store owns immutable files. Hangar's administrative web and terminal clients provide read-only instance and transcript inspectors. This plan proposes an interactive Coding surface, a direct coding responsibility and the first Project Manager planning request. Record the agreed behavior in the owning specs before implementing those changes. [Agent Registry](../SPECS/HANGAR_AGENT_REGISTRY.md) · [Agent Harness](../SPECS/HANGAR_AGENT_HARNESS.md) · [Conversation](../SPECS/HANGAR_CONVERSATION.md) · [Open spec findings](../AUDITS/OPEN_SPEC_FINDINGS.md)
