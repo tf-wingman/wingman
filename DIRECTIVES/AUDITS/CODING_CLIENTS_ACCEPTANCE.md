@@ -47,3 +47,20 @@ The refreshed two-host run is under `current-fleet.NVHXe3QJ/` with
 The five passing Codex and OpenCode cases are under
 `provider-release.Gv5V6GUX/`, with `test.log`, `controls.log` and
 `qualification.json` for each case.
+
+## Inspectable turns redesign
+
+The element smoke check opened the same completed OpenCode turn in the Coding
+webapp on Atlantis and the installed GTK and terminal clients. All three showed
+the prompt, work summary, `hello.py` diff, test command and exit status, final
+reply and composer. The terminal also opened the report in an 80×24 tmux pane
+against the isolated Hangar. A separate real Codex turn showed a patch and
+command evidence in web. Both providers used GPT-6.1 Terra.
+
+The web smoke showed the searchable model and reasoning control and the
+composer at 390 px. A snapshot fixture displayed the working indicator and
+approval buttons. The canonical schema matched the migration path, and the
+Atlantis backend and web unit served the example after migration 0048.
+
+Captures and terminal output are under `/srv/build/wingman-coding-redesign/` on
+Atlantis. The Commander owns the visual and interaction review.
