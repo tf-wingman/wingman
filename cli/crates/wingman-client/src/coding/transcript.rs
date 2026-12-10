@@ -95,12 +95,69 @@ pub fn format_reply_with_paths(markdown: &str, paths: &[String]) -> String {
     format_markdown(markdown, true, paths)
 }
 
+/// Graphical reply blocks. Table cells carry the same escaped inline markup as prose.
+pub enum ReplyBlock {
+    Text(String),
+    Table(Vec<Vec<String>>),
+}
+
+pub fn reply_blocks(markdown: &str, paths: &[String]) -> Vec<ReplyBlock> {
+    let parser = Parser::new_ext(markdown, MARKDOWN_OPTIONS | Options::ENABLE_TABLES);
+    let mut events = parser.peekable();
+    let mut blocks = Vec::new();
+    while events.peek().is_some() {
+        if events
+            .next_if(|e| matches!(e, Event::Start(Tag::Table(_))))
+            .is_none()
+        {
+            let mut prose = Vec::new();
+            while let Some(event) = events.next_if(|e| !matches!(e, Event::Start(Tag::Table(_)))) {
+                prose.push(event);
+            }
+            let text = format_events(prose, true, paths);
+            if !text.is_empty() {
+                blocks.push(ReplyBlock::Text(text));
+            }
+            continue;
+        }
+
+        let mut rows = Vec::new();
+        let mut row = Vec::new();
+        while let Some(event) = events.next() {
+            match event {
+                Event::Start(Tag::TableCell) => {
+                    let content = events
+                        .by_ref()
+                        .take_while(|e| !matches!(e, Event::End(TagEnd::TableCell)));
+                    row.push(format_events(content, true, paths));
+                }
+                Event::End(TagEnd::TableHead | TagEnd::TableRow) => {
+                    rows.push(std::mem::take(&mut row))
+                }
+                Event::End(TagEnd::Table) => break,
+                _ => {}
+            }
+        }
+        blocks.push(ReplyBlock::Table(rows));
+    }
+    blocks
+}
+
+const MARKDOWN_OPTIONS: Options = Options::ENABLE_STRIKETHROUGH.union(Options::ENABLE_TASKLISTS);
+
 fn format_markdown(markdown: &str, styled: bool, paths: &[String]) -> String {
+    format_events(Parser::new_ext(markdown, MARKDOWN_OPTIONS), styled, paths)
+}
+
+fn format_events<'a>(
+    events: impl IntoIterator<Item = Event<'a>>,
+    styled: bool,
+    paths: &[String],
+) -> String {
     let mut formatted = String::new();
     let mut lists = Vec::new();
     let mut links = Vec::new();
-    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    for event in Parser::new_ext(markdown, options) {
+    for event in events {
         match event {
             Event::Start(Tag::Heading { .. } | Tag::Strong) if styled => formatted.push_str("<b>"),
             Event::End(TagEnd::Heading(_) | TagEnd::Strong) if styled => {
@@ -232,4 +289,24 @@ mod tests {
         assert!(pango.contains("<tt>make test\n</tt>"));
         assert!(pango.contains("&lt;span&gt;text&lt;/span&gt;"));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn preserves_table_cells_and_surrounding_prose() {
+    let blocks = reply_blocks(
+        "First.\n\n| Tool | Purpose |\n|---|---|\n| `tmux` | **A** & B |\n\nLast.",
+        &[],
+    );
+    let [
+        ReplyBlock::Text(first),
+        ReplyBlock::Table(rows),
+        ReplyBlock::Text(last),
+    ] = blocks.as_slice()
+    else {
+        panic!("expected prose, table, prose")
+    };
+    assert_eq!((first.as_str(), last.as_str()), ("First.", "Last."));
+    assert_eq!(rows[0], ["Tool", "Purpose"]);
+    assert_eq!(rows[1], ["<tt>tmux</tt>", "<b>A</b> &amp; B"]);
 }
