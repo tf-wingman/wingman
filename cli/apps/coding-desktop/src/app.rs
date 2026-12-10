@@ -20,7 +20,7 @@ use wingman_client::{
     api::{Meta, Page, Reference, ServiceClient, web_link},
     coding::{
         tool_name,
-        transcript::{Entry, Transcript, format_reply},
+        transcript::{Entry, Transcript, format_reply, format_reply_with_paths},
     },
     profile::{self, ConnectionSettings, Service},
 };
@@ -823,7 +823,7 @@ impl Desktop {
                                 let widget: gtk::Widget = if row[0].activity() {
                                     let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
                                     for entry in row {
-                                        details.append(&entry_widget(entry, meta.as_ref()));
+                                        details.append(&entry_widget(entry, meta.as_ref(), None));
                                     }
                                     let expander = gtk::Expander::builder()
                                         .label(format!("Conversation details · {}", row.len()))
@@ -832,7 +832,10 @@ impl Desktop {
                                     expander.add_css_class("muted");
                                     expander.upcast()
                                 } else {
-                                    entry_widget(&row[0], meta.as_ref()).upcast()
+                                    let work = row[0].work.as_ref().and_then(|summary| {
+                                        app.work_rows.borrow().get(&summary.request_id).cloned()
+                                    });
+                                    entry_widget(&row[0], meta.as_ref(), work).upcast()
                                 };
                                 app.entries.append(&widget);
                                 widget
@@ -1021,7 +1024,7 @@ fn instance_row(instance: &Instance) -> gtk::Button {
     button
 }
 
-fn entry_widget(entry: &Entry, meta: Option<&Meta>) -> gtk::Box {
+fn entry_widget(entry: &Entry, meta: Option<&Meta>, work: Option<Rc<work::WorkRow>>) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 7);
     panel.add_css_class("conversation-entry");
     if entry.prompt() {
@@ -1040,7 +1043,26 @@ fn entry_widget(entry: &Entry, meta: Option<&Meta>) -> gtk::Box {
     }
     let content = text(entry.content());
     if entry.reply() {
-        content.set_markup(&format_reply(entry.content(), true));
+        let paths = entry
+            .work
+            .as_ref()
+            .map_or(&[][..], |work| work.paths.as_slice());
+        content.set_markup(&format_reply_with_paths(entry.content(), paths));
+        if let Some(work) = work {
+            let paths = paths.to_vec();
+            let work = Rc::downgrade(&work);
+            content.connect_activate_link(move |_, uri| {
+                if let Some(index) = uri
+                    .strip_prefix("wingman-work:")
+                    .and_then(|index| index.parse::<usize>().ok())
+                    && let Some(path) = paths.get(index)
+                    && let Some(work) = work.upgrade()
+                {
+                    work.reveal(path.clone());
+                }
+                gtk::glib::Propagation::Stop
+            });
+        }
     }
     content.set_selectable(true);
     content.set_max_width_chars(90);

@@ -88,6 +88,14 @@ impl Entry {
 
 /// Plain text for terminals or escaped Pango markup for GTK labels.
 pub fn format_reply(markdown: &str, styled: bool) -> String {
+    format_markdown(markdown, styled, &[])
+}
+
+pub fn format_reply_with_paths(markdown: &str, paths: &[String]) -> String {
+    format_markdown(markdown, true, paths)
+}
+
+fn format_markdown(markdown: &str, styled: bool, paths: &[String]) -> String {
     let mut formatted = String::new();
     let mut lists = Vec::new();
     let mut links = Vec::new();
@@ -121,12 +129,19 @@ pub fn format_reply(markdown: &str, styled: bool) -> String {
                 literal(&mut formatted, &text, styled);
             }
             Event::Code(code) => {
+                let work_file = paths.iter().position(|path| path == code.as_ref());
+                if let Some(index) = work_file {
+                    let _ = write!(formatted, "<a href=\"wingman-work:{index}\">");
+                }
                 if styled {
                     formatted.push_str("<tt>");
                 }
                 literal(&mut formatted, &code, styled);
                 if styled {
                     formatted.push_str("</tt>");
+                }
+                if work_file.is_some() {
+                    formatted.push_str("</a>");
                 }
             }
             Event::Start(Tag::List(start)) => lists.push(start),

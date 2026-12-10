@@ -13,6 +13,8 @@ pub struct WorkSummary {
     pub failed: usize,
     pub omitted: usize,
     pub current: Option<String>,
+    #[serde(default)]
+    pub paths: Vec<String>,
 }
 
 impl WorkSummary {
