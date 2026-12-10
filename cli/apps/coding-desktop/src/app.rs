@@ -1,5 +1,7 @@
 mod coding;
 mod creation;
+mod inbox;
+mod reply;
 mod settings;
 mod work;
 
@@ -20,7 +22,7 @@ use wingman_client::{
     api::{Meta, Page, Reference, ServiceClient, web_link},
     coding::{
         tool_name,
-        transcript::{Entry, Transcript, format_reply, format_reply_with_paths},
+        transcript::{Entry, Transcript},
     },
     profile::{self, ConnectionSettings, Service},
 };
@@ -38,6 +40,9 @@ pub struct Arguments {
     config: Option<PathBuf>,
     #[arg(long)]
     ca_file: Option<PathBuf>,
+    /// Open a specific Wingman thread.
+    #[arg(long)]
+    thread: Option<uuid::Uuid>,
 }
 
 struct Connection {
@@ -46,6 +51,7 @@ struct Connection {
     saved: ConnectionSettings,
     endpoint: String,
     ca_file: Option<PathBuf>,
+    thread: Option<uuid::Uuid>,
 }
 
 impl Connection {
@@ -70,6 +76,7 @@ impl Connection {
             saved,
             endpoint,
             ca_file,
+            thread: args.thread,
         })
     }
 }
@@ -80,6 +87,7 @@ struct Instance {
     label: String,
     node: Reference,
     group: Reference,
+    template: Option<Reference>,
     workspace: String,
     connector: String,
     #[serde(default)]
@@ -115,9 +123,13 @@ impl Request {
 #[derive(Default)]
 struct Fleet {
     items: Vec<Instance>,
-    previous: Vec<Option<String>>,
-    current: Option<String>,
     next: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct ReadingPosition {
+    page_start: Option<u64>,
+    offset: f64,
 }
 
 struct Desktop {
@@ -133,19 +145,22 @@ struct Desktop {
     selected: RefCell<Option<Instance>>,
     meta: RefCell<Option<Meta>>,
     transcript: RefCell<Option<Transcript>>,
+    reading_positions: RefCell<HashMap<(String, String), ReadingPosition>>,
+    pending_offset: Cell<Option<f64>>,
     window: adw::ApplicationWindow,
-    split: adw::NavigationSplitView,
+    split: adw::OverlaySplitView,
+    inbox: inbox::Inbox,
+    empty: gtk::Button,
+    restore_request: Request,
+    startup: Cell<bool>,
     connect_button: gtk::Button,
     endpoint: gtk::Entry,
     ca_file: gtk::Entry,
     remember: gtk::CheckButton,
     connection_label: gtk::Label,
-    filter: gtk::DropDown,
-    rows: gtk::ListBox,
     new_instance: gtk::Button,
     coding: coding::Composer,
     fleet_status: gtk::Label,
-    back_page: gtk::Button,
     next_page: gtk::Button,
     refresh: gtk::Button,
     instance_title: gtk::Label,
@@ -192,36 +207,28 @@ impl Desktop {
             .build();
         window.add_css_class("coding");
 
-        let split = adw::NavigationSplitView::builder()
+        let split = adw::OverlaySplitView::builder()
             .min_sidebar_width(240.0)
-            .max_sidebar_width(288.0)
-            .sidebar_width_fraction(0.24)
+            .max_sidebar_width(240.0)
+            .sidebar_width_unit(adw::LengthUnit::Px)
+            .show_sidebar(true)
             .build();
         let breakpoint = adw::Breakpoint::new(
             adw::BreakpointCondition::parse("max-width: 660px").expect("valid breakpoint"),
         );
         breakpoint.add_setter(&split, "collapsed", Some(&true.to_value()));
+        breakpoint.add_setter(&split, "show-sidebar", Some(&false.to_value()));
         window.add_breakpoint(breakpoint);
         window.set_content(Some(&split));
-
-        let sidebar_header = adw::HeaderBar::new();
-        let themes = gtk::DropDown::from_strings(&theme::LABELS);
-        themes.set_tooltip_text(Some("Color theme"));
-        themes.update_property(&[gtk::accessible::Property::Label("Color theme")]);
-        sidebar_header.pack_end(&themes);
-        let sidebar = column(10);
-        let sidebar_page = toolbar_page(&sidebar_header, &sidebar);
-        split.set_sidebar(Some(&adw::NavigationPage::new(
-            &sidebar_page,
-            "Wingman Coding",
-        )));
 
         let endpoint = gtk::Entry::builder().text(&connection.endpoint).build();
         let ca_file = gtk::Entry::new();
         if let Some(path) = &connection.ca_file {
             ca_file.set_text(&path.to_string_lossy());
         }
-        let form = column(5);
+        let form = column(6);
+        let connection_label = text("Set a Hangar API endpoint to connect.");
+        form.append(&connection_label);
         form.append(&field_label("Hangar API endpoint", &endpoint));
         form.append(&endpoint);
         form.append(&field_label("Cluster CA file", &ca_file));
@@ -230,73 +237,84 @@ impl Desktop {
         form.append(&remember);
         let connect_button = gtk::Button::with_label("Connect");
         form.append(&connect_button);
-        let connection_label = text("Set a Hangar API endpoint to connect.");
-        sidebar.append(&connection_label);
-        let edit = gtk::Expander::new(Some("Connection"));
-        edit.set_expanded(connection.endpoint.is_empty());
-        edit.set_child(Some(&form));
-        sidebar.append(&edit);
-        let filter = gtk::DropDown::from_strings(&["Open threads", "Ended threads"]);
-        filter.update_property(&[gtk::accessible::Property::Label("Instance lifecycle")]);
-        sidebar.append(&filter);
-        let new_instance = gtk::Button::with_label("New thread");
+        let new_instance = inbox::navigation("document-new-symbolic", "New thread");
         new_instance.set_sensitive(false);
-        sidebar.append(&new_instance);
         let fleet_status = text("");
         fleet_status.add_css_class("muted");
-        sidebar.append(&fleet_status);
-        let rows = gtk::ListBox::new();
-        rows.set_selection_mode(gtk::SelectionMode::None);
-        rows.add_css_class("navigation-sidebar");
-        rows.update_property(&[gtk::accessible::Property::Label("Instances")]);
-        let fleet_scroll = scroller(&rows);
-        sidebar.append(&fleet_scroll);
-        let back_page = gtk::Button::with_label("Previous");
-        let next_page = gtk::Button::with_label("Next");
-        let refresh = gtk::Button::with_label("Refresh");
-        for button in [&back_page, &next_page, &refresh] {
-            button.add_css_class("flat");
-        }
-        sidebar.append(&buttons(&[&back_page, &next_page, &refresh]));
-
-        let header = adw::HeaderBar::new();
-        let content = column(10);
-        content.add_css_class("conversation");
-        let content_page = toolbar_page(&header, &content);
-        split.set_content(Some(&adw::NavigationPage::new(
-            &content_page,
-            "Conversation",
-        )));
-        let instance_title = text("Select a thread");
-        instance_title.add_css_class("heading");
-        instance_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        header.set_title_widget(Some(&instance_title));
+        let next_page = inbox::navigation("go-down-symbolic", "Load more threads");
+        let refresh = inbox::navigation("view-refresh-symbolic", "Refresh threads");
+        let themes = gtk::DropDown::from_strings(&theme::LABELS);
+        themes.update_property(&[gtk::accessible::Property::Label("Color theme")]);
+        let inbox = inbox::Inbox::new(
+            &split,
+            &form,
+            &new_instance,
+            &fleet_status,
+            &next_page,
+            &refresh,
+            &themes,
+        );
+        let instance_title = text("Wingman Coding");
+        instance_title.add_css_class("session-title");
+        instance_title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        instance_title.set_wrap(false);
         let instance_details = text("");
         instance_details.set_selectable(true);
-        instance_details.add_css_class("muted");
-        let details = gtk::Popover::builder().child(&instance_details).build();
+        instance_details.add_css_class("session-details");
+        let options = gtk::Box::new(gtk::Orientation::Vertical, 1);
+        let reveal_detail = inbox::navigation("document-properties-symbolic", "Thread details");
+        instance_details.set_visible(false);
+        let copy_id = inbox::navigation("edit-copy-symbolic", "Copy thread ID");
+        options.append(&reveal_detail);
+        options.append(&instance_details);
+        options.append(&copy_id);
+        let details = inbox::popover(&options);
+        let describe = instance_details.downgrade();
+        reveal_detail.connect_clicked(move |_| {
+            if let Some(describe) = describe.upgrade() {
+                describe.set_visible(!describe.is_visible());
+            }
+        });
         let context = gtk::MenuButton::builder()
-            .label("Details")
+            .icon_name("view-more-symbolic")
             .popover(&details)
             .build();
         context.add_css_class("flat");
-        header.pack_end(&context);
-        let threads = gtk::Button::with_label("Threads");
-        threads.add_css_class("flat");
-        header.pack_start(&threads);
+        context.update_property(&[gtk::accessible::Property::Label("Thread actions")]);
+        let threads = inbox::icon_button("sidebar-show-symbolic", "Show Inbox");
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        header.add_css_class("session-header");
+        header.append(&threads);
+        header.append(&instance_title);
+        header.append(&context);
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        header.append(&spacer);
+        header.append(&gtk::WindowControls::new(gtk::PackType::End));
+        let handle = gtk::WindowHandle::new();
+        handle.set_child(Some(&header));
         let layout = split.clone();
-        let window_width = window.downgrade();
-        threads.connect_clicked(move |_| {
-            if window_width
-                .upgrade()
-                .is_some_and(|window| window.width() > 660)
-            {
-                layout.set_collapsed(!layout.is_collapsed());
-                layout.set_show_content(true);
-            } else {
-                layout.set_show_content(false);
+        threads.connect_clicked(move |_| layout.set_show_sidebar(!layout.shows_sidebar()));
+        let toggle = threads.downgrade();
+        split.connect_show_sidebar_notify(move |layout| {
+            if let Some(toggle) = toggle.upgrade() {
+                toggle.set_visible(!layout.shows_sidebar() || layout.is_collapsed());
             }
         });
+        threads.set_visible(false);
+
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.set_margin_top(8);
+        content.set_margin_end(8);
+        content.set_margin_bottom(8);
+        content.set_margin_start(8);
+        content.add_css_class("conversation");
+        content.append(&handle);
+        split.set_content(Some(&content));
+        let empty = gtk::Button::with_label("New thread");
+        empty.set_visible(false);
+        empty.set_halign(gtk::Align::Center);
+        empty.set_valign(gtk::Align::Center);
         let transcript_status = text("");
         content.append(&transcript_status);
         let entries = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -306,20 +324,22 @@ impl Desktop {
         for button in [&previous_entries, &next_entries, &latest_entries] {
             button.add_css_class("flat");
         }
-        content.append(&buttons(&[
-            &previous_entries,
-            &next_entries,
-            &latest_entries,
-        ]));
+        let paging = buttons(&[&previous_entries, &next_entries, &latest_entries]);
+        paging.set_halign(gtk::Align::Center);
+        content.append(&paging);
 
         let coding = coding::Composer::new();
         let timeline = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        timeline.add_css_class("timeline");
+        timeline.set_margin_start(24);
+        timeline.set_margin_end(24);
+        timeline.append(&empty);
         timeline.append(&entries);
         timeline.append(coding.activity());
         let transcript_scroll = scroller(
             &adw::Clamp::builder()
-                .maximum_size(768)
-                .tightening_threshold(560)
+                .maximum_size(748)
+                .tightening_threshold(400)
                 .child(&timeline)
                 .build(),
         );
@@ -333,10 +353,13 @@ impl Desktop {
             }
         });
         content.append(&transcript_scroll);
+        coding.container.set_margin_start(12);
+        coding.container.set_margin_end(12);
+        coding.container.set_margin_bottom(11);
         content.append(
             &adw::Clamp::builder()
-                .maximum_size(768)
-                .tightening_threshold(560)
+                .maximum_size(748)
+                .tightening_threshold(400)
                 .child(&coding.container)
                 .build(),
         );
@@ -354,19 +377,22 @@ impl Desktop {
             selected: RefCell::default(),
             meta: RefCell::default(),
             transcript: RefCell::default(),
+            reading_positions: RefCell::default(),
+            pending_offset: Cell::default(),
             window,
             split,
+            inbox,
+            empty,
+            restore_request: Request::default(),
+            startup: Cell::new(false),
             connect_button,
             endpoint,
             ca_file,
             remember,
             connection_label,
-            filter,
-            rows,
             new_instance,
             coding,
             fleet_status,
-            back_page,
             next_page,
             refresh,
             instance_title,
@@ -383,6 +409,24 @@ impl Desktop {
         desktop.fleet_buttons(false);
         desktop.transcript_buttons(false);
         desktop.setup_theme(&themes);
+        desktop.on_click(&copy_id, {
+            let details = details.downgrade();
+            move |app| {
+                if let Some(instance) = app.selected.borrow().as_ref() {
+                    app.window.clipboard().set_text(&instance.id);
+                }
+                if let Some(details) = details.upgrade() {
+                    details.popdown();
+                }
+            }
+        });
+        let app = Rc::downgrade(&desktop);
+        details.connect_closed(move |_| {
+            if let Some(app) = app.upgrade() {
+                app.instance_details.set_visible(false);
+                app.focus_editor();
+            }
+        });
         desktop
     }
 
@@ -393,17 +437,17 @@ impl Desktop {
                 app.connect()
             }
         });
-        let app = Rc::downgrade(self);
-        self.filter.connect_selected_notify(move |_| {
-            if let Some(app) = app.upgrade() {
-                app.refresh_fleet()
-            }
-        });
+        self.wire_inbox();
         self.on_click(&self.connect_button, Self::connect);
         self.on_click(&self.new_instance, Self::create_instance);
+        self.on_click(&self.empty, Self::create_instance);
         self.on_click(&self.refresh, Self::refresh_fleet);
-        self.on_click(&self.back_page, |app| app.page_fleet(false));
-        self.on_click(&self.next_page, |app| app.page_fleet(true));
+        self.on_click(&self.next_page, |app| {
+            let cursor = app.fleet.borrow().next.clone();
+            if let Some(cursor) = cursor {
+                app.load_fleet(Some(cursor));
+            }
+        });
         self.on_click(&self.previous_entries, |app| app.page_transcript(false));
         self.on_click(&self.next_entries, |app| app.page_transcript(true));
         self.on_click(&self.latest_entries, |app| {
@@ -505,7 +549,10 @@ impl Desktop {
             )
         });
         self.fleet_request.cancel();
+        self.restore_request.cancel();
         self.save_draft();
+        self.save_reading_position();
+        self.startup.set(true);
         self.new_instance.set_sensitive(false);
         self.client.take();
         self.meta.take();
@@ -541,6 +588,7 @@ impl Desktop {
                         } else {
                             set_status(&app.connection_label, label, false);
                         }
+                        app.inbox.close_settings();
                         app.new_instance.set_sensitive(
                             meta.capabilities
                                 .iter()
@@ -550,11 +598,14 @@ impl Desktop {
                         app.client.replace(Some(client));
                         app.refresh_fleet();
                     }
-                    Err(error) => set_status(
-                        &app.connection_label,
-                        &format!("Connection failed · {error:#}"),
-                        true,
-                    ),
+                    Err(error) => {
+                        set_status(
+                            &app.connection_label,
+                            &format!("Connection failed · {error:#}"),
+                            true,
+                        );
+                        app.open_connection_settings();
+                    }
                 }
             },
         );
@@ -562,9 +613,9 @@ impl Desktop {
 
     fn clear_fleet(&self) {
         self.fleet.replace(Fleet::default());
-        while let Some(row) = self.rows.first_child() {
-            self.rows.remove(&row)
-        }
+        self.inbox.reset();
+        clear(&self.inbox.open_rows);
+        clear(&self.inbox.draft_rows);
         self.fleet_status.set_text("");
         self.fleet_buttons(false);
     }
@@ -572,10 +623,11 @@ impl Desktop {
     fn reset_selection(self: &Rc<Self>) {
         self.transcript_request.cancel();
         self.selected.take();
+        self.pending_offset.set(None);
         self.open_composer();
         self.transcript.take();
-        self.split.set_show_content(false);
-        self.instance_title.set_text("Select an instance");
+        self.instance_title.set_text("Wingman Coding");
+        self.empty.set_visible(false);
         self.instance_details.set_text("");
         self.transcript_status.set_text("");
         clear(&self.entries);
@@ -585,76 +637,40 @@ impl Desktop {
     }
 
     fn refresh_fleet(self: &Rc<Self>) {
-        if self.client.borrow().is_none() {
-            return;
-        }
-        self.load_fleet(None, Vec::new());
+        self.load_fleet(None);
     }
 
-    fn page_fleet(self: &Rc<Self>, forward: bool) {
-        let fleet = self.fleet.borrow();
-        let mut previous = fleet.previous.clone();
-        let target = if forward {
-            previous.push(fleet.current.clone());
-            fleet.next.clone().map(Some)
-        } else {
-            previous.pop()
-        };
-        drop(fleet);
-        if let Some(target) = target {
-            self.load_fleet(target, previous)
-        }
-    }
-
-    fn load_fleet(self: &Rc<Self>, cursor: Option<String>, previous: Vec<Option<String>>) {
+    fn load_fleet(self: &Rc<Self>, cursor: Option<String>) {
         let Some(client) = self.client.borrow().clone() else {
             return;
         };
-        let lifecycle = if self.filter.selected() == 0 {
-            "open"
-        } else {
+        let lifecycle = if self.inbox.ended.get() {
             "ended"
+        } else {
+            "open"
         };
         let path = page_path("instances", Some(lifecycle), cursor.as_deref());
         self.fleet_buttons(true);
-        set_status(&self.fleet_status, "Loading instances…", false);
+        set_status(&self.fleet_status, "Loading threads…", false);
         self.start(
             |app| &app.fleet_request,
             async move { client.get::<Page<Instance>>(&path).await },
             move |app, result| {
                 match result {
                     Ok(page) => {
-                        while let Some(row) = app.rows.first_child() {
-                            app.rows.remove(&row)
+                        let mut fleet = app.fleet.borrow_mut();
+                        if cursor.is_none() {
+                            fleet.items.clear();
                         }
-                        for instance in &page.items {
-                            let button = instance_row(instance);
-                            let id = instance.id.clone();
-                            app.on_click(&button, move |app| app.select(&id));
-                            let row = gtk::ListBoxRow::builder()
-                                .activatable(false)
-                                .focusable(false)
-                                .child(&button)
-                                .build();
-                            app.rows.append(&row);
-                        }
-                        let status = if page.items.is_empty() {
-                            "No instances match this view."
-                        } else {
-                            ""
-                        };
-                        set_status(&app.fleet_status, status, false);
-                        app.fleet.replace(Fleet {
-                            items: page.items,
-                            previous,
-                            current: cursor,
-                            next: page.next_cursor,
-                        });
-                        app.highlight_selection();
+                        fleet.items.extend(page.items);
+                        fleet.next = page.next_cursor;
+                        drop(fleet);
+                        app.render_inbox();
+                        app.restore_selection();
                     }
                     Err(error) => set_status(
                         &app.fleet_status,
-                        &format!("Loading instances failed · {error:#}"),
+                        &format!("Loading threads failed · {error:#}"),
                         true,
                     ),
                 }
@@ -664,11 +680,9 @@ impl Desktop {
     }
 
     fn fleet_buttons(&self, loading: bool) {
-        let fleet = self.fleet.borrow();
-        self.back_page
-            .set_sensitive(!loading && !fleet.previous.is_empty());
-        self.next_page
-            .set_sensitive(!loading && fleet.next.is_some());
+        let has_next = self.fleet.borrow().next.is_some();
+        self.next_page.set_visible(has_next);
+        self.next_page.set_sensitive(!loading && has_next);
         self.refresh.set_sensitive(self.client.borrow().is_some());
     }
 
@@ -684,17 +698,27 @@ impl Desktop {
 
     fn open_instance(self: &Rc<Self>, instance: Instance) {
         self.save_draft();
+        self.save_reading_position();
         self.transcript_request.cancel();
         self.transcript.take();
         clear(&self.entries);
         self.work_rows.borrow_mut().clear();
         self.transcript_rows.borrow_mut().clear();
         self.describe_instance(&instance);
+        self.save_thread(&instance);
         self.selected.replace(Some(instance));
-        self.split.set_show_content(true);
-        self.highlight_selection();
+        if self.split.is_collapsed() {
+            self.split.set_show_sidebar(false);
+        }
+        self.empty.set_visible(false);
         self.open_composer();
-        self.load_transcript(None);
+        self.render_inbox();
+        let position = self
+            .reading_key()
+            .and_then(|key| self.reading_positions.borrow().get(&key).copied());
+        self.pending_offset.set(position.map(|value| value.offset));
+        self.load_transcript_page(None, position.and_then(|value| value.page_start));
+        self.focus_editor();
     }
 
     fn apply_instance_settings(&self, instance: Instance, deployment: &str) {
@@ -723,7 +747,7 @@ impl Desktop {
             .and_then(|name| name.to_str())
             .unwrap_or("/");
         self.instance_title
-            .set_text(&format!("{}  /  {host} · {name}", instance.label));
+            .set_text(&format!("{name}  /  {}", instance.label));
         self.instance_title
             .set_tooltip_text(Some(&instance.workspace));
         let role = instance
@@ -746,22 +770,51 @@ impl Desktop {
         ));
     }
 
-    fn highlight_selection(&self) {
-        let selected = self.selected.borrow();
-        for (index, instance) in self.fleet.borrow().items.iter().enumerate() {
-            let row = self
-                .rows
-                .row_at_index(index as i32)
-                .expect("one row per instance");
-            if selected
-                .as_ref()
-                .is_some_and(|current| current.id == instance.id)
-            {
-                row.add_css_class("current");
-            } else {
-                row.remove_css_class("current");
+    fn reading_key(&self) -> Option<(String, String)> {
+        Some((
+            self.meta.borrow().as_ref()?.deployment.id.clone(),
+            self.selected.borrow().as_ref()?.id.clone(),
+        ))
+    }
+
+    fn save_reading_position(&self) {
+        let transcript = self.transcript.borrow();
+        let (Some(key), Some(transcript)) = (self.reading_key(), transcript.as_ref()) else {
+            return;
+        };
+        let adjust = self.transcript_scroll.vadjustment();
+        let page_start = transcript
+            .next_cursor
+            .as_ref()
+            .and_then(|_| transcript.items.first().map(|entry| entry.sequence));
+        self.reading_positions.borrow_mut().insert(
+            key,
+            ReadingPosition {
+                page_start,
+                offset: adjust.value(),
+            },
+        );
+    }
+
+    fn restore_reading_offset(self: &Rc<Self>) {
+        let (Some(offset), Some(key)) = (self.pending_offset.take(), self.reading_key()) else {
+            return;
+        };
+        let app = Rc::downgrade(self);
+        let layout_pending = Cell::new(true);
+        self.transcript_scroll.add_tick_callback(move |scroll, _| {
+            // Wait for the populated transcript to receive its allocation.
+            if layout_pending.replace(false) {
+                return gtk::glib::ControlFlow::Continue;
             }
-        }
+            if app
+                .upgrade()
+                .is_some_and(|app| app.reading_key().as_ref() == Some(&key))
+            {
+                scroll.vadjustment().set_value(offset);
+            }
+            gtk::glib::ControlFlow::Break
+        });
     }
 
     fn page_transcript(self: &Rc<Self>, forward: bool) {
@@ -782,6 +835,10 @@ impl Desktop {
     }
 
     fn load_transcript(self: &Rc<Self>, cursor: Option<String>) {
+        self.load_transcript_page(cursor, None);
+    }
+
+    fn load_transcript_page(self: &Rc<Self>, cursor: Option<String>, page_start: Option<u64>) {
         let (Some(client), Some(id)) = (self.client.borrow().clone(), self.conversation_id())
         else {
             set_status(
@@ -792,11 +849,14 @@ impl Desktop {
             self.transcript_buttons(false);
             return;
         };
-        let path = page_path(
+        let mut path = page_path(
             &format!("conversations/{id}/entries"),
             None,
             cursor.as_deref(),
         );
+        if let Some(sequence) = page_start {
+            path.push_str(&format!("&after={}", sequence.saturating_sub(1)));
+        }
         self.transcript_buttons(true);
         set_status(&self.transcript_status, "Loading Conversation…", false);
         self.start(
@@ -865,6 +925,7 @@ impl Desktop {
                             row.widget.parent().is_some()
                         });
                         app.transcript.replace(Some(page));
+                        app.restore_reading_offset();
                     }
                     Err(error) => set_status(
                         &app.transcript_status,
@@ -943,13 +1004,6 @@ fn column(spacing: i32) -> gtk::Box {
     panel
 }
 
-fn toolbar_page(header: &adw::HeaderBar, content: &gtk::Box) -> adw::ToolbarView {
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(header);
-    toolbar.set_content(Some(content));
-    toolbar
-}
-
 fn clear(panel: &gtk::Box) {
     while let Some(child) = panel.first_child() {
         panel.remove(&child)
@@ -998,88 +1052,51 @@ fn set_status(label: &gtk::Label, value: &str, error: bool) {
     label.set_visible(!value.is_empty());
 }
 
-fn instance_row(instance: &Instance) -> gtk::Button {
-    let row = column(3);
-    let title = text(&instance.label);
-    title.add_css_class("row-title");
-    row.append(&title);
-    let location = instance.node.label.as_deref().unwrap_or(&instance.node.id);
-    let host = location.rsplit_once('@').map_or(location, |(_, host)| host);
-    let mut description = format!("{host} · {}", tool_name(&instance.connector));
-    if instance.reachability == "offline" {
-        description.push_str(" · Offline");
-    } else if instance.waiting_for_decision {
-        description.push_str(" · Decision needed");
-    } else if instance.status != "idle" {
-        description.push_str(" · ");
-        description.push_str(&instance.status);
-    }
-    let meta = text(&description);
-    meta.add_css_class("muted");
-    row.append(&meta);
-    let button = gtk::Button::builder().child(&row).build();
-    button.add_css_class("flat");
-    button.add_css_class("fleet-item");
-    button.update_property(&[gtk::accessible::Property::Label(&instance.label)]);
-    button
-}
-
 fn entry_widget(entry: &Entry, meta: Option<&Meta>, work: Option<Rc<work::WorkRow>>) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 7);
     panel.add_css_class("conversation-entry");
     if entry.prompt() {
         panel.add_css_class("conversation-prompt");
         panel.set_halign(gtk::Align::End);
-    } else {
-        let title = if entry.reply() {
-            entry.actor_label.as_deref().unwrap_or("Assistant")
-        } else {
-            &entry.kind
-        };
-        let heading = text(title);
+        panel.set_margin_start(55);
+    } else if !entry.reply() {
+        let heading = text(&entry.kind);
         heading.add_css_class("row-title");
         heading.set_tooltip_text(Some(&format!("#{} · {}", entry.sequence, entry.at)));
         panel.append(&heading);
     }
-    let content = text(entry.content());
-    if entry.reply() {
-        let paths = entry
-            .work
-            .as_ref()
-            .map_or(&[][..], |work| work.paths.as_slice());
-        content.set_markup(&format_reply_with_paths(entry.content(), paths));
-        if let Some(work) = work {
-            let paths = paths.to_vec();
-            let work = Rc::downgrade(&work);
-            content.connect_activate_link(move |_, uri| {
-                if let Some(index) = uri
-                    .strip_prefix("wingman-work:")
-                    .and_then(|index| index.parse::<usize>().ok())
-                    && let Some(path) = paths.get(index)
-                    && let Some(work) = work.upgrade()
-                {
-                    work.reveal(path.clone());
-                }
-                gtk::glib::Propagation::Stop
-            });
+    if entry.prompt() {
+        let message = text(entry.content());
+        message.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
+        message.set_max_width_chars(61);
+        message.set_selectable(true);
+        let bubble_row = gtk::Box::new(gtk::Orientation::Horizontal, 3);
+        bubble_row.append(&message);
+        if let Some(prepared) = entry.prepared() {
+            let prepared = text(prepared);
+            prepared.set_selectable(true);
+            prepared.set_max_width_chars(46);
+            let scroll = gtk::ScrolledWindow::builder()
+                .propagate_natural_height(true)
+                .max_content_height(225)
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .child(&prepared)
+                .build();
+            let popup = inbox::popover(&scroll);
+            let button = gtk::MenuButton::builder()
+                .icon_name("document-properties-symbolic")
+                .tooltip_text("Prepared input")
+                .popover(&popup)
+                .valign(gtk::Align::Start)
+                .build();
+            button.add_css_class("flat");
+            button.add_css_class("prepared-input");
+            button.update_property(&[gtk::accessible::Property::Label("Prepared input")]);
+            bubble_row.append(&button);
         }
-    }
-    content.set_selectable(true);
-    content.set_max_width_chars(90);
-    panel.append(&content);
-    if let Some(prepared) = entry.prepared() {
-        let prepared = text(prepared);
-        prepared.set_selectable(true);
-        let expander = gtk::Expander::new(Some("Prepared input"));
-        expander.add_css_class("muted");
-        let scroll = gtk::ScrolledWindow::builder()
-            .propagate_natural_height(true)
-            .max_content_height(225)
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .child(&prepared)
-            .build();
-        expander.set_child(Some(&scroll));
-        panel.append(&expander);
+        panel.append(&bubble_row);
+    } else {
+        reply::append_entry_content(&panel, entry, work);
     }
     for file in &entry.attachments {
         let path = ["files", file.hash.as_str()];

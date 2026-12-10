@@ -28,7 +28,11 @@ struct Draft {
 pub(super) struct Composer {
     pub container: gtk::Box,
     input: gtk::TextView,
-    input_frame: gtk::ScrolledWindow,
+    placeholder: gtk::Label,
+    surface: gtk::Box,
+    role: gtk::Label,
+    input_frame: gtk::Overlay,
+    input_scroll: gtk::ScrolledWindow,
     send: gtk::Button,
     model: gtk::Button,
     attach: gtk::Button,
@@ -57,24 +61,35 @@ impl Composer {
             .right_margin(8)
             .build();
         input.update_property(&[gtk::accessible::Property::Label("Message")]);
+        let placeholder = text("Message this thread…");
+        placeholder.set_halign(gtk::Align::Start);
+        placeholder.set_valign(gtk::Align::Start);
+        placeholder.set_margin_start(8);
+        placeholder.set_margin_top(7);
+        placeholder.set_can_target(false);
+        placeholder.add_css_class("muted");
         let frame = gtk::ScrolledWindow::builder()
-            .has_frame(true)
-            .min_content_height(42)
+            .min_content_height(39)
             .max_content_height(145)
-            .propagate_natural_height(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&input)
             .build();
-        frame.add_css_class("coding-input");
-        let send = gtk::Button::with_label("Send");
-        send.add_css_class("suggested-action");
+        let editor = gtk::Overlay::new();
+        editor.add_css_class("coding-input");
+        editor.set_child(Some(&frame));
+        editor.add_overlay(&placeholder);
+        let send = inbox::icon_button("go-up-symbolic", "Send");
+        send.add_css_class("coding-send");
         let model = gtk::Button::with_label("Model settings");
         model.add_css_class("flat");
         model.set_tooltip_text(Some("Change model and reasoning"));
         model.update_property(&[gtk::accessible::Property::Label("Model settings")]);
-        let attach = gtk::Button::with_label("Attach file");
-        attach.add_css_class("flat");
-        let clear_files = gtk::Button::with_label("Clear attachments");
+        let role = text("");
+        role.set_wrap(false);
+        role.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        role.add_css_class("composer-role");
+        let attach = inbox::icon_button("list-add-symbolic", "Attach file");
+        let clear_files = inbox::icon_button("edit-clear-symbolic", "Clear attachments");
         let status = text("");
         let project_receipt = gtk::Box::new(gtk::Orientation::Vertical, 3);
         let attachments = text("");
@@ -84,25 +99,31 @@ impl Composer {
         container.append(&live.decisions);
         container.append(&status);
         container.append(&project_receipt);
-        container.append(&frame);
-        container.append(&attachments);
-        let actions = buttons(&[
-            &model,
-            &live.steer,
-            &live.interrupt,
-            &live.recover,
-            &attach,
-            &clear_files,
-        ]);
+        container.append(&buttons(&[&live.steer, &live.interrupt, &live.recover]));
+        let surface = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        surface.add_css_class("coding-composer");
+        surface.append(&editor);
+        surface.append(&attachments);
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        actions.append(&attach);
+        actions.append(&role);
+        actions.append(&model);
+        actions.append(&clear_files);
+        actions.add_css_class("composer-toolbar");
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         actions.append(&spacer);
         actions.append(&send);
-        container.append(&actions);
+        surface.append(&actions);
+        container.append(&surface);
         Self {
             container,
             input,
-            input_frame: frame,
+            placeholder,
+            surface,
+            role,
+            input_frame: editor,
+            input_scroll: frame,
             send,
             model,
             attach,
@@ -161,12 +182,14 @@ impl Desktop {
                     .attachments
                     .clear();
                 app.render_composer();
+                app.refresh_draft_rows();
             }
         });
         let app = Rc::downgrade(self);
         self.coding.input.buffer().connect_changed(move |_| {
             if let Some(app) = app.upgrade() {
-                app.render_composer()
+                app.render_composer();
+                app.refresh_draft_rows();
             }
         });
         let app = Rc::downgrade(self);
@@ -190,6 +213,34 @@ impl Desktop {
             deployment: self.meta.borrow().as_ref()?.deployment.id.clone(),
             instance: self.selected.borrow().as_ref()?.id.clone(),
         })
+    }
+
+    pub(super) fn draft_thread_ids(&self) -> std::collections::HashSet<String> {
+        let (Some(client), Some(meta)) = (self.client.borrow().clone(), self.meta.borrow().clone())
+        else {
+            return Default::default();
+        };
+        let current = self.target();
+        let mut ids = self
+            .coding
+            .drafts
+            .borrow()
+            .iter()
+            .filter(|(target, draft)| {
+                target.endpoint == client.base.as_str()
+                    && target.deployment == meta.deployment.id
+                    && (!draft.attachments.is_empty()
+                        || draft.pending.is_some()
+                        || current.as_ref() != Some(*target) && !draft.text.trim().is_empty())
+            })
+            .map(|(target, _)| target.instance.clone())
+            .collect::<std::collections::HashSet<_>>();
+        if let Some(target) = current
+            && !self.coding.message().trim().is_empty()
+        {
+            ids.insert(target.instance);
+        }
+        ids
     }
 
     pub(super) fn save_draft(&self) {
@@ -376,9 +427,21 @@ impl Desktop {
             })
             .unwrap_or_default();
         set_status(&self.coding.attachments, &files, false);
+        let show_editor = (direct || send_allowed || pending || managed.is_some())
+            && !self
+                .selected
+                .borrow()
+                .as_ref()
+                .is_some_and(|instance| instance.status == "ended");
+        let lines = self.coding.input.buffer().line_count().clamp(1, 6);
         self.coding
-            .input_frame
-            .set_visible(direct || send_allowed || pending || managed.is_some());
+            .input_scroll
+            .set_min_content_height(39 + 21 * (lines - 1));
+        self.coding.surface.set_visible(show_editor);
+        self.coding.input_frame.set_visible(show_editor);
+        self.coding
+            .placeholder
+            .set_visible(self.coding.message().is_empty());
         self.coding
             .input
             .set_editable(!pending && managed.is_none_or(|locked| !locked));
@@ -386,6 +449,16 @@ impl Desktop {
             .send
             .set_visible(direct || send_allowed || pending);
         let selected = self.selected.borrow();
+        if let Some(instance) = selected.as_ref() {
+            self.coding.role.set_text(
+                instance
+                    .template
+                    .as_ref()
+                    .and_then(|template| template.label.as_deref())
+                    .or(instance.group.label.as_deref())
+                    .unwrap_or(&instance.base_group),
+            );
+        }
         let tunable = selected.as_ref().filter(|instance| {
             matches!(instance.connector.as_str(), "codex" | "opencode")
                 && instance.status != "ended"
@@ -406,11 +479,19 @@ impl Desktop {
                 label.set_max_width_chars(31);
             }
         }
-        self.coding.send.set_label(if pending && !sending {
-            "Recover send"
-        } else {
-            "Send"
-        });
+        if pending && !sending {
+            if self.coding.send.label().as_deref() != Some("Recover send") {
+                self.coding.send.set_label("Recover send");
+                self.coding
+                    .send
+                    .update_property(&[gtk::accessible::Property::Label("Recover send")]);
+            }
+        } else if self.coding.send.icon_name().as_deref() != Some("go-up-symbolic") {
+            self.coding.send.set_icon_name("go-up-symbolic");
+            self.coding
+                .send
+                .update_property(&[gtk::accessible::Property::Label("Send")]);
+        }
         self.coding.send.set_sensitive(
             !sending
                 && !uploading
@@ -616,7 +697,8 @@ impl Desktop {
             }
             drop(drafts);
             if current {
-                app.render_composer()
+                app.render_composer();
+                app.refresh_draft_rows();
             }
         });
     }

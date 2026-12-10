@@ -337,7 +337,7 @@ impl Form {
                         .upgrade()
                         .filter(|app| app.on_deployment(&form.owner, &form.deployment))
                     {
-                        app.filter.set_selected(0);
+                        app.inbox.ended.set(false);
                         app.open_instance(instance);
                         app.focus_editor();
                         app.refresh_fleet();

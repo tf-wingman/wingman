@@ -50,47 +50,91 @@ pub fn apply(provider: &gtk::CssProvider, index: u32) {
         "material-light"
     });
     let colors = Palette::new(name, ColorDepth::Rgb).expect("supported theme");
-    let surface = match name {
-        "material-dark" => "#1b202c",
-        "monokai-light" => "#fffdf6",
-        "monokai-dark" => "#24251f",
-        "solarized-light" => "#fffaf0",
-        "solarized-dark" => "#073642",
-        _ => "#ffffff",
+    let (rail, canvas, prompt, composer, popup, edge) = match name {
+        "solarized-dark" => (
+            "#00232a", "#002f39", "#1d414c", "#153943", "#113a43", "#214a52",
+        ),
+        "solarized-light" => (
+            "#f6efd9", "#faf5e2", "#eee5ce", "#f9f3e0", "#fffaf0", "#ddd5bd",
+        ),
+        "monokai-dark" => (
+            "#1b1c17", "#272822", "#3a3b35", "#31332c", "#31332c", "#404139",
+        ),
+        "monokai-light" => (
+            "#f8f5ec", "#fffdf6", "#f3e6ed", "#fbf6ef", "#fffdf6", "#ded9ca",
+        ),
+        "material-dark" => (
+            "#141720", "#1b202c", "#2f3959", "#222a3a", "#222a3a", "#343c4d",
+        ),
+        _ => (
+            "#f5f6f9", "#ffffff", "#e9edff", "#f5f6f9", "#ffffff", "#dce1e9",
+        ),
     };
     provider.load_from_data(&format!(
         r#"
-        @define-color window_bg_color {background};
+        @define-color window_bg_color {rail};
         @define-color window_fg_color {foreground};
-        @define-color view_bg_color {surface};
+        @define-color view_bg_color {canvas};
         @define-color view_fg_color {foreground};
-        @define-color headerbar_bg_color {surface};
+        @define-color headerbar_bg_color {canvas};
         @define-color headerbar_fg_color {foreground};
         @define-color accent_color {accent};
         @define-color accent_bg_color {accent};
-        @define-color accent_fg_color {background};
+        @define-color accent_fg_color {rail};
         @define-color error_color {error};
-        window.coding, .coding .navigation-sidebar {{ background: {background}; color: {foreground}; }}
-        .coding .conversation {{ background: {surface}; color: {foreground}; }}
-        .coding .row-title {{ font-weight: 600; }}
+        window.coding {{ background: {rail}; color: {foreground}; }}
+        .coding {{ font-family: Inter, "Noto Sans", sans-serif; font-size: 13px; color: {foreground}; }}
+        .coding .conversation {{ background: {canvas}; border-radius: 10px; border: 1px solid {edge}; }}
+        .coding .coding-inbox, .coding .coding-inbox scrolledwindow {{ background: {rail}; }}
+        .coding .coding-inbox {{ padding: 8px 2px 8px 8px; }}
+        .coding .session-header {{ min-height: 44px; padding: 0 11px; }}
+        .coding .inbox-header {{ min-height: 43px; padding: 0 2px; }}
+        .coding .session-header button, .coding .inbox-header button {{ min-width: 27px; min-height: 27px; padding: 0 3px; border-radius: 5px; }}
+        .coding .session-title, .coding .row-title {{ font-weight: 500; }}
+        .coding .session-details {{ padding: 8px; }}
+        .coding .inbox-action {{ min-height: 30px; padding: 0 9px; border-radius: 5px; }}
+        .coding .inbox-action label, .coding .inbox-action image {{ color: {muted}; font-weight: 400; }}
+        .coding .fleet-item:hover, .coding .inbox-action:hover {{ background: {hover}; }}
+        .coding .inbox-section {{ color: {muted}; font-weight: 500; margin: 16px 0 9px 11px; }}
+        .coding .inbox-find, .coding .inbox-status {{ margin: 5px 7px; }}
+        .coding .fleet-item {{ min-height: 52px; padding: 0 8px; margin: 0 1px; border-radius: 6px; }}
+        .coding .fleet-item label, .coding .inbox-action label {{ line-height: 1; }}
+        .coding .fleet-item .muted, .coding .composer-toolbar button label {{ font-weight: 400; }}
+        .coding .current {{ background: {selection}; }}
+        .coding .thread-glyph, .coding .thread-status {{ color: {muted}; margin-top: 1px; }}
+        .coding .thread-status {{ color: {accent}; }}
+        .coding .conversation .timeline {{ padding-top: 19px; }}
+        .coding .timeline label {{ font-size: 14px; line-height: 1.12; }}
+        .coding .coding-work {{ margin: 5px 0 8px 0; }}
+        .coding .coding-work > box {{ padding: 4px 8px 4px 10px; }}
+        .coding .coding-work label {{ font-size: 12px; color: {muted}; }}
+        .coding .prepared-input > button {{ min-width: 18px; min-height: 19px; padding: 0; color: {muted}; }}
+        .coding .coding-excerpt {{ padding: 8px 12px; background: {composer}; }}
+        .coding .coding-excerpt label {{ font-family: monospace; }}
         .coding .muted {{ color: {muted}; }}
         .coding .coding-error {{ color: {error}; }}
         .coding .coding-added {{ color: {good}; }}
-        .coding .coding-work {{ margin: 2px 0 8px 0; }}
-        .coding .coding-work > box {{ padding: 4px 8px 4px 10px; }}
-        .coding .coding-excerpt {{ padding: 8px 12px; background: {background}; }}
-        .coding .conversation label {{ line-height: 1.25; }}
-        .coding .conversation-entry {{ padding: 8px 4px; }}
-        .coding .conversation-prompt {{ background: {background}; border-radius: 12px; padding: 10px 14px; margin: 8px 0 12px 30px; }}
-        .coding .coding-input, .coding .coding-input textview {{ background: {background}; border-radius: 9px; }}
-        .coding .conversation expander {{ padding: 3px 0; }}
-        .coding .fleet-item {{ padding: 0; }}
-        .coding .fleet-item .muted {{ font-weight: 400; font-size: 0.9em; }}
-        .coding .current .fleet-item {{ background: {selection}; color: {foreground}; }}
-        .coding .current .row-title {{ font-weight: 800; }}
+        .coding .conversation-entry {{ padding: 4px 0; margin: 0 0 13px 0; }}
+        .coding .conversation-prompt {{ background: {prompt}; border-radius: 10px; padding: 8px 12px; margin-bottom: 18px; }}
+        .coding .coding-composer {{ background: {composer}; border: 1px solid {edge}; border-radius: 10px; padding: 7px 8px; min-height: 73px; }}
+        .coding .coding-input, .coding .coding-input textview, .coding .coding-input textview text {{ background: transparent; color: {foreground}; }}
+        .coding .coding-input textview {{ font-size: 14px; }}
+        .coding .coding-input textview:focus-visible {{ outline-offset: -1px; }}
+        .coding .composer-toolbar > button {{ min-height: 27px; padding: 0 7px; border-radius: 5px; }}
+        .coding .composer-toolbar .composer-role {{ color: {muted}; margin: 0 5px; }}
+        .coding .composer-toolbar .coding-send {{ color: {rail}; background: {accent}; min-width: 26px; padding: 0 2px; }}
+        .coding .composer-toolbar .coding-send:disabled {{ opacity: .55; }}
+        .coding .coding-table {{ margin: 7px 0; }}
+        .coding .coding-table .table-cell {{ padding: 5px 9px; border-bottom: 1px solid {edge}; }}
+        .coding .coding-table .table-heading {{ font-weight: 600; background: {composer}; }}
+        .coding .inbox-menu > contents {{ border-radius: 6px; padding: 2px; background: {popup}; color: {foreground}; border: 1px solid {edge}; box-shadow: 0 7px 20px rgba(0,0,0,0.26); }}
+        .coding .inbox-menu button, .coding .inbox-menu expander title {{ min-height: 26px; border-radius: 4px; }}
+        .coding .inbox-menu expander title {{ padding: 0 8px; }}
+        .coding .inbox-menu expander {{ min-width: 142px; }}
+        .coding .connection-menu entry {{ min-width: 280px; }}
         .coding :focus-visible {{ outline: 2px solid {accent}; outline-offset: -2px; }}
         "#,
-        background = colors.background,
+        hover = colors.selection,
         foreground = colors.foreground,
         accent = colors.accent,
         muted = colors.muted,
