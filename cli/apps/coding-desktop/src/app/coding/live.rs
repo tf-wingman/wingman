@@ -39,7 +39,7 @@ pub(super) struct Live {
     pub interrupt: gtk::Button,
     pub recover: gtk::Button,
     pub connected: Cell<bool>,
-    text: gtk::Label,
+    displayed_text: RefCell<String>,
     scroll: gtk::Box,
     stream_status: gtk::Label,
     action_status: gtk::Label,
@@ -56,11 +56,8 @@ impl Live {
         let work = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let working = text("");
         working.add_css_class("muted");
-        let live_text = text("");
-        live_text.set_selectable(true);
-        live_text.update_property(&[gtk::accessible::Property::Label("Live output")]);
-        let scroll = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        scroll.append(&live_text);
+        let scroll = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        scroll.update_property(&[gtk::accessible::Property::Label("Live output")]);
         scroll.set_visible(false);
         let stream_status = text("");
         stream_status.add_css_class("muted");
@@ -82,7 +79,7 @@ impl Live {
             interrupt,
             recover,
             connected: Cell::new(false),
-            text: live_text,
+            displayed_text: RefCell::default(),
             scroll,
             stream_status,
             action_status,
@@ -107,7 +104,8 @@ impl Desktop {
         live.connected.set(false);
         live.rendered.take();
         live.scroll.set_visible(false);
-        live.text.set_text("");
+        live.displayed_text.borrow_mut().clear();
+        clear(&live.scroll);
         clear(&live.work);
         set_status(&live.working, "", false);
         set_status(&live.stream_status, "", false);
@@ -217,9 +215,13 @@ impl Desktop {
                         },
                         false,
                     );
-                    live.text.set_markup(&format_reply(&snapshot.text, true));
-                    live.scroll
-                        .set_visible(in_progress && at_latest && !snapshot.text.is_empty());
+                    let visible = in_progress && at_latest && !snapshot.text.is_empty();
+                    if visible && *live.displayed_text.borrow() != snapshot.text {
+                        clear(&live.scroll);
+                        reply::append_reply(&live.scroll, &snapshot.text, &[], None);
+                        live.displayed_text.replace(snapshot.text);
+                    }
+                    live.scroll.set_visible(visible);
                     app.update_coding(snapshot.state);
                 }
                 app.render_composer();

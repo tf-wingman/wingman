@@ -11,6 +11,15 @@ pub(super) fn append_entry_content(panel: &gtk::Box, entry: &Entry, work: Option
         return;
     }
     let paths = entry.work.as_ref().map_or(&[][..], |w| w.paths.as_slice());
+    append_reply(panel, entry.content(), paths, work);
+}
+
+pub(super) fn append_reply(
+    panel: &gtk::Box,
+    markdown: &str,
+    paths: &[String],
+    work: Option<Rc<WorkRow>>,
+) {
     let paths: Rc<[String]> = paths.into();
     let work = work.as_ref().map(Rc::downgrade);
     let label = |markup: &str| {
@@ -33,7 +42,7 @@ pub(super) fn append_entry_content(panel: &gtk::Box, entry: &Entry, work: Option
         }
         label
     };
-    for block in reply_blocks(entry.content(), &paths) {
+    for block in reply_blocks(markdown, &paths) {
         match block {
             ReplyBlock::Text(markup) => panel.append(&label(&markup)),
             ReplyBlock::Table(rows) => {
