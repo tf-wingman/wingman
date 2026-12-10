@@ -1,10 +1,10 @@
-use crate::{Action, App, live::Control, model};
+use crate::{Action, App, live::Control, model, timeline::Tone};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     style::Modifier,
     text::Line,
-    widgets::{Block, Clear, List, ListItem, Paragraph},
+    widgets::{Block, Borders, Clear, List, ListItem, Paragraph},
 };
 use wingman_client::api::web_link;
 use wingman_client::coding::tool_name;
@@ -31,7 +31,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     } else if app.composing {
         "Ctrl-S Send · Enter New line · Esc Back to Conversation".into()
     } else if app.reading {
-        "Esc Threads · [ ] History · p Details · o Model · ? Help".into()
+        "Esc Threads · Tab Work · ↵ Expand · i Edit · o Model · Ctrl-P Actions".into()
     } else {
         "↵ Open · n New · PgUp/Dn Pages · h Ended · t Theme · ? Help".into()
     };
@@ -65,7 +65,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         });
     }
 
-    if body.width >= 96 && frame.area().width >= 106 {
+    if body.width >= 120 && app.rail && app.reading {
         let columns = Layout::horizontal([Constraint::Length(31), Constraint::Min(0)]).split(body);
         fleet(frame, columns[0], app, palette);
         detail(frame, columns[1], app, palette);
@@ -112,7 +112,10 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
                 Line::from("i          Edit message"),
                 Line::from("a / x      Attach file / Remove last attachment"),
                 Line::from("Ctrl-S     Send or recover submission"),
-                Line::from("p          Expand or collapse activity and prepared input"),
+                Line::from(
+                    "Tab / Enter  Select and expand one work item
+                l          Toggle thread list on wide terminals",
+                ),
                 Line::from("o          Change model and reasoning (idle thread)"),
                 Line::from("s / b      Steer / Interrupt active turn"),
                 Line::from("d / u      Requests / Retry control"),
@@ -279,30 +282,47 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         return;
     };
     let width = inner.width.into();
+    let host = model::label(&instance.node);
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    let workspace = std::path::Path::new(&instance.workspace)
+        .file_name()
+        .and_then(|part| part.to_str())
+        .unwrap_or("/");
     let mut heading = vec![
-        Line::from(cell(&instance.label, width)).style(palette.base().add_modifier(Modifier::BOLD)),
         Line::from(cell(
-            &format!(
-                "{} · {} · {} · {}",
-                model::label(&instance.node),
-                model::label(&instance.group),
-                tool_name(&instance.connector),
-                instance.status
-            ),
+            &format!("{}  /  {host} · {workspace}", instance.label),
             width,
-        )),
-        Line::from(cell(
-            &format!("{} · {}", instance.model, instance.effort),
-            width,
-        )),
-        Line::from(cell(&instance.workspace, width)),
+        ))
+        .style(palette.base().add_modifier(Modifier::BOLD)),
     ];
-    if let Some(project) = &instance.project_id {
-        heading.push(Line::from(cell(&format!("Project {project}"), width)));
+    if app.prepared {
+        for context in [
+            format!(
+                "{} · {}",
+                model::label(&instance.group),
+                instance.reachability
+            ),
+            instance.workspace.clone(),
+            instance.id.clone(),
+        ] {
+            heading.push(Line::from(cell(&context, width)));
+        }
+        if let Some(project) = &instance.project_id {
+            heading.push(Line::from(cell(&format!("Project {project}"), width)));
+        }
     }
     if app.reading
         && let Some(state) = &app.coding
     {
+        if let Some(decision) = state.requests.iter().find(|decision| !decision.closed) {
+            heading.push(
+                Line::from(cell(
+                    &format!("Decision needed · {}", decision.prompt.title),
+                    width,
+                ))
+                .style(palette.base().fg(palette.accent)),
+            );
+        }
         if let Some(id) = &state.task_id
             && app.managed.records.is_none()
             && !app.managed.loading()
@@ -324,7 +344,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
                 Some(error) => format!("Turn {state} · {error}"),
                 None => format!("Turn {state}"),
             };
-            if app.active_turn() || turn.error_code.is_some() || state == "cancelled" {
+            if turn.error_code.is_some() || state == "cancelled" {
                 heading.push(Line::from(cell(&status, width)));
             }
             if let Some(project) = &turn.project_launch {
@@ -376,21 +396,27 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     } else {
         vec![]
     };
-    let live_text = app.reading
-        && !app.live.text.is_empty()
-        && app
-            .transcript
-            .as_ref()
-            .is_none_or(|window| window.next_cursor.is_none());
-    let compose =
-        app.reading && (app.can_send() || (app.draft().is_some() && app.managed.target.is_none()));
+    let compose = app.reading && app.can_edit_draft();
+    let editor_height = app.draft().map_or(1, |draft| {
+        let wrap_width = width.saturating_sub(2).max(1);
+        draft
+            .text
+            .text()
+            .split('\n')
+            .map(|line| line.len().max(1).div_ceil(wrap_width))
+            .sum::<usize>()
+            .clamp(1, 5) as u16
+    });
+    let paged = app
+        .transcript
+        .as_ref()
+        .is_some_and(|page| page.previous_cursor.is_some() || page.next_cursor.is_some());
     let rows = Layout::vertical([
         Constraint::Length(heading.len() as u16 + 1),
         Constraint::Min(0),
-        Constraint::Length(1),
-        Constraint::Length(if live_text { 4 } else { 0 }),
+        Constraint::Length(u16::from(paged)),
         Constraint::Length(u16::from(!buttons.is_empty())),
-        Constraint::Length(if compose { 6 } else { 0 }),
+        Constraint::Length(if compose { editor_height + 1 } else { 0 }),
     ])
     .split(inner);
     frame.render_widget(
@@ -412,7 +438,37 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             app.reader.end(app.detail_rows);
             app.pending_end = false;
         }
-        let text: Vec<_> = app.reader.visible(app.detail_rows).map(Line::raw).collect();
+        let text: Vec<_> = app
+            .reader
+            .visible_with_offsets(app.detail_rows)
+            .enumerate()
+            .map(|(index, (offset, text))| {
+                let row = app
+                    .timeline
+                    .rows
+                    .partition_point(|row| row.offset <= offset)
+                    .checked_sub(1)
+                    .map(|position| &app.timeline.rows[position]);
+                let style = match row.map(|row| row.tone) {
+                    Some(Tone::Prompt) => palette.base().bg(palette.selection),
+                    Some(Tone::Detail) => palette.base().fg(palette.muted),
+                    Some(Tone::Heading) => palette.base().fg(palette.accent),
+                    Some(Tone::Added) => palette.base().fg(palette.good),
+                    Some(Tone::Failed) => palette.base().fg(palette.bad),
+                    Some(Tone::Body) | None => palette.base(),
+                };
+                if let Some(key) = row.and_then(|row| row.disclosure.as_ref()) {
+                    app.targets.push(HitTarget {
+                        area: Rect::new(rows[1].x, rows[1].y + index as u16, rows[1].width, 1),
+                        action: Action::Disclose(key.clone()),
+                    });
+                    if app.timeline.selected.as_ref() == Some(key) && !app.composing {
+                        return Line::styled(text, style.add_modifier(Modifier::REVERSED));
+                    }
+                }
+                Line::styled(text, style)
+            })
+            .collect();
         frame.render_widget(Paragraph::new(text).style(palette.base()), rows[1]);
         let earlier = if window.previous_cursor.is_some() {
             "[ Earlier    "
@@ -424,41 +480,23 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         } else {
             ""
         };
-        frame.render_widget(
-            Paragraph::new(format!(
-                "{earlier}{later}r Latest · {}",
-                if app.prepared {
-                    "Prepared input"
-                } else {
-                    "Conversation"
-                }
-            ))
-            .style(palette.base().fg(palette.muted)),
-            rows[2],
-        );
+        if paged {
+            frame.render_widget(
+                Paragraph::new(format!("{earlier}{later}End Latest"))
+                    .style(palette.base().fg(palette.muted)),
+                rows[2],
+            );
+        }
     } else if app.job.is_some() {
         frame.render_widget(Paragraph::new("Loading Conversation…"), rows[1]);
     }
-    if live_text {
-        let block = Block::bordered().title("Live activity");
-        let bounds = block.inner(rows[3]);
-        frame.render_widget(block.style(palette.base()), rows[3]);
-        let mut reader = Reader::default();
-        reader.set(&app.live.text, bounds.width.into());
-        reader.end(bounds.height.into());
-        let text = reader
-            .visible(bounds.height.into())
-            .map(Line::raw)
-            .collect::<Vec<_>>();
-        frame.render_widget(Paragraph::new(text).style(palette.base()), bounds);
-    }
-    let mut x = rows[4].x;
+    let mut x = rows[3].x;
     for (label, action) in buttons {
-        let width = (label.len() as u16 + 2).min(rows[4].right().saturating_sub(x));
+        let width = (label.len() as u16 + 2).min(rows[3].right().saturating_sub(x));
         if width == 0 {
             break;
         }
-        let area = Rect::new(x, rows[4].y, width, rows[4].height);
+        let area = Rect::new(x, rows[3].y, width, rows[3].height);
         frame.render_widget(
             Paragraph::new(label).style(palette.base().fg(palette.accent)),
             area,
@@ -467,15 +505,12 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         x += width;
     }
     if compose {
-        composer(frame, rows[5], app, palette);
+        composer(frame, rows[4], app, palette);
     }
 }
 
 fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
     let mut buttons = vec![];
-    if app.model_settings_available() {
-        buttons.push(("[o Model]", Action::Settings));
-    }
     if let Some(state) = &app.coding
         && let Some(turn) = &state.turn
     {
@@ -497,7 +532,7 @@ fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
             } else {
                 "[d Decisions]"
             };
-            buttons.push((label, Action::Decisions(turn.request_id.clone())));
+            buttons.insert(0, (label, Action::Decisions(turn.request_id.clone())));
         }
     }
     if let Some(target) = &app.managed.target {
@@ -519,19 +554,41 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     let pending = app.draft().is_some_and(|draft| draft.pending.is_some());
     let focused = app.composing;
     let can_send = app.can_send();
-    let title = if pending {
-        "Submission pending"
-    } else if focused {
-        "Editing message"
-    } else {
-        "Message · i Edit"
-    };
-    let block = Block::bordered().title(title).style(palette.base());
+    let block = Block::default()
+        .borders(Borders::LEFT)
+        .border_style(palette.base().fg(if focused {
+            palette.accent
+        } else {
+            palette.border
+        }))
+        .style(palette.base().bg(palette.selection));
     let content = block.inner(area);
     frame.render_widget(block, area);
     let rows = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(content);
+    let model = app
+        .current()
+        .map(|instance| {
+            format!(
+                "{} · {}",
+                tool_name(&instance.connector),
+                model::model_name(&instance.model)
+            )
+        })
+        .unwrap_or_default();
+    let editor_palette = Palette {
+        background: palette.selection,
+        ..palette
+    };
     let files = if let Some(draft) = app.draft_mut() {
-        draft.text.draw(frame, rows[0], palette, focused);
+        if focused || !draft.text.text().is_empty() {
+            draft.text.draw(frame, rows[0], editor_palette, focused);
+        } else {
+            frame.render_widget(
+                Paragraph::new(" Ask a follow-up… · i Edit")
+                    .style(editor_palette.base().fg(palette.muted)),
+                rows[0],
+            );
+        }
         draft
             .attachments
             .iter()
@@ -541,36 +598,41 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     } else {
         String::new()
     };
-    if can_send && !pending {
+    if !pending {
         app.targets.push(HitTarget {
             area: rows[0],
             action: Action::Compose,
         });
     }
     let buttons = Layout::horizontal([
-        Constraint::Length(19),
-        Constraint::Length(if can_send && !pending { 12 } else { 0 }),
         Constraint::Min(0),
+        Constraint::Length(if can_send && !pending && app.file_store.url.is_some() {
+            12
+        } else {
+            0
+        }),
+        Constraint::Length(if can_send || pending { 17 } else { 0 }),
     ])
     .split(rows[1]);
-    if pending || can_send {
-        let send = if pending {
-            "[Ctrl-S Recover]"
-        } else {
-            "[Ctrl-S Send]"
-        };
-        frame.render_widget(
-            Paragraph::new(send).style(palette.base().fg(palette.accent)),
-            buttons[0],
-        );
+    let details = if files.is_empty() {
+        model
+    } else {
+        format!("{model} · {files}")
+    };
+    frame.render_widget(
+        Paragraph::new(cell(&details, buttons[0].width.into()))
+            .style(editor_palette.base().fg(palette.muted)),
+        buttons[0],
+    );
+    if app.model_settings_available() {
         app.targets.push(HitTarget {
             area: buttons[0],
-            action: Action::Send,
+            action: Action::Settings,
         });
     }
-    if can_send && !pending {
+    if buttons[1].width > 0 {
         frame.render_widget(
-            Paragraph::new("[a Attach]").style(palette.base().fg(palette.accent)),
+            Paragraph::new(" a Attach").style(editor_palette.base().fg(palette.accent)),
             buttons[1],
         );
         app.targets.push(HitTarget {
@@ -578,9 +640,19 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             action: Action::Attach,
         });
     }
-    frame.render_widget(
-        Paragraph::new(cell(&files, buttons[2].width.into()))
-            .style(palette.base().fg(palette.muted)),
-        buttons[2],
-    );
+    if buttons[2].width > 0 {
+        let send = if pending {
+            " Ctrl-S Recover"
+        } else {
+            " Ctrl-S Send"
+        };
+        frame.render_widget(
+            Paragraph::new(send).style(editor_palette.base().fg(palette.accent)),
+            buttons[2],
+        );
+        app.targets.push(HitTarget {
+            area: buttons[2],
+            action: Action::Send,
+        });
+    }
 }

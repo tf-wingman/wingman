@@ -50,8 +50,9 @@ section its service `url` and, for private TLS, its `ca_file`.
 In Coding, choose OpenCode or Codex, a model, and a reasoning level when
 creating a thread. An idle thread's model and reasoning can be updated from
 the desktop composer or with `o` in the terminal. Start a new thread to use
-a different coding tool. The terminal uses `n` for a new thread, `p` for
-transcript details, and Ctrl-S to send a message.
+a different coding tool. The terminal uses `n` for a new thread, Tab and Enter
+to select and expand work, `l` to toggle the thread list in wide terminals, and
+Ctrl-S to send a message. Use `p` to inspect prepared input and thread details.
 
 The endpoint may include a deployment path prefix. The client verifies the
 certificate against host trust and any additional CA bundle, then checks the

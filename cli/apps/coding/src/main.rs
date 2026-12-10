@@ -2,6 +2,7 @@ mod direct;
 mod live;
 mod managed;
 mod model;
+mod timeline;
 mod view;
 
 use anyhow::{Result, anyhow};
@@ -20,6 +21,7 @@ use std::{
     path::PathBuf,
     time::Duration,
 };
+use timeline::{Disclosure, Timeline};
 use tokio::{task::JoinHandle, time::Instant};
 use uuid::Uuid;
 use wingman_client::{
@@ -49,6 +51,8 @@ enum Action {
     Compose,
     Send,
     Attach,
+    Rail,
+    Disclose(Disclosure),
     Settings,
     Control(Control, String),
     Decisions(String),
@@ -130,6 +134,8 @@ struct App {
     back: VecDeque<Option<String>>,
     selection: ListState,
     reading: bool,
+    rail: bool,
+    timeline: Timeline,
     transcript: Option<Conversation>,
     reader: Reader,
     pending_end: bool,
@@ -212,6 +218,8 @@ impl App {
             back: VecDeque::new(),
             selection: ListState::default(),
             reading: false,
+            rail: true,
+            timeline: Timeline::default(),
             transcript: None,
             reader: Reader::default(),
             pending_end: false,
@@ -356,11 +364,6 @@ impl App {
                 self.fleet = Some(page);
             }
             Ok(Reply::Transcript(window)) => {
-                self.reader.set(
-                    &model::transcript_text(&window, self.prepared, self.meta.as_ref()),
-                    self.detail_cols,
-                );
-                self.pending_end = window.next_cursor.is_none();
                 if let Some(turn) = self.coding.as_ref().and_then(|state| state.turn.as_ref())
                     && turn
                         .output_entry_id
@@ -368,8 +371,18 @@ impl App {
                         .is_some_and(|id| window.contains(id))
                 {
                     self.live.text.clear();
+                    self.live.work = None;
                 }
+                let first = self.transcript.is_none();
+                let has_newer = window.next_cursor.is_some();
                 self.transcript = Some(window);
+                self.refresh_timeline();
+                if has_newer {
+                    self.reader.start();
+                    self.pending_end = false;
+                } else if first {
+                    self.pending_end = true;
+                }
             }
             Ok(Reply::Coding(state, instance)) => {
                 if let Some(instance) = instance {
@@ -445,6 +458,7 @@ impl App {
         }
         self.coding = Some(state);
         self.sync_managed();
+        self.refresh_timeline();
         if changed
             && matches!(self.managed.target, Some(Target::Task(_)))
             && !self.managed.loading()
@@ -470,7 +484,14 @@ impl App {
                 if !snapshot.text.is_empty() || !preserve {
                     self.live.text = snapshot.text;
                 }
+                let work_changed = self.live.work != snapshot.work;
+                if snapshot.work.is_some() || !preserve {
+                    self.live.work = snapshot.work;
+                }
                 self.apply_coding(snapshot.state);
+                if work_changed {
+                    self.refresh_open_work();
+                }
                 if self
                     .current()
                     .is_none_or(|instance| instance.status != "provisioning")
@@ -487,6 +508,7 @@ impl App {
                 if self.poll_at.is_none() {
                     self.poll_at = Some(Instant::now());
                 }
+                self.refresh_timeline();
             }
         }
     }
@@ -663,6 +685,8 @@ impl App {
         }
         self.transcript = None;
         self.reader = Reader::default();
+        self.reader.wrap_words();
+        self.timeline = Timeline::default();
         self.load_transcript(Direction::First);
     }
 
@@ -715,6 +739,8 @@ impl App {
             Action::Compose => self.compose(),
             Action::Send => self.send(),
             Action::Attach => self.attach(),
+            Action::Rail => self.rail = !self.rail,
+            Action::Disclose(key) => self.toggle_disclosure(key),
             Action::Settings => self.model_settings_form(),
             Action::Control(control, id) => self.control_dialog(control, Some(&id)),
             Action::Decisions(id) => self.decisions_dialog(Some(&id)),
@@ -800,6 +826,10 @@ impl App {
             self.help = false;
             return true;
         }
+        if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('p') {
+            self.action(Action::Menu, 0, 0);
+            return true;
+        }
         if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('s') {
             self.send();
             return true;
@@ -844,15 +874,22 @@ impl App {
             }
             KeyCode::Char('p') if self.reading => {
                 self.prepared = !self.prepared;
-                if let Some(window) = &self.transcript {
-                    self.reader.set(
-                        &model::transcript_text(window, self.prepared, self.meta.as_ref()),
-                        self.detail_cols,
-                    );
+                self.refresh_timeline();
+            }
+            KeyCode::Char('l') if self.reading => self.action(Action::Rail, 0, 0),
+            KeyCode::Tab | KeyCode::BackTab if self.reading => {
+                self.select_disclosure(key.code == KeyCode::BackTab)
+            }
+            KeyCode::Enter | KeyCode::Char(' ') if self.reading => {
+                if self.timeline.selected.is_none() {
+                    self.select_disclosure(false);
+                }
+                if let Some(key) = self.timeline.selected.clone() {
+                    self.toggle_disclosure(key);
                 }
             }
             KeyCode::Esc if self.menu => self.menu = false,
-            KeyCode::Esc | KeyCode::Left | KeyCode::Tab if self.reading => {
+            KeyCode::Esc | KeyCode::Left if self.reading => {
                 self.stop_read();
                 self.clear_thread();
                 self.error = None;
@@ -875,7 +912,17 @@ impl App {
             KeyCode::PageUp if self.reading => self.reader.scroll(-(height as isize), height),
             KeyCode::PageDown if self.reading => self.reader.scroll(height as isize, height),
             KeyCode::Home if self.reading => self.reader.start(),
-            KeyCode::End if self.reading => self.reader.end(height),
+            KeyCode::End if self.reading => {
+                self.timeline.selected = None;
+                if self
+                    .transcript
+                    .as_ref()
+                    .is_some_and(|page| page.next_cursor.is_some())
+                {
+                    self.load_transcript(Direction::First);
+                }
+                self.reader.end(height);
+            }
             KeyCode::Home => self.select(isize::MIN),
             KeyCode::End => self.select(isize::MAX),
             KeyCode::Char('[') if self.reading => self.load_transcript(Direction::Previous),
@@ -928,6 +975,13 @@ async fn run(args: Arguments) -> Result<()> {
                 app.job = None;
                 app.reply(result.map_err(|e| anyhow!(e)).and_then(|r| r));
             }
+            result = async { app.timeline.load.as_mut().expect("pending work read").await },
+                if app.timeline.load.is_some() => {
+                    app.timeline.load = None;
+                    if let Ok((request, result)) = result {
+                        app.update_work(request, result);
+                    }
+                }
             result = async { app.managed.job.as_mut().expect("pending Formation read").await },
                 if app.managed.job.is_some() => {
                     app.managed.job = None;

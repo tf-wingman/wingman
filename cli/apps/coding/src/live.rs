@@ -8,7 +8,7 @@ use tokio::{sync::watch, task::JoinHandle, time::Instant};
 use uuid::Uuid;
 use wingman_client::{
     api::ServiceClient,
-    coding::{CodingSnapshot, Decision, answer, control, events},
+    coding::{CodingSnapshot, Decision, answer, control, events, work::WorkSummary},
 };
 use wingman_terminal::{
     form::{Form, FormAction},
@@ -28,6 +28,7 @@ pub struct Live {
     pub connected: bool,
     pub unavailable: Option<String>,
     pub text: String,
+    pub work: Option<WorkSummary>,
     pub refresh_history: bool,
 }
 

@@ -11,6 +11,7 @@ pub struct Reader {
     rows: Vec<Range<usize>>,
     width: usize,
     first: usize,
+    word_wrap: bool,
 }
 
 impl Reader {
@@ -24,6 +25,10 @@ impl Reader {
         self.resize(width);
     }
 
+    pub fn wrap_words(&mut self) {
+        self.word_wrap = true;
+    }
+
     pub fn resize(&mut self, width: usize) {
         let width = width.max(1);
         if self.width == width {
@@ -33,20 +38,34 @@ impl Reader {
         self.width = width;
         self.rows.clear();
         let (mut start, mut cells) = (0, 0);
+        let mut boundary = None;
         for (offset, grapheme) in self.text.grapheme_indices(true) {
             if grapheme == "\n" {
                 self.rows.push(start..offset);
                 start = offset + 1;
                 cells = 0;
+                boundary = None;
                 continue;
             }
             let size = UnicodeWidthStr::width(grapheme);
             if cells + size > width && offset > start {
-                self.rows.push(start..offset);
-                start = offset;
-                cells = 0;
+                if let Some((edge, width_at_edge)) = boundary
+                    && cells - width_at_edge + size <= width
+                {
+                    self.rows.push(start..edge);
+                    start = edge;
+                    cells -= width_at_edge;
+                } else {
+                    self.rows.push(start..offset);
+                    start = offset;
+                    cells = 0;
+                }
+                boundary = None;
             }
             cells += size;
+            if self.word_wrap && grapheme == " " && offset > start {
+                boundary = Some((offset + 1, cells));
+            }
         }
         self.rows.push(start..self.text.len());
         self.first = self
@@ -57,6 +76,21 @@ impl Reader {
 
     pub fn anchor(&self) -> usize {
         self.rows.get(self.first).map_or(0, |row| row.start)
+    }
+
+    pub fn seek(&mut self, anchor: usize) {
+        self.first = self
+            .rows
+            .partition_point(|row| row.start <= anchor)
+            .saturating_sub(1);
+    }
+
+    pub fn visible_with_offsets(&self, height: usize) -> impl Iterator<Item = (usize, &str)> {
+        self.rows
+            .iter()
+            .skip(self.first)
+            .take(height)
+            .map(|range| (range.start, &self.text[range.clone()]))
     }
 
     pub fn scroll(&mut self, delta: isize, height: usize) {

@@ -100,14 +100,33 @@ impl ModelPicker {
         self.effort = self.options[index].effort_index(&preferred);
     }
 
+    fn matches(&self) -> Vec<usize> {
+        self.options
+            .iter()
+            .enumerate()
+            .filter_map(|(index, option)| {
+                (option.model.to_lowercase().contains(&self.search)
+                    || wingman_client::coding::model_name(&option.model)
+                        .to_lowercase()
+                        .contains(&self.search))
+                .then_some(index)
+            })
+            .collect()
+    }
+
     pub fn cycle(&mut self, model: bool, delta: isize) {
-        self.search.clear();
-        if let Some(active) = self.options.get(self.model) {
-            if model {
-                self.choose_model(wrap(self.model, delta, self.options.len()));
-            } else {
-                self.effort = wrap(self.effort, delta, active.efforts.len());
+        if model {
+            let offered = self.matches();
+            if offered.is_empty() {
+                return;
             }
+            let index = offered
+                .iter()
+                .position(|index| *index == self.model)
+                .unwrap_or(0);
+            self.choose_model(offered[wrap(index, delta, offered.len())]);
+        } else if let Some(active) = self.options.get(self.model) {
+            self.effort = wrap(self.effort, delta, active.efforts.len());
         }
     }
 
@@ -117,25 +136,34 @@ impl ModelPicker {
         } else {
             self.search.pop();
         }
-        if !self.search.is_empty()
-            && let Some(index) = self
-                .options
-                .iter()
-                .position(|entry| entry.model.to_lowercase().contains(&self.search))
+        let offered = self.matches();
+        if !offered.contains(&self.model)
+            && let Some(index) = offered.first()
         {
-            self.choose_model(index);
+            self.choose_model(*index);
         }
     }
 
     pub fn update(&self, form: &mut Form, offset: usize) {
         let selection = self.selection();
-        let model = selection
-            .as_ref()
-            .map_or("Profile default", |value| &value.model);
+        let model = selection.as_ref().map_or_else(
+            || "Profile default".to_owned(),
+            |value| wingman_client::coding::model_name(&value.model),
+        );
         let model = if self.search.is_empty() {
-            model.to_owned()
+            model
         } else {
-            format!("{model}  [{}]", self.search)
+            let matches = self.matches();
+            let selected = matches.iter().position(|index| *index == self.model);
+            match selected {
+                Some(index) => format!(
+                    "{model}  [{} · {}/{}]",
+                    self.search,
+                    index + 1,
+                    matches.len()
+                ),
+                None => format!("{model}  [{} · No matches]", self.search),
+            }
         };
         form.fields[offset].1 = TextInput::new(model);
         form.fields[offset + 1].1 = TextInput::new(
@@ -152,7 +180,8 @@ pub fn picker_key(picker: &mut ModelPicker, form: &mut Form, offset: usize, key:
     let model = form.focus == offset;
     match key.code {
         KeyCode::Left | KeyCode::Up => picker.cycle(model, -1),
-        KeyCode::Right | KeyCode::Down | KeyCode::Char(' ') => picker.cycle(model, 1),
+        KeyCode::Right | KeyCode::Down => picker.cycle(model, 1),
+        KeyCode::Char(' ') if !model => picker.cycle(model, 1),
         KeyCode::Char(character)
             if model
                 && !key
@@ -412,6 +441,7 @@ impl App {
         self.inspected = None;
         self.coding = None;
         self.live.close();
+        self.timeline = Default::default();
         self.managed.clear();
         self.live_dialog = None;
         self.control_status = None;
@@ -452,8 +482,20 @@ impl App {
         }));
     }
 
+    pub(super) fn can_edit_draft(&self) -> bool {
+        self.draft().is_some() && self.managed.target.is_none()
+            || self.current().is_some_and(|instance| {
+                matches!(
+                    instance.base_group.as_str(),
+                    "direct" | "wingman" | "coordinator"
+                ) && self.coding_enabled
+                    && instance.status != "ended"
+                    && !self.history
+            })
+    }
+
     pub(super) fn compose(&mut self) {
-        if self.can_send() && self.draft().is_none_or(|draft| draft.pending.is_none()) {
+        if self.can_edit_draft() && self.draft().is_none_or(|draft| draft.pending.is_none()) {
             self.draft_mut();
             self.composing = true;
         }
