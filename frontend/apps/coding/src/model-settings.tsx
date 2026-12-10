@@ -20,7 +20,6 @@ export function useTools(node?: string) {
       ),
     enabled: !!node,
     retry: false,
-    staleTime: 30_000,
   });
 }
 
