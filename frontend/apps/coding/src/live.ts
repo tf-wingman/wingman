@@ -47,6 +47,12 @@ export function useLiveCoding(endpoint: string | null, instanceId: string) {
         setState((previous) => ({
           snapshot: {
             ...next,
+            work:
+              next.work ??
+              (next.turn?.output_entry_id &&
+              next.turn.request_id === previous.snapshot?.turn?.request_id
+                ? previous.snapshot.work
+                : undefined),
             text:
               next.text ||
               (next.turn?.output_entry_id &&

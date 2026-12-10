@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Api, ApiError, type Meta } from "@wingman/ui";
 import type { Attachment } from "./models";
 
@@ -45,7 +45,13 @@ export function useStoredSubmission<T>(name: string) {
       return null;
     }
   });
-  function save(next: T | null) {
+  const latest = useRef(value);
+  function save(update: T | null | ((previous: T | null) => T | null)) {
+    const next =
+      typeof update === "function"
+        ? (update as (previous: T | null) => T | null)(latest.current)
+        : update;
+    latest.current = next;
     setValue(next);
     try {
       if (next) sessionStorage.setItem(name, JSON.stringify(next));

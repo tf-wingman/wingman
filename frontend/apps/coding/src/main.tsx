@@ -32,33 +32,32 @@ function CodingApp() {
       <a className="skip-link" href="#coding-main">
         Skip to content
       </a>
-      <header className="coding-header">
-        <Link to="/" className="coding-brand">
-          <span className="wordmark">WINGMAN</span>
-          <strong>Coding</strong>
-        </Link>
-        <span className="coding-deployment" title={endpoint}>
-          {meta?.deployment.label || "Disconnected"}
-        </span>
-        <details className="coding-preferences">
-          <summary>Preferences</summary>
-          <div>
-            <ThemePicker />
-            {meta && <ConnectionForm key={endpoint} />}
-          </div>
-        </details>
-      </header>
       <main id="coding-main" tabIndex={-1}>
         {meta ? (
           <Fleet key={endpoint} />
         ) : (
           <div className="page connection-page">
-            <h1>Connect to Hangar</h1>
+            <h1>Wingman Coding</h1>
             <ConnectionForm key={endpoint} />
+            <ThemePicker />
           </div>
         )}
       </main>
     </div>
+  );
+}
+
+function Preferences() {
+  const { endpoint, meta } = useConnection();
+  return (
+    <details className="coding-preferences">
+      <summary>Preferences</summary>
+      <div>
+        <span>{meta?.deployment.label}</span>
+        <ThemePicker />
+        <ConnectionForm key={endpoint} />
+      </div>
+    </details>
   );
 }
 
@@ -69,6 +68,13 @@ function Fleet() {
   const navigate = useNavigate();
   const cache = useQueryClient();
   const [creating, setCreating] = useState(false);
+  const [railOpen, setRailOpen] = useState(
+    () => sessionStorage.getItem("wingman-coding-rail") !== "closed",
+  );
+  function toggleRail() {
+    sessionStorage.setItem("wingman-coding-rail", railOpen ? "closed" : "open");
+    setRailOpen(!railOpen);
+  }
   const lifecycle = search.get("fleet") === "ended" ? "ended" : "open";
   const cursor = search.get("fleetPage");
   const query = new URLSearchParams({ lifecycle, limit: "50" });
@@ -85,7 +91,11 @@ function Fleet() {
   const instanceSearch = new URLSearchParams(search);
   instanceSearch.delete("entries");
   return (
-    <div className="coding-workspace" data-instance-selected={!!instanceId}>
+    <div
+      className="coding-workspace"
+      data-instance-selected={!!instanceId}
+      data-rail={railOpen ? "open" : "closed"}
+    >
       {creating && (
         <NewThread
           close={() => setCreating(false)}
@@ -101,7 +111,9 @@ function Fleet() {
       )}
       <aside className="coding-fleet" aria-label="Fleet">
         <div className="coding-fleet-heading">
-          <h1>Threads</h1>
+          <h1>
+            Wingman <span>Coding</span>
+          </h1>
           <button
             type="button"
             disabled={fleet.isFetching}
@@ -161,9 +173,14 @@ function Fleet() {
               >
                 <span className="coding-instance-name">
                   {instance.label}
-                  <span className="coding-state" data-status={instance.status}>
-                    {words(instance.status)}
-                  </span>
+                  {instance.status !== "idle" && (
+                    <span
+                      className="coding-state"
+                      data-status={instance.status}
+                    >
+                      {words(instance.status)}
+                    </span>
+                  )}
                 </span>
                 <span className="coding-instance-meta">
                   {instance.node.label || instance.node.id} ·{" "}
@@ -186,16 +203,17 @@ function Fleet() {
             )}
           </div>
         )}
+        {!instanceId && <Preferences />}
       </aside>
       {instanceId ? (
         <section className="coding-detail" aria-label="Selected instance">
-          <Link
-            className="coding-back"
-            to={{ pathname: "/", search: instanceSearch.toString() }}
-          >
-            Back to instances
-          </Link>
-          <InstanceDetail key={instanceId} id={instanceId} />
+          <InstanceDetail
+            key={instanceId}
+            id={instanceId}
+            railOpen={railOpen}
+            toggleRail={toggleRail}
+            fleetSearch={instanceSearch.toString()}
+          />
         </section>
       ) : (
         <section
@@ -212,7 +230,17 @@ function Fleet() {
   );
 }
 
-function InstanceDetail({ id }: { id: string }) {
+function InstanceDetail({
+  id,
+  railOpen,
+  toggleRail,
+  fleetSearch,
+}: {
+  id: string;
+  railOpen: boolean;
+  toggleRail: () => void;
+  fleetSearch: string;
+}) {
   const { api, meta } = useConnection();
   const path = `instances/${encodeURIComponent(id)}`;
   const query = useQuery({
@@ -237,36 +265,54 @@ function InstanceDetail({ id }: { id: string }) {
       {instance && (
         <>
           <header className="coding-thread-heading">
+            <Link
+              className="coding-back"
+              to={{ pathname: "/", search: fleetSearch }}
+            >
+              Threads
+            </Link>
+            <button
+              className="coding-rail-toggle"
+              type="button"
+              onClick={toggleRail}
+              aria-expanded={railOpen}
+            >
+              Threads
+            </button>
             <div className="coding-thread-title">
-              <h2>{instance.label}</h2>
-              <span className="coding-state" data-status={instance.status}>
-                {words(instance.status)}
+              <h2 title={instance.label}>{instance.label}</h2>
+              <span className="coding-location" title={instance.workspace}>
+                {instance.node.label || instance.node.id} ·{" "}
+                {instance.workspace.split("/").filter(Boolean).at(-1) ?? "/"}
               </span>
             </div>
             <details className="coding-thread-context">
-              <summary>
-                {instance.node.label || instance.node.id} · {instance.workspace}
-              </summary>
-              <p>
-                {instance.group.label || words(instance.base_group)} ·{" "}
-                {provider(instance.connector)} · {instance.model} ·{" "}
-                {words(instance.effort || "default")} ·{" "}
-                {words(instance.reachability)}
-              </p>
-              {instance.project_id && (
+              <summary>Details</summary>
+              <div className="coding-context-popup">
+                <p>{instance.workspace}</p>
+                <p>{instance.id}</p>
                 <p>
-                  {meta?.public_web_bases.formation ? (
-                    <a
-                      href={`${meta.public_web_bases.formation.replace(/\/$/, "")}/projects/${instance.project_id}`}
-                    >
-                      Project {instance.project_id}
-                    </a>
-                  ) : (
-                    <span>Project {instance.project_id}</span>
-                  )}
+                  {instance.group.label || words(instance.base_group)} ·{" "}
+                  {provider(instance.connector)} · {instance.model} ·{" "}
+                  {words(instance.effort || "default")} ·{" "}
+                  {words(instance.reachability)}
                 </p>
-              )}
+                {instance.project_id && (
+                  <p>
+                    {meta?.public_web_bases.formation ? (
+                      <a
+                        href={`${meta.public_web_bases.formation.replace(/\/$/, "")}/projects/${instance.project_id}`}
+                      >
+                        Project {instance.project_id}
+                      </a>
+                    ) : (
+                      <span>Project {instance.project_id}</span>
+                    )}
+                  </p>
+                )}
+              </div>
             </details>
+            <Preferences />
           </header>
           <Thread instance={instance} />
         </>

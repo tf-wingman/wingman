@@ -60,7 +60,32 @@ export type CodingState = {
   requests?: Decision[];
 };
 
-export type CodingSnapshot = CodingState & { text: string };
+export type WorkSummary = {
+  request_id: string;
+  files_changed: number;
+  file_operations: number;
+  commands: number;
+  failed: number;
+  omitted: number;
+  current: string | null;
+  paths?: string[];
+};
+
+export type WorkReport = {
+  request_id: string;
+  items: {
+    id: string;
+    kind: "files" | "command";
+    state: string;
+    files: { path: string; change: string | null; diff: string | null }[];
+    omitted_files: number;
+    command: string | null;
+    exit_code: number | null;
+    output: string | null;
+  }[];
+};
+
+export type CodingSnapshot = CodingState & { text: string; work?: WorkSummary };
 
 export type ControlReceipt = {
   instance_id: string;
@@ -81,6 +106,7 @@ export type Entry = {
   text: string;
   commander_text?: string | null;
   source_text?: string | null;
+  work?: WorkSummary | null;
   attachments: Attachment[];
   task_ref: { task_id: string; entry_id: string | null } | null;
   delivery_state: string | null;

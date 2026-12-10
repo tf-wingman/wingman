@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, Dialog, ErrorNotice, useConnection } from "@wingman/ui";
@@ -23,6 +23,13 @@ export function useTools(node?: string) {
   });
 }
 
+export function modelName(id: string) {
+  return (id.split("/").at(-1) ?? id)
+    .replaceAll("-", " ")
+    .replace(/^gpt\s+/i, "GPT-")
+    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+}
+
 export function ModelFields({
   models,
   initial,
@@ -34,6 +41,8 @@ export function ModelFields({
   value: Selection;
   onChange: (value: Selection) => void;
 }) {
+  const [filter, setFilter] = useState("");
+  const list = useRef<HTMLSelectElement>(null);
   const known = new Map(models.map(({ model, efforts }) => [model, efforts]));
   known.set(initial.model, [
     ...new Set([...(known.get(initial.model) ?? []), initial.effort]),
@@ -41,9 +50,24 @@ export function ModelFields({
   const efforts = known.get(value.model) ?? [];
   return (
     <div className="coding-model-fields">
+      <label className="coding-model-search">
+        Search models
+        <input
+          type="search"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              list.current?.focus();
+            }
+          }}
+        />
+      </label>
       <label>
         Model
         <select
+          ref={list}
           value={value.model}
           onChange={(event) => {
             const model = event.target.value;
@@ -55,11 +79,24 @@ export function ModelFields({
             if (effort) onChange({ model, effort });
           }}
         >
-          {[...known].map(([model, options]) => (
-            <option key={model} value={model} disabled={!options.length}>
-              {model}
-            </option>
-          ))}
+          {[...known]
+            .filter(
+              ([model]) =>
+                model === value.model ||
+                `${model} ${modelName(model)}`
+                  .toLowerCase()
+                  .includes(filter.trim().toLowerCase()),
+            )
+            .map(([model, options]) => (
+              <option
+                key={model}
+                value={model}
+                title={model}
+                disabled={!options.length}
+              >
+                {modelName(model)}
+              </option>
+            ))}
         </select>
       </label>
       <label>
@@ -86,9 +123,11 @@ type SettingsCommand = { selection: Selection; etag: string; key: string };
 export function ThreadSettings({
   instance,
   disabled,
+  focusEditor,
 }: {
   instance: Instance;
   disabled: boolean;
+  focusEditor: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -100,8 +139,8 @@ export function ThreadSettings({
         onClick={() => setOpen(true)}
       >
         {provider(instance.connector)}{" "}
-        <span>
-          · {instance.model} · {words(instance.effort || "default")}
+        <span title={instance.model}>
+          · {modelName(instance.model)} · {words(instance.effort || "default")}
         </span>
       </button>
       {open &&
@@ -110,6 +149,10 @@ export function ThreadSettings({
             instance={instance}
             available={!disabled}
             close={() => setOpen(false)}
+            saved={() => {
+              setOpen(false);
+              requestAnimationFrame(focusEditor);
+            }}
           />,
           document.body,
         )}
@@ -121,10 +164,12 @@ function SettingsDialog({
   instance,
   available,
   close,
+  saved,
 }: {
   instance: Instance;
   available: boolean;
   close: () => void;
+  saved: () => void;
 }) {
   const { api } = useConnection();
   const cache = useQueryClient();
@@ -155,7 +200,7 @@ function SettingsDialog({
     onSuccess: ({ data }) => {
       cache.setQueryData([api.base, path], data);
       void cache.invalidateQueries({ queryKey: [api.base, path] });
-      close();
+      saved();
     },
     onError: (error) => {
       if (isRejected(error)) {

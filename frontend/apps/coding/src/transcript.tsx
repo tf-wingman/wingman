@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
+import { CopyText, WorkEvidence } from "./work-evidence";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -9,7 +10,12 @@ import {
   useServiceQuery,
   type Api,
 } from "@wingman/ui";
-import { type Entry, type EntryWindow, words } from "./models";
+import {
+  type Entry,
+  type EntryWindow,
+  type WorkSummary,
+  words,
+} from "./models";
 
 const primary = (entry: Entry) =>
   entry.kind === "result" ||
@@ -20,7 +26,7 @@ const primary = (entry: Entry) =>
 function groups(entries: Entry[]) {
   const rows: { visible: boolean; entries: Entry[] }[] = [];
   for (const entry of entries) {
-    const visible = primary(entry);
+    const visible = !!entry.work || primary(entry);
     const previous = rows.at(-1);
     if (!visible && previous && !previous.visible) previous.entries.push(entry);
     else rows.push({ visible, entries: [entry] });
@@ -28,13 +34,42 @@ function groups(entries: Entry[]) {
   return rows;
 }
 
-function Reply({ text }: { text: string }) {
+function Reply({
+  text,
+  paths,
+  reveal,
+}: {
+  text: string;
+  paths?: string[];
+  reveal?: (path: string) => void;
+}) {
   return (
     <div className="coding-markdown">
       <Markdown
         skipHtml
         disallowedElements={["img"]}
         remarkPlugins={[remarkGfm]}
+        components={{
+          code: ({ node: _node, children, ...props }) => {
+            void _node;
+            if (
+              typeof children === "string" &&
+              paths?.includes(children) &&
+              reveal
+            ) {
+              return (
+                <button
+                  className="coding-file-link"
+                  type="button"
+                  onClick={() => reveal(children)}
+                >
+                  <code>{children}</code>
+                </button>
+              );
+            }
+            return <code {...props}>{children}</code>;
+          },
+        }}
       >
         {text}
       </Markdown>
@@ -46,10 +81,12 @@ function TranscriptEntry({
   entry,
   fileStore,
   compact = false,
+  reveal,
 }: {
   entry: Entry;
   fileStore?: Api;
   compact?: boolean;
+  reveal?: (path: string) => void;
 }) {
   const { meta } = useConnection();
   const projectBase = meta?.public_web_bases.formation?.replace(/\/$/, "");
@@ -91,7 +128,14 @@ function TranscriptEntry({
           </header>
         )}
         {reply ? (
-          <Reply text={content ?? entry.text} />
+          <>
+            <Reply
+              text={content ?? entry.text}
+              paths={entry.work?.paths}
+              reveal={reveal}
+            />
+            <CopyText text={content ?? entry.text} label="Copy reply" />
+          </>
         ) : (
           content && <div className="coding-message-text">{content}</div>
         )}
@@ -150,12 +194,19 @@ function TranscriptEntry({
 
 export function Transcript({
   id,
+  instanceId,
   fileStore,
   live,
 }: {
   id: string;
+  instanceId: string;
   fileStore?: Api;
-  live?: { text: string; outputId?: string | null; active: boolean };
+  live?: {
+    text: string;
+    outputId?: string | null;
+    active: boolean;
+    work?: WorkSummary;
+  };
 }) {
   const [search, setSearch] = useSearchParams();
   const cursor = search.get("entries");
@@ -172,7 +223,10 @@ export function Transcript({
         !entries.data?.items.some((entry) => entry.id === live.outputId)));
   const liveText = showLive ? live.text : "";
   const scroll = useRef<HTMLDivElement>(null);
+  const [following, setFollowing] = useState(!cursor);
+  const [target, setTarget] = useState<{ turn: string; path: string }>();
   const follow = useRef(!cursor);
+  const liveWork = showLive ? live.work : undefined;
   useLayoutEffect(() => {
     follow.current = !cursor;
     if (scroll.current) scroll.current.scrollTop = 0;
@@ -180,7 +234,76 @@ export function Transcript({
   useLayoutEffect(() => {
     if (follow.current && !cursor && scroll.current)
       scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [cursor, entries.data, liveText]);
+  }, [cursor, entries.data, liveText, liveWork]);
+
+  function jumpLatest() {
+    if (cursor) {
+      selectWindow(null);
+    } else if (scroll.current) {
+      scroll.current.scrollTop = scroll.current.scrollHeight;
+    }
+  }
+
+  const rows = groups(entries.data?.items ?? []).flatMap(
+    ({ visible, entries: group }) => {
+      const first = group[0];
+      if (!visible) {
+        return [
+          <li key={first.id} className="coding-activity">
+            <details>
+              <summary>
+                Conversation details <span>{group.length}</span>
+              </summary>
+              <ol className="coding-messages">
+                {group.map((entry) => (
+                  <TranscriptEntry
+                    key={entry.id}
+                    entry={entry}
+                    fileStore={fileStore}
+                    compact
+                  />
+                ))}
+              </ol>
+            </details>
+          </li>,
+        ];
+      }
+      const rendered = [];
+      if (first.work) {
+        rendered.push(
+          <WorkEvidence
+            key={first.work.request_id}
+            instanceId={instanceId}
+            work={first.work}
+            target={target?.turn === first.work.request_id ? target : undefined}
+          />,
+        );
+      }
+      rendered.push(
+        <TranscriptEntry
+          key={first.id}
+          entry={first}
+          fileStore={fileStore}
+          reveal={
+            first.work
+              ? (path) => setTarget({ turn: first.work!.request_id, path })
+              : undefined
+          }
+        />,
+      );
+      return rendered;
+    },
+  );
+  if (liveWork) {
+    rows.push(
+      <WorkEvidence
+        key={liveWork.request_id}
+        instanceId={instanceId}
+        work={liveWork}
+        active={live?.active}
+      />,
+    );
+  }
 
   function selectWindow(value: string | null) {
     const next = new URLSearchParams(search);
@@ -209,7 +332,9 @@ export function Transcript({
               Newer
             </button>
           )}
-          {cursor && <button onClick={() => selectWindow(null)}>Latest</button>}
+          {(cursor || !following) && (
+            <button onClick={jumpLatest}>Jump to latest</button>
+          )}
         </div>
       </header>
       <ErrorNotice
@@ -237,49 +362,25 @@ export function Transcript({
           const box = event.currentTarget;
           follow.current =
             box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+          setFollowing(follow.current);
         }}
       >
         {entries.data?.items.length === 0 && !showLive && (
           <p className="coding-note coding-no-messages">No messages yet</p>
         )}
-        <ol className="coding-messages">
-          {groups(entries.data?.items ?? []).map(
-            ({ visible, entries: rows }) =>
-              visible ? (
-                <TranscriptEntry
-                  key={rows[0].id}
-                  entry={rows[0]}
-                  fileStore={fileStore}
-                />
-              ) : (
-                <li key={rows[0].id} className="coding-activity">
-                  <details>
-                    <summary>
-                      Activity <span>{rows.length}</span>
-                    </summary>
-                    <ol className="coding-messages">
-                      {rows.map((entry) => (
-                        <TranscriptEntry
-                          key={entry.id}
-                          entry={entry}
-                          fileStore={fileStore}
-                          compact
-                        />
-                      ))}
-                    </ol>
-                  </details>
-                </li>
-              ),
-          )}
-        </ol>
-        {showLive && (
+        <ol className="coding-messages">{rows}</ol>
+        {showLive && live.active && !liveWork && (
+          <p className="coding-working" role="status">
+            Working…
+          </p>
+        )}
+        {liveText && (
           <div
             className="coding-message coding-live-message"
             data-role="reply"
             aria-label="Live output"
           >
-            <strong className="coding-visually-hidden">Live output</strong>
-            <Reply text={live.text} />
+            <Reply text={liveText} />
           </div>
         )}
       </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, ErrorNotice, useConnection } from "@wingman/ui";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
@@ -39,9 +39,11 @@ export function Thread({ instance }: { instance: Instance }) {
   const storageKey = `wingman-coding-pending:${api.base}/${id}`;
   const [submission, saveSubmission] =
     useStoredSubmission<Submission>(storageKey);
-  const [draft, setDraft] = useState<Draft>(
-    () => submission?.draft ?? emptyDraft,
+  const [savedDraft, saveDraft] = useStoredSubmission<Draft>(
+    `wingman-coding-draft:${api.base}/${id}`,
   );
+  const draft = savedDraft ?? submission?.draft ?? emptyDraft;
+  const editor = useRef<HTMLTextAreaElement>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const cache = useQueryClient();
   const files = useConfiguredService("file_store");
@@ -143,7 +145,7 @@ export function Thread({ instance }: { instance: Instance }) {
         task_id: previous?.task_id ?? null,
       }));
       saveSubmission(null);
-      setDraft(emptyDraft);
+      saveDraft(null);
       void cache.invalidateQueries({ queryKey: codingKey, exact: true });
     },
     onError: (error) => {
@@ -153,10 +155,10 @@ export function Thread({ instance }: { instance: Instance }) {
   });
 
   const attach = useAttachmentUpload(files.api, (file) => {
-    setDraft((previous) => ({
-      ...previous,
-      attachments: [...previous.attachments, file],
-    }));
+    saveDraft((saved) => {
+      const previous = saved ?? submission?.draft ?? emptyDraft;
+      return { ...previous, attachments: [...previous.attachments, file] };
+    });
   });
 
   const waitingForSnapshot =
@@ -183,13 +185,15 @@ export function Thread({ instance }: { instance: Instance }) {
         <Transcript
           key={conversation}
           id={conversation}
+          instanceId={id}
           fileStore={files.api}
           live={
-            live.snapshot?.text
+            turn
               ? {
-                  text: live.snapshot.text,
+                  text: live.snapshot?.text ?? "",
+                  work: live.snapshot?.work,
                   outputId: turnOutput,
-                  active: turnInProgress(turnState),
+                  active: turnInProgress(turnState) && !live.error,
                 }
               : undefined
           }
@@ -198,18 +202,15 @@ export function Thread({ instance }: { instance: Instance }) {
         <p className="coding-note">This instance has no conversation.</p>
       )}
       <div className="coding-thread-actions">
-        {turn &&
-          (turnInProgress(turn.state) ||
-            turn.error_code ||
-            turn.stop_reason === "cancelled") && (
-            <p role="status" className="coding-turn-status">
-              Turn{" "}
-              {turn.stop_reason === "cancelled"
-                ? "cancelled"
-                : words(turn.state).toLowerCase()}
-              {turn.error_code && ` · ${words(turn.error_code)}`}
-            </p>
-          )}
+        {turn && (turn.error_code || turn.stop_reason === "cancelled") && (
+          <p role="status" className="coding-turn-status">
+            Turn{" "}
+            {turn.stop_reason === "cancelled"
+              ? "cancelled"
+              : words(turn.state).toLowerCase()}
+            {turn.error_code && ` · ${words(turn.error_code)}`}
+          </p>
+        )}
         {turn?.project_launch && (
           <div
             className="coding-managed-result"
@@ -260,7 +261,10 @@ export function Thread({ instance }: { instance: Instance }) {
           <label>
             <span className="coding-visually-hidden">Message</span>
             <textarea
-              placeholder="Ask Wingman…"
+              ref={editor}
+              placeholder={turn ? "Ask a follow-up…" : "Message this thread…"}
+              rows={2}
+              autoFocus={!turn}
               value={draft.text}
               maxLength={150000}
               readOnly={pending || send.isPending}
@@ -275,7 +279,7 @@ export function Thread({ instance }: { instance: Instance }) {
                 }
               }}
               onChange={(event) =>
-                setDraft({ ...draft, text: event.target.value })
+                saveDraft({ ...draft, text: event.target.value })
               }
             />
           </label>
@@ -283,7 +287,7 @@ export function Thread({ instance }: { instance: Instance }) {
             attachments={draft.attachments}
             disabled={pending}
             remove={(index) =>
-              setDraft({
+              saveDraft({
                 ...draft,
                 attachments: draft.attachments.filter(
                   (_, position) => position !== index,
@@ -296,6 +300,7 @@ export function Thread({ instance }: { instance: Instance }) {
               <ThreadSettings
                 instance={instance}
                 disabled={!canSend || pending || send.isPending}
+                focusEditor={() => editor.current?.focus()}
               />
             )}
             {files.api && (
