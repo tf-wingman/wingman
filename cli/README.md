@@ -47,12 +47,18 @@ profile's `hangar` section for instances and Conversations, `formation` for
 Projects and Tasks, and `file_store` for attachments. Give each configured
 section its service `url` and, for private TLS, its `ca_file`.
 
-In Coding, choose OpenCode or Codex, a model, and a reasoning level when
-creating a thread. An idle thread's model and reasoning can be updated from
-the desktop composer or with `o` in the terminal. Start a new thread to use
-a different coding tool. The terminal uses `n` for a new thread, Tab and Enter
-to select and expand work, `l` to toggle the thread list in wide terminals, and
-Ctrl-S to send a message. Use `p` to inspect prepared input and thread details.
+Coding reopens your last open thread for the deployment, or the first open
+thread on a fresh installation. Use `--thread UUID` on either native client
+to open a particular conversation. On desktop, use the Inbox to find a
+thread by name, workspace or node. Use **New thread** to choose the coding
+tool, model and reasoning level.
+
+In the terminal, start typing in a writable thread. Enter inserts a newline
+and Ctrl-S sends. Click the thread title or choose **Threads** from Ctrl-P
+to open the left switcher. Arrow keys select a row, Enter opens it, and Esc
+returns to the draft. Ctrl-P also gives access to New thread, attachments
+and model settings. Type `/theme` and press Ctrl-S to preview themes. Enter
+saves the selection and Esc restores the previous theme.
 
 The endpoint may include a deployment path prefix. The client verifies the
 certificate against host trust and any additional CA bundle, then checks the
