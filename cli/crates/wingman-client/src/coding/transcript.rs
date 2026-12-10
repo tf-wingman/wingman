@@ -1,4 +1,4 @@
-use super::Attachment;
+use super::{Attachment, work::WorkSummary};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use std::fmt::Write as _;
@@ -21,6 +21,7 @@ pub struct Entry {
     pub text: String,
     pub commander_text: Option<String>,
     pub source_text: Option<String>,
+    pub work: Option<WorkSummary>,
     pub attachments: Vec<Attachment>,
     pub task_ref: Option<TaskReference>,
 }
@@ -59,7 +60,8 @@ impl Entry {
     }
 
     pub fn activity(&self) -> bool {
-        !(self.prompt()
+        !(self.work.is_some()
+            || self.prompt()
             || self.reply()
             || matches!(self.kind.as_str(), "error" | "safety_error" | "timeout"))
     }

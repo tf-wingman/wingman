@@ -1,6 +1,7 @@
 //! Native desktop and terminal share these Coding API operations.
 
 pub mod transcript;
+pub mod work;
 
 use crate::api::{Method, Page, ServiceClient};
 use anyhow::{Context, Result, bail};
@@ -88,6 +89,7 @@ pub struct CodingSnapshot {
     #[serde(flatten)]
     pub state: CodingState,
     pub text: String,
+    pub work: Option<work::WorkSummary>,
 }
 
 pub async fn events(
@@ -263,6 +265,22 @@ pub struct Harness {
     pub default_effort: String,
     pub compatible_template_ids: Vec<String>,
     pub retired_at: Option<String>,
+}
+
+pub fn model_name(id: &str) -> String {
+    let name = id.rsplit('/').next().unwrap_or(id);
+    name.split('-')
+        .map(|word| {
+            if word.eq_ignore_ascii_case("gpt") {
+                return "GPT".into();
+            }
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub fn tool_name(connector: &str) -> &str {
