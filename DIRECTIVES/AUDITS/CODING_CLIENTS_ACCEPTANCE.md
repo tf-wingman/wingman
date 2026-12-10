@@ -64,3 +64,20 @@ Atlantis backend and web unit served the example after migration 0048.
 
 Captures and terminal output are under `/srv/build/wingman-coding-redesign/` on
 Atlantis. The Commander owns the visual and interaction review.
+
+## OpenCode Inbox and terminal layout, December 10
+
+The reference, [visual specification](../PLANS/CODING_CLIENTS_LAYOUT.md) and screenshots use 100% scale. The Atlantis systemd-served webapp and installed native clients opened **Terminal tools**, a real OpenCode turn comparing tmux and Zellij. **Hello World CLI** was a separate real Codex turn. Both used GPT-6.1 Terra and completed with stored input and result entries. Visual captures use Solarized Dark unless labeled otherwise.
+
+| Review | Before | After | Interaction |
+| --- | --- | --- | --- |
+| Web at 1440×900 | [Previous](references/coding-inbox/web-before.png) | [Inbox](references/coding-inbox/web.png) · [390 px](references/coding-inbox/web-narrow.png) | [Menu](references/coding-inbox/web-menu.png) · [Menu and sidebar recording](references/coding-inbox/inbox-motion.mp4) |
+| Terminal in Kitty | [Previous](references/coding-inbox/cli-before.png) | [144×37](references/coding-inbox/cli.png) · [80×24](references/coding-inbox/cli-80.png) | [Threads](references/coding-inbox/cli-threads.png) · [Theme preview](references/coding-inbox/cli-theme.png) |
+
+**Web geometry.** At 1440×900 the Inbox measured 240 px, the panel began at (248, 8), the 696 px reading area began at x492, and the 720×90 px composer began at (480, 790). The web and reference edges differed by at most 1 px. Thread rows measured 54 px, menu rows 28 px and menu corners 6 px. At 390 px the conversation and toolbar fit the viewport. The five measured body and secondary text pairings in each of the six themes exceeded 4.5:1. [Geometry overlay](references/coding-inbox/web-overlay.png)
+
+**Terminal geometry.** OpenCode and Wingman displayed the same prompt and reply in Kitty with 10×24 px cells. On the 144×37 grid, the prompt text started at column 5, row 3. The table frame began at (5, 6) and the composer at (2, 30). At 80×24, the latest page showed the table at (5, 2), the composer at (2, 17) and the footer on row 22. These are zero-based coordinates. The reference and Wingman title, table rule bounds and composer matched on both grids. The overlay shows coincident structure in gray, reference-only pixels in pink and Wingman-only pixels in teal. The composer displays current thread settings. Committed replies show their recorded timestamp. [Same-turn overlay](references/coding-inbox/cli-overlay.png)
+
+**Interaction checks.** The browser fixture used identical thread titles on Atlantis and Buran, a pending approval and 90 paragraphs of history. The multiline draft returned to its owner, and the selected paragraph returned to y=436.8125 px after switching threads and closing and reopening the Inbox. An installed terminal fixture returned to paragraph 66 on the latest page and paragraph 13 on an older page. It also exercised a pending approval, resize, off-page and remembered startup, empty fleet, literal Unicode paste, theme preview/cancel/save, indexed color and monochrome. These workflow fixtures are separate from the two live provider turns.
+
+The Coding web suite passed 12 Chromium tests, TypeScript, ESLint and the prefixed production build. The systemd service read the development checkout. Additional theme captures, both-grid reference images, exact terminal text, live receipts and measurement logs are in `/srv/build/wingman-inbox/` on Atlantis.
