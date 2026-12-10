@@ -37,38 +37,22 @@ pub(super) fn append_entry_content(panel: &gtk::Box, entry: &Entry, work: Option
         match block {
             ReplyBlock::Text(markup) => panel.append(&label(&markup)),
             ReplyBlock::Table(rows) => {
-                let grid = gtk::Grid::builder()
-                    .column_spacing(16)
-                    .row_spacing(5)
-                    .hexpand(true)
-                    .build();
-                grid.set_margin_top(4);
-                grid.set_margin_bottom(6);
+                let grid = gtk::Grid::builder().hexpand(true).build();
+                grid.add_css_class("coding-table");
                 for (index, row) in rows.iter().enumerate() {
                     for (column, cell) in row.iter().enumerate() {
                         let cell = label(cell);
-                        cell.set_valign(gtk::Align::Start);
+                        cell.add_css_class("table-cell");
+                        cell.set_valign(gtk::Align::Fill);
+                        cell.set_yalign(0.0);
                         cell.set_hexpand(column + 1 == row.len());
                         if index == 0 {
-                            cell.add_css_class("row-title");
+                            cell.add_css_class("table-heading");
                         }
-                        grid.attach(&cell, column as i32, 2 * index as i32, 1, 1);
+                        grid.attach(&cell, column as i32, index as i32, 1, 1);
                     }
-                    grid.attach(
-                        &gtk::Separator::new(gtk::Orientation::Horizontal),
-                        0,
-                        2 * index as i32 + 1,
-                        row.len().max(1) as i32,
-                        1,
-                    );
                 }
-                let scroll = gtk::ScrolledWindow::builder()
-                    .hscrollbar_policy(gtk::PolicyType::Automatic)
-                    .vscrollbar_policy(gtk::PolicyType::Never)
-                    .propagate_natural_height(true)
-                    .child(&grid)
-                    .build();
-                panel.append(&scroll);
+                panel.append(&grid);
             }
         }
     }
