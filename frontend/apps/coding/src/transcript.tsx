@@ -1,3 +1,4 @@
+import "./transcript.css";
 import { CopyText, WorkEvidence } from "./work-evidence";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -80,10 +81,12 @@ function Reply({
 function TranscriptEntry({
   entry,
   fileStore,
+  instanceId,
   compact = false,
   reveal,
 }: {
   entry: Entry;
+  instanceId: string;
   fileStore?: Api;
   compact?: boolean;
   reveal?: (path: string) => void;
@@ -112,7 +115,13 @@ function TranscriptEntry({
     >
       <article>
         {!prompt && (
-          <header>
+          <header
+            className={
+              reply && entry.actor.id === instanceId
+                ? "coding-visually-hidden"
+                : undefined
+            }
+          >
             <strong>
               {reply ? entry.actor_label || "Assistant" : words(entry.kind)}
             </strong>
@@ -141,7 +150,7 @@ function TranscriptEntry({
         )}
         {(oldPrepared || (original != null && original !== entry.text)) && (
           <details className="coding-input-detail">
-            <summary>Prepared input</summary>
+            <summary title="Prepared input">Prepared input</summary>
             <div className="coding-message-text">{entry.text}</div>
           </details>
         )}
@@ -259,6 +268,7 @@ export function Transcript({
                   <TranscriptEntry
                     key={entry.id}
                     entry={entry}
+                    instanceId={instanceId}
                     fileStore={fileStore}
                     compact
                   />
@@ -283,6 +293,7 @@ export function Transcript({
         <TranscriptEntry
           key={first.id}
           entry={first}
+          instanceId={instanceId}
           fileStore={fileStore}
           reveal={
             first.work

@@ -1,0 +1,123 @@
+.coding-transcript .coding-history {
+  padding: 17px clamp(12px, 2vw, 24px) 24px;
+  scrollbar-gutter: auto;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.coding-history > :is(.coding-messages, .coding-working, .coding-live-message) {
+  width: min(100%, calc(var(--conversation-width, 744px) - 48px));
+  margin-inline: auto;
+}
+
+.coding-history .coding-message[data-role="prompt"] {
+  position: relative;
+  width: fit-content;
+  max-width: min(100%, 570px);
+  padding: 9px 12px;
+  margin-bottom: 28px;
+  border-radius: 10px;
+  background: var(--coding-prompt, var(--coding-well));
+}
+
+.coding-history .coding-message-text {
+  line-height: 1.5;
+}
+.coding-history .coding-message-text:empty {
+  display: none;
+}
+
+.coding-history .coding-input-detail:not([open]) > summary {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 100%;
+  font-size: 0;
+  list-style: none;
+  opacity: 0;
+  border-radius: 4px;
+  padding: 0 5px;
+}
+.coding-history .coding-input-detail:not([open]) > summary::after {
+  content: "···";
+  font-size: 14px;
+  letter-spacing: 1px;
+}
+.coding-history
+  .coding-message:is(:hover, :focus-within)
+  .coding-input-detail
+  > summary {
+  opacity: 1;
+}
+@media (hover: none) {
+  .coding-history .coding-input-detail:not([open]) > summary {
+    opacity: 1;
+  }
+}
+.coding-input-detail[open] {
+  border-top: 1px solid var(--line);
+  padding-block-start: 6px;
+  margin-block-start: 8px;
+}
+
+.coding-history .coding-markdown {
+  line-height: 1.5;
+}
+.coding-history .coding-markdown > :first-child {
+  margin-block-start: 0;
+}
+.coding-history .coding-markdown > :last-child {
+  margin-block-end: 0;
+}
+.coding-history .coding-markdown :is(ol, ul) {
+  padding-inline-start: 27px;
+}
+.coding-history .coding-markdown li {
+  padding-inline-start: 2px;
+  margin-block: 5px;
+}
+.coding-history .coding-markdown li::marker {
+  color: var(--muted);
+}
+.coding-history .coding-markdown table {
+  display: table;
+  border-collapse: collapse;
+  background: transparent;
+  width: 100%;
+}
+.coding-history .coding-markdown :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  padding: 6px 8px;
+}
+.coding-history .coding-markdown th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.coding-history .coding-markdown a {
+  color: var(--accent);
+}
+.coding-history .coding-markdown :not(pre) > code {
+  font-size: 0.91em;
+  background: var(--coding-prompt, var(--coding-well));
+  padding: 1px 4px;
+}
+.coding-history .coding-markdown .coding-file-link code {
+  background: transparent;
+}
+.coding-history .coding-copy button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  min-height: 26px;
+  margin-inline-start: -5px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+.coding-history .coding-copy button:hover {
+  background: var(--coding-well);
+  color: var(--text);
+}

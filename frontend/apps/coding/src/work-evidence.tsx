@@ -35,8 +35,24 @@ export function CopyText({ text, label }: { text: string; label: string }) {
   }
   return (
     <span className="coding-copy">
-      <button type="button" onClick={() => void copy()} aria-label={label}>
-        Copy
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={label}
+        title={label}
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          aria-hidden="true"
+        >
+          <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+          <path d="M10.5 3.7v-1a.9.9 0 0 0-.9-.9H3.5a.9.9 0 0 0-.9.9v6.1c0 .5.4.9.9.9h.8" />
+        </svg>
       </button>
       {notice && <span role="status">{notice}</span>}
     </span>
