@@ -30,6 +30,7 @@ pub(super) struct Composer {
     input: gtk::TextView,
     input_frame: gtk::ScrolledWindow,
     send: gtk::Button,
+    model: gtk::Button,
     attach: gtk::Button,
     clear_files: gtk::Button,
     status: gtk::Label,
@@ -62,8 +63,13 @@ impl Composer {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&input)
             .build();
+        frame.add_css_class("coding-input");
         let send = gtk::Button::with_label("Send");
         send.add_css_class("suggested-action");
+        let model = gtk::Button::with_label("Model settings");
+        model.add_css_class("flat");
+        model.set_tooltip_text(Some("Change model and reasoning"));
+        model.update_property(&[gtk::accessible::Property::Label("Model settings")]);
         let attach = gtk::Button::with_label("Attach file");
         let clear_files = gtk::Button::with_label("Clear attachments");
         let status = text("");
@@ -72,25 +78,30 @@ impl Composer {
         let managed = managed::Managed::new();
         let live = live::Live::new();
         container.append(&managed.panel);
-        container.append(&live.activity);
         container.append(&live.decisions);
         container.append(&status);
         container.append(&project_receipt);
         container.append(&frame);
         container.append(&attachments);
-        container.append(&buttons(&[
-            &send,
+        let actions = buttons(&[
+            &model,
             &live.steer,
             &live.interrupt,
             &live.recover,
             &attach,
             &clear_files,
-        ]));
+        ]);
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        actions.append(&spacer);
+        actions.append(&send);
+        container.append(&actions);
         Self {
             container,
             input,
             input_frame: frame,
             send,
+            model,
             attach,
             clear_files,
             status,
@@ -110,6 +121,10 @@ impl Composer {
         let buf = self.input.buffer();
         buf.text(&buf.start_iter(), &buf.end_iter(), false).into()
     }
+
+    pub(super) fn activity(&self) -> &gtk::Box {
+        &self.live.activity
+    }
 }
 
 impl Desktop {
@@ -117,6 +132,7 @@ impl Desktop {
         self.wire_live();
         self.wire_managed();
         self.on_click(&self.coding.send, Self::send_input);
+        self.on_click(&self.coding.model, Self::open_model_settings);
         self.on_click(&self.coding.attach, Self::pick_attachment);
         self.on_click(&self.coding.clear_files, |app| {
             if let Some(target) = app.target() {
@@ -260,7 +276,7 @@ impl Desktop {
         }
     }
 
-    fn render_composer(&self) {
+    pub(super) fn render_composer(&self) {
         let target = self.target();
         let drafts = self.coding.drafts.borrow();
         let draft = target.as_ref().and_then(|target| drafts.get(target));
@@ -289,7 +305,16 @@ impl Desktop {
             .or(activity.as_ref())
         {
             (error.clone(), true)
-        } else if let Some(turn) = state.as_ref().and_then(|state| state.turn.as_ref()) {
+        } else if let Some(turn) =
+            state
+                .as_ref()
+                .and_then(|state| state.turn.as_ref())
+                .filter(|turn| {
+                    matches!(turn.state.as_str(), "pending" | "running" | "uncertain")
+                        || turn.error_code.is_some()
+                        || turn.stop_reason.as_deref() == Some("cancelled")
+                })
+        {
             (
                 format!(
                     "Turn {}{}",
@@ -337,6 +362,27 @@ impl Desktop {
         self.coding
             .send
             .set_visible(direct || send_allowed || pending);
+        let selected = self.selected.borrow();
+        let tunable = selected.as_ref().filter(|instance| {
+            matches!(instance.connector.as_str(), "codex" | "opencode")
+                && instance.status != "ended"
+        });
+        self.coding.model.set_visible(direct && tunable.is_some());
+        self.coding
+            .model
+            .set_sensitive(send_allowed && !pending && !sending && !uploading);
+        if let Some(instance) = tunable {
+            self.coding.model.set_label(&format!(
+                "{} · {} · {}",
+                tool_name(&instance.connector),
+                instance.model,
+                instance.effort
+            ));
+            if let Some(label) = self.coding.model.child().and_downcast::<gtk::Label>() {
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                label.set_max_width_chars(31);
+            }
+        }
         self.coding.send.set_label(if pending && !sending {
             "Recover send"
         } else {

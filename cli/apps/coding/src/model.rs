@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::fmt::Write as _;
 use wingman_client::{
     api::{Meta, Reference, web_link},
-    coding::Attachment,
+    coding::transcript::{Entry, Transcript, format_reply},
 };
 
 #[derive(Clone, Deserialize)]
@@ -18,6 +18,8 @@ pub struct Instance {
     pub workspace: String,
     pub connector: String,
     pub model: String,
+    #[serde(default)]
+    pub effort: String,
     pub status: String,
     pub reachability: String,
     pub project_id: Option<String>,
@@ -28,92 +30,81 @@ pub fn label(reference: &Reference) -> &str {
     reference.label.as_deref().unwrap_or(&reference.id)
 }
 
-#[derive(Deserialize)]
-pub struct Conversation {
-    items: Vec<Entry>,
-    pub previous_cursor: Option<String>,
-    pub next_cursor: Option<String>,
-}
+pub type Conversation = Transcript;
 
-#[derive(Deserialize)]
-struct Entry {
-    id: Option<String>,
-    sequence: u64,
-    kind: String,
-    at: String,
-    actor: Actor,
-    actor_label: Option<String>,
-    text: String,
-    commander_text: Option<String>,
-    attachments: Vec<Attachment>,
-    task_ref: Option<TaskReference>,
-}
-
-#[derive(Deserialize)]
-struct Actor {
-    kind: String,
-}
-
-#[derive(Deserialize)]
-struct TaskReference {
-    task_id: String,
-    entry_id: Option<String>,
-}
-
-impl Conversation {
-    pub fn contains(&self, id: &str) -> bool {
-        self.items
-            .iter()
-            .any(|entry| entry.id.as_deref() == Some(id))
+pub fn transcript_text(transcript: &Transcript, details: bool, meta: Option<&Meta>) -> String {
+    if transcript.items.is_empty() {
+        return "No messages yet.".into();
     }
-
-    pub fn text(&self, prepared: bool, meta: Option<&Meta>) -> String {
-        if self.items.is_empty() {
-            return "No Conversation entries yet.".into();
+    let mut text = String::new();
+    for row in transcript.rows() {
+        if !details && row[0].activity() {
+            let _ = writeln!(text, "  ▸ Activity ({}) · p to expand\n", row.len());
+            continue;
         }
-        let mut text = String::new();
-        for entry in &self.items {
-            let actor = entry.actor_label.as_deref().unwrap_or(&entry.actor.kind);
-            let content = if prepared {
-                &entry.text
-            } else {
-                entry.commander_text.as_ref().unwrap_or(&entry.text)
-            };
-            let _ = writeln!(
-                text,
-                "#{} · {} · {} · {}\n{}",
-                entry.sequence, actor, entry.kind, entry.at, content
-            );
-            if let Some(task) = &entry.task_ref {
-                let _ = writeln!(text, "Task {}", task.task_id);
-                let entry = task.entry_id.as_deref().map(|id| ("entry", id));
-                if let Some(id) = &task.entry_id {
-                    let _ = writeln!(text, "Task entry {id}");
-                }
-                if let Some(url) = web_link(
-                    meta,
-                    "formation",
-                    &["tasks", &task.task_id],
-                    entry.as_slice(),
-                ) {
-                    let _ = writeln!(text, "{url}");
-                }
-            }
-            for file in &entry.attachments {
-                let _ = writeln!(text, "Attachment {} · {}", file.filename, file.hash);
-                if let Some(url) = web_link(
-                    meta,
-                    "file_store",
-                    &["files", &file.hash],
-                    &[("filename", &file.filename)],
-                ) {
-                    let _ = writeln!(text, "{url}");
-                }
-            }
-            text.push('\n');
+        for entry in row {
+            write_entry(&mut text, entry, details, meta);
         }
-        text
     }
+    text
+}
+
+fn write_entry(text: &mut String, entry: &Entry, details: bool, meta: Option<&Meta>) {
+    let name = if entry.prompt() {
+        "You"
+    } else if entry.reply() {
+        entry.actor_label.as_deref().unwrap_or("Assistant")
+    } else {
+        &entry.kind
+    };
+    if details {
+        let _ = writeln!(text, "{name} · #{} · {}", entry.sequence, entry.at);
+    } else {
+        let marker = if entry.prompt() { "› " } else { "" };
+        let _ = writeln!(text, "{marker}{name}");
+    }
+    if entry.reply() && !details {
+        let _ = writeln!(text, "{}", format_reply(entry.content(), false));
+    } else {
+        let _ = writeln!(text, "{}", entry.content());
+    }
+    if let Some(prepared) = entry.prepared() {
+        if details {
+            let _ = writeln!(text, "Prepared input\n{prepared}");
+        } else {
+            let _ = writeln!(text, "  ▸ Prepared input · p to expand");
+        }
+    }
+    if let Some(task) = &entry.task_ref {
+        let entry = task.entry_id.as_deref().map(|id| ("entry", id));
+        let url = web_link(
+            meta,
+            "formation",
+            &["tasks", &task.task_id],
+            entry.as_slice(),
+        );
+        let _ = writeln!(
+            text,
+            "Task {}",
+            url.as_ref()
+                .map_or(task.task_id.as_str(), |url| url.as_str())
+        );
+    }
+    for file in &entry.attachments {
+        let url = web_link(
+            meta,
+            "file_store",
+            &["files", &file.hash],
+            &[("filename", &file.filename)],
+        );
+        let _ = writeln!(
+            text,
+            "Attachment · {}{}",
+            file.filename,
+            url.map(|url| format!(" · {url}")).unwrap_or_default()
+        );
+    }
+    text.push('\n');
 }
 
 pub fn page_path(resource: &str, lifecycle: Option<&str>, cursor: Option<&str>) -> String {

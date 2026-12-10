@@ -1,12 +1,13 @@
 use crate::{App, Direction, FormMode, Reply, Scope, WriteReply};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::time::Instant;
 use uuid::Uuid;
 use wingman_client::{
     api::{ApiFailure, ServiceClient},
     coding::{
-        Attachment, Group, Harness, InstanceDraft, Node, PendingInput, Template, TurnReceipt,
-        directory,
+        Attachment, DirectCatalog, Harness, InstanceDraft, ModelChoice, PendingInput, Selection,
+        SettingsCommand, TurnReceipt, model_choices, tool_name, tools,
     },
 };
 use wingman_terminal::{form::Form, text::TextInput, textarea::TextArea};
@@ -60,67 +61,236 @@ pub async fn transmit(
     Ok(receipt)
 }
 
+#[derive(Default)]
+pub struct ModelPicker {
+    options: Vec<ModelChoice>,
+    model: usize,
+    effort: usize,
+    search: String,
+}
+
+impl ModelPicker {
+    pub fn new(options: Vec<ModelChoice>, defaults: &Selection) -> Self {
+        let model = options
+            .iter()
+            .position(|choice| choice.model == defaults.model)
+            .unwrap_or(0);
+        let effort = options
+            .get(model)
+            .map_or(0, |choice| choice.effort_index(&defaults.effort));
+        Self {
+            options,
+            model,
+            effort,
+            search: String::new(),
+        }
+    }
+
+    pub fn selection(&self) -> Option<Selection> {
+        let option = self.options.get(self.model)?;
+        Some(Selection {
+            model: option.model.clone(),
+            effort: option.efforts[self.effort].clone(),
+        })
+    }
+
+    fn choose_model(&mut self, index: usize) {
+        let preferred = self.selection().map_or(String::new(), |value| value.effort);
+        self.model = index;
+        self.effort = self.options[index].effort_index(&preferred);
+    }
+
+    pub fn cycle(&mut self, model: bool, delta: isize) {
+        self.search.clear();
+        if let Some(active) = self.options.get(self.model) {
+            if model {
+                self.choose_model(wrap(self.model, delta, self.options.len()));
+            } else {
+                self.effort = wrap(self.effort, delta, active.efforts.len());
+            }
+        }
+    }
+
+    pub fn filter(&mut self, input: Option<char>) {
+        if let Some(input) = input {
+            self.search.extend(input.to_lowercase());
+        } else {
+            self.search.pop();
+        }
+        if !self.search.is_empty()
+            && let Some(index) = self
+                .options
+                .iter()
+                .position(|entry| entry.model.to_lowercase().contains(&self.search))
+        {
+            self.choose_model(index);
+        }
+    }
+
+    pub fn update(&self, form: &mut Form, offset: usize) {
+        let selection = self.selection();
+        let model = selection
+            .as_ref()
+            .map_or("Profile default", |value| &value.model);
+        let model = if self.search.is_empty() {
+            model.to_owned()
+        } else {
+            format!("{model}  [{}]", self.search)
+        };
+        form.fields[offset].1 = TextInput::new(model);
+        form.fields[offset + 1].1 = TextInput::new(
+            selection.map_or_else(|| "Profile default".into(), |value| value.effort),
+        );
+    }
+}
+
+fn wrap(index: usize, delta: isize, count: usize) -> usize {
+    (index as isize + delta).rem_euclid(count as isize) as usize
+}
+
+pub fn picker_key(picker: &mut ModelPicker, form: &mut Form, offset: usize, key: KeyEvent) -> bool {
+    let model = form.focus == offset;
+    match key.code {
+        KeyCode::Left | KeyCode::Up => picker.cycle(model, -1),
+        KeyCode::Right | KeyCode::Down | KeyCode::Char(' ') => picker.cycle(model, 1),
+        KeyCode::Char(character)
+            if model
+                && !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            picker.filter(Some(character))
+        }
+        KeyCode::Backspace if model => picker.filter(None),
+        _ => return false,
+    }
+    picker.update(form, offset);
+    true
+}
+
+pub struct SettingsEditor {
+    instance: String,
+    connector: String,
+    etag: String,
+    initial: Selection,
+    pub picker: ModelPicker,
+    pub pending: Option<SettingsCommand>,
+}
+
+impl SettingsEditor {
+    async fn load(client: &ServiceClient, id: &str) -> Result<Self> {
+        let version = client
+            .read::<crate::Instance>(&format!("instances/{id}"))
+            .await?;
+        let instance = version.data;
+        ensure!(instance.id == id, "Hangar returned a different thread");
+        let etag = version
+            .etag
+            .ok_or_else(|| anyhow::anyhow!("Hangar did not return the instance version"))?;
+        let tools = tools(client, &instance.node.id).await?;
+        let initial = Selection {
+            model: instance.model,
+            effort: instance.effort,
+        };
+        let picker = ModelPicker::new(
+            model_choices(&tools, &instance.connector, &initial),
+            &initial,
+        );
+        Ok(Self {
+            instance: instance.id,
+            connector: instance.connector,
+            etag,
+            initial,
+            picker,
+            pending: None,
+        })
+    }
+
+    pub fn form(&self) -> Form {
+        let mut form = Form::new(
+            &format!("{} model settings", tool_name(&self.connector)),
+            [
+                ("Model · ← / → or type to find".into(), String::new()),
+                ("Reasoning · ← / →".into(), String::new()),
+            ],
+            "Save settings",
+        );
+        self.picker.update(&mut form, 0);
+        form
+    }
+
+    pub fn command(&mut self) -> Option<SettingsCommand> {
+        if self.pending.is_none() {
+            let selection = self
+                .picker
+                .selection()
+                .filter(|value| *value != self.initial)?;
+            self.pending = Some(SettingsCommand::new(
+                self.instance.clone(),
+                self.etag.clone(),
+                selection,
+            ));
+        }
+        self.pending.clone()
+    }
+}
+
 pub struct Creation {
-    nodes: Vec<Node>,
-    templates: Vec<Template>,
-    harnesses: Vec<Harness>,
-    group: String,
+    catalog: DirectCatalog,
     selected: [usize; 3],
+    pub model: ModelPicker,
     pub pending: Option<(Uuid, InstanceDraft)>,
 }
 
 impl Creation {
     pub async fn load(client: &ServiceClient) -> Result<Self> {
-        let (mut nodes, groups, mut templates, mut harnesses) = tokio::try_join!(
-            directory::<Node>(client, "nodes"),
-            directory::<Group>(client, "groups"),
-            directory::<Template>(client, "templates"),
-            directory::<Harness>(client, "harnesses"),
-        )?;
-        let group = groups
-            .into_iter()
-            .find(|g| g.base_group == "direct" && g.origin == "built_in" && g.retired_at.is_none())
-            .context("Hangar has no built-in Direct Coding group")?;
-        nodes.retain(|n| n.retired_at.is_none());
-        ensure!(!nodes.is_empty(), "Hangar has no active nodes");
-        harnesses.retain(|h| h.retired_at.is_none());
-        templates.retain(|t| {
-            t.retired_at.is_none()
-                && group.compatible_template_ids.contains(&t.id)
-                && harnesses
-                    .iter()
-                    .any(|h| h.compatible_template_ids.contains(&t.id))
-        });
+        let catalog = DirectCatalog::load(client).await?;
+        ensure!(!catalog.nodes.is_empty(), "Hangar has no reachable nodes");
         ensure!(
-            !templates.is_empty(),
-            "No direct template has a compatible harness"
+            !catalog.templates.is_empty(),
+            "No direct template has a compatible coding tool"
         );
-        Ok(Self {
-            nodes,
-            templates,
-            harnesses,
-            group: group.id,
+        let mut creation = Self {
+            catalog,
             selected: [0; 3],
+            model: ModelPicker::default(),
             pending: None,
-        })
+        };
+        creation.reset_model();
+        Ok(creation)
     }
 
     fn harnesses(&self) -> impl Iterator<Item = &Harness> {
-        let template = &self.templates[self.selected[1]].id;
-        self.harnesses
+        let template = &self.catalog.templates[self.selected[1]].id;
+        self.catalog
+            .harnesses
             .iter()
             .filter(move |h| h.compatible_template_ids.contains(template))
     }
 
+    fn harness(&self) -> &Harness {
+        self.harnesses()
+            .nth(self.selected[2])
+            .expect("compatible coding tool")
+    }
+
+    fn reset_model(&mut self) {
+        let node = &self.catalog.nodes[self.selected[0]];
+        let harness = self.harness();
+        self.model = ModelPicker::new(self.catalog.models(node, harness), &harness.defaults());
+    }
+
     pub fn form(&self) -> Form {
         let mut form = Form::new(
-            "New direct Coding instance",
+            "New coding thread",
             [
-                ("Label".into(), String::new()),
+                ("Thread name".into(), String::new()),
                 ("Workspace on the selected node".into(), String::new()),
                 ("Node · ← / →".into(), String::new()),
                 ("Template · ← / →".into(), String::new()),
-                ("Harness · ← / →".into(), String::new()),
+                ("Coding tool · ← / →".into(), String::new()),
+                ("Model · ← / → or type to find".into(), String::new()),
+                ("Reasoning · ← / →".into(), String::new()),
             ],
             "Create",
         );
@@ -129,38 +299,35 @@ impl Creation {
     }
 
     fn update(&self, form: &mut Form) {
-        let node = &self.nodes[self.selected[0]];
-        let template = &self.templates[self.selected[1]];
-        let harness = self
-            .harnesses()
-            .nth(self.selected[2])
-            .expect("compatible harness");
+        let node = &self.catalog.nodes[self.selected[0]];
         for (index, name) in [
-            format!(
-                "{}@{} · {}",
-                node.ssh.user, node.ssh.host, node.reachability
-            ),
-            template.name.clone(),
-            format!("{} · {}", harness.name, harness.connector),
+            format!("{}@{}", node.ssh.user, node.ssh.host),
+            self.catalog.templates[self.selected[1]].name.clone(),
+            self.harness().name_in_picker(),
         ]
         .into_iter()
         .enumerate()
         {
             form.fields[index + 2].1 = TextInput::new(name);
         }
+        self.model.update(form, 5);
     }
 
     pub fn cycle(&mut self, form: &mut Form, delta: isize) {
-        let index = form.focus - 2;
-        let count = match index {
-            0 => self.nodes.len(),
-            1 => self.templates.len(),
-            _ => self.harnesses().count(),
-        };
-        self.selected[index] =
-            (self.selected[index] as isize + delta).rem_euclid(count as isize) as usize;
-        if index == 1 {
-            self.selected[2] = 0;
+        if form.focus >= 5 {
+            self.model.cycle(form.focus == 5, delta);
+        } else {
+            let index = form.focus - 2;
+            let count = match index {
+                0 => self.catalog.nodes.len(),
+                1 => self.catalog.templates.len(),
+                _ => self.harnesses().count(),
+            };
+            self.selected[index] = wrap(self.selected[index], delta, count);
+            if index == 1 {
+                self.selected[2] = 0;
+            }
+            self.reset_model();
         }
         self.update(form);
     }
@@ -172,23 +339,50 @@ impl Creation {
             !label.is_empty() && !workspace.is_empty(),
             "Enter a label and workspace"
         );
+        let settings = self
+            .model
+            .selection()
+            .filter(|choice| *choice != self.harness().defaults());
         Ok(InstanceDraft {
-            node_id: self.nodes[self.selected[0]].id.clone(),
-            label: label.to_owned(),
-            group_id: self.group.clone(),
-            template_id: self.templates[self.selected[1]].id.clone(),
-            harness_id: self
-                .harnesses()
-                .nth(self.selected[2])
-                .expect("compatible harness")
-                .id
-                .clone(),
-            workspace: workspace.to_owned(),
+            node_id: self.catalog.nodes[self.selected[0]].id.clone(),
+            label: label.into(),
+            group_id: self.catalog.group_id.clone(),
+            template_id: self.catalog.templates[self.selected[1]].id.clone(),
+            harness_id: self.harness().id.clone(),
+            workspace: workspace.into(),
+            settings,
         })
     }
 }
 
 impl App {
+    pub(super) fn model_settings_available(&self) -> bool {
+        self.can_send()
+            && self
+                .current()
+                .is_some_and(|instance| matches!(instance.connector.as_str(), "codex" | "opencode"))
+            && self.draft().is_none_or(|draft| draft.pending.is_none())
+    }
+
+    pub(super) fn model_settings_form(&mut self) {
+        if self.write.is_some() || !self.model_settings_available() {
+            return;
+        }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        let Some(id) = self.current().map(|instance| instance.id.clone()) else {
+            return;
+        };
+        self.stop_read();
+        self.error = None;
+        self.job = Some(tokio::spawn(async move {
+            Ok(Reply::Settings(Box::new(
+                SettingsEditor::load(&client, &id).await?,
+            )))
+        }));
+    }
+
     pub(super) fn scope(&self) -> Option<Scope> {
         let instance = self.current()?;
         Some((self.endpoint_identity.clone(), instance.id.clone()))
@@ -323,6 +517,23 @@ impl App {
 
     pub(super) fn write_reply(&mut self, reply: WriteReply) {
         match reply {
+            WriteReply::Settings(Ok(instance)) => {
+                if self
+                    .current()
+                    .is_some_and(|current| current.id == instance.id)
+                {
+                    self.inspected = Some(instance);
+                }
+                self.model_settings = None;
+                self.form = None;
+            }
+            WriteReply::Settings(Err(error)) => {
+                if rejection(&error) {
+                    self.form = None;
+                    self.model_settings = None;
+                }
+                self.error = Some(error.to_string());
+            }
             WriteReply::Live(scope, result) => self.live_reply(scope, result),
             WriteReply::Managed(scope, result) => self.managed_reply(scope, result),
             WriteReply::Sent(scope, Ok(receipt)) => {

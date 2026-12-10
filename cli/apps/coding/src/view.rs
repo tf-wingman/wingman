@@ -7,6 +7,7 @@ use ratatui::{
     widgets::{Block, Clear, List, ListItem, Paragraph},
 };
 use wingman_client::api::web_link;
+use wingman_client::coding::tool_name;
 use wingman_terminal::{
     form::{Form, FormAction},
     reader::Reader,
@@ -30,7 +31,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
     } else if app.composing {
         "Ctrl-S Send · Enter New line · Esc Back to Conversation".into()
     } else if app.reading {
-        "Esc Fleet · [ ] Pages · p Prepared · r Latest · ? Help".into()
+        "Esc Threads · [ ] History · p Details · o Model · ? Help".into()
     } else {
         "↵ Open · n New · PgUp/Dn Pages · h Ended · t Theme · ? Help".into()
     };
@@ -40,7 +41,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         } else {
             "Show ended"
         },
-        "New direct instance",
+        "New thread",
         "Connection",
         "Next theme",
         "Help",
@@ -64,8 +65,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
         });
     }
 
-    if body.width >= 100 && frame.area().width >= 120 {
-        let columns = Layout::horizontal([Constraint::Length(48), Constraint::Min(0)]).split(body);
+    if body.width >= 96 && frame.area().width >= 106 {
+        let columns = Layout::horizontal([Constraint::Length(31), Constraint::Min(0)]).split(body);
         fleet(frame, columns[0], app, palette);
         detail(frame, columns[1], app, palette);
     } else if app.reading {
@@ -107,11 +108,12 @@ pub fn draw(frame: &mut Frame, app: &mut App, palette: Palette) {
                 Line::from("Home / End Start or end"),
                 Line::from("r          Refresh fleet or open latest messages"),
                 Line::from("h          Open / ended instances"),
-                Line::from("n          New direct instance"),
+                Line::from("n          New thread"),
                 Line::from("i          Edit message"),
                 Line::from("a / x      Attach file / Remove last attachment"),
                 Line::from("Ctrl-S     Send or recover submission"),
-                Line::from("p          Toggle prepared input"),
+                Line::from("p          Expand or collapse activity and prepared input"),
+                Line::from("o          Change model and reasoning (idle thread)"),
                 Line::from("s / b      Steer / Interrupt active turn"),
                 Line::from("d / u      Requests / Retry control"),
                 Line::from("w          Project or Task workflow"),
@@ -193,9 +195,9 @@ fn overlay(
 
 fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     let title = if app.history {
-        "Ended instances"
+        "Ended threads"
     } else {
-        "Open instances"
+        "Open threads"
     };
     let block = Block::bordered().title(title).style(palette.base());
     let inner = block.inner(area);
@@ -218,19 +220,17 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     } else {
         let width = rows[0].width.saturating_sub(2) as usize;
         let items = page.items.iter().map(|i| {
-            let name = cell(
-                &format!("{} · {} · {}", i.label, i.status, i.reachability),
-                width,
-            );
-            let host = cell(
-                &format!(
-                    "{} · {} · {}",
-                    model::label(&i.node),
-                    i.connector,
-                    model::label(&i.group)
-                ),
-                width,
-            );
+            let caption = if i.reachability == "offline" {
+                format!("{} · Offline", i.label)
+            } else if i.status != "idle" {
+                format!("{} · {}", i.label, i.status)
+            } else {
+                i.label.clone()
+            };
+            let name = cell(&caption, width);
+            let location = model::label(&i.node);
+            let host = location.rsplit_once('@').map_or(location, |(_, host)| host);
+            let host = cell(&format!("{host} · {}", tool_name(&i.connector)), width);
             ListItem::new(vec![
                 Line::from(name).style(palette.base().add_modifier(Modifier::BOLD)),
                 Line::from(host).style(palette.base().fg(palette.muted)),
@@ -269,11 +269,12 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
 }
 
 fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
-    let block = Block::bordered()
-        .title("Conversation")
-        .style(palette.base());
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let inner = Rect::new(
+        area.x.saturating_add(2),
+        area.y,
+        area.width.saturating_sub(4),
+        area.height,
+    );
     let Some(instance) = app.current() else {
         return;
     };
@@ -284,14 +285,14 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             &format!(
                 "{} · {} · {} · {}",
                 model::label(&instance.node),
-                instance.connector,
-                instance.status,
-                instance.reachability
+                model::label(&instance.group),
+                tool_name(&instance.connector),
+                instance.status
             ),
             width,
         )),
         Line::from(cell(
-            &format!("{} · {}", model::label(&instance.group), instance.model),
+            &format!("{} · {}", instance.model, instance.effort),
             width,
         )),
         Line::from(cell(&instance.workspace, width)),
@@ -308,7 +309,12 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         {
             heading.push(Line::from(cell(&format!("Assigned Task {id}"), width)));
         }
-        if let Some(turn) = &state.turn {
+        if let Some(turn) = &state.turn
+            && (app.active_turn()
+                || turn.error_code.is_some()
+                || turn.stop_reason.as_deref() == Some("cancelled")
+                || turn.project_launch.is_some())
+        {
             let state = if turn.stop_reason.as_deref() == Some("cancelled") {
                 "cancelled"
             } else {
@@ -318,7 +324,9 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
                 Some(error) => format!("Turn {state} · {error}"),
                 None => format!("Turn {state}"),
             };
-            heading.push(Line::from(cell(&status, width)));
+            if app.active_turn() || turn.error_code.is_some() || state == "cancelled" {
+                heading.push(Line::from(cell(&status, width)));
+            }
             if let Some(project) = &turn.project_launch {
                 let url = web_link(
                     app.meta.as_ref(),
@@ -465,6 +473,9 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
 
 fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
     let mut buttons = vec![];
+    if app.model_settings_available() {
+        buttons.push(("[o Model]", Action::Settings));
+    }
     if let Some(state) = &app.coding
         && let Some(turn) = &state.turn
     {

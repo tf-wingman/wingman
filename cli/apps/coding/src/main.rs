@@ -8,7 +8,7 @@ use anyhow::{Result, anyhow};
 use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
-use direct::{Creation, Draft};
+use direct::{Creation, Draft, SettingsEditor};
 use futures_util::StreamExt;
 use live::{Control, Dialog, Live, Pending, Receipt, Update};
 use managed::{Command as ManagedCommand, Managed, PageMove, Receipt as ManagedReceipt, Target};
@@ -49,6 +49,7 @@ enum Action {
     Compose,
     Send,
     Attach,
+    Settings,
     Control(Control, String),
     Decisions(String),
     RetryControl,
@@ -71,6 +72,7 @@ enum Reply {
     Transcript(Conversation),
     Coding(CodingState, Option<Box<Instance>>),
     Catalog(Box<Creation>),
+    Settings(Box<SettingsEditor>),
 }
 
 type Scope = (String, String);
@@ -79,6 +81,7 @@ enum WriteReply {
     Sent(Scope, Result<TurnReceipt>),
     Attached(Scope, Result<Attachment>),
     Created(Result<Instance>),
+    Settings(Result<Instance>),
     Live(Scope, Result<Receipt>),
     Managed(Scope, Result<ManagedReceipt>),
 }
@@ -115,6 +118,7 @@ struct App {
     pending_managed: HashMap<Scope, ManagedCommand>,
     form_mode: FormMode,
     creation: Option<Creation>,
+    model_settings: Option<SettingsEditor>,
     inspected: Option<Instance>,
     write: Option<JoinHandle<WriteReply>>,
     form: Option<Form>,
@@ -196,6 +200,7 @@ impl App {
             pending_managed: HashMap::new(),
             form_mode: FormMode::Connection,
             creation: None,
+            model_settings: None,
             inspected: None,
             write: None,
             form: None,
@@ -352,7 +357,7 @@ impl App {
             }
             Ok(Reply::Transcript(window)) => {
                 self.reader.set(
-                    &window.text(self.prepared, self.meta.as_ref()),
+                    &model::transcript_text(&window, self.prepared, self.meta.as_ref()),
                     self.detail_cols,
                 );
                 self.pending_end = window.next_cursor.is_none();
@@ -387,6 +392,10 @@ impl App {
                 self.form_mode = FormMode::Creation;
                 self.form = Some(creation.form());
                 self.creation = Some(*creation);
+            }
+            Ok(Reply::Settings(settings)) => {
+                self.form = Some(settings.form());
+                self.model_settings = Some(*settings);
             }
             Err(error) => {
                 if self.reading && self.coding_enabled && self.poll_at.is_none() {
@@ -517,6 +526,36 @@ impl App {
         let Some(form) = &mut self.form else {
             return;
         };
+        if let Some(editor) = &mut self.model_settings {
+            if self.write.is_some() {
+                return;
+            }
+            match action {
+                FormAction::Focus(index) if index < 2 && editor.pending.is_none() => {
+                    form.focus = index;
+                    editor.picker.cycle(index == 0, 1);
+                    editor.picker.update(form, 0);
+                }
+                FormAction::Cancel => {
+                    self.model_settings = None;
+                    self.form = None;
+                }
+                FormAction::Submit => {
+                    let Some(client) = self.client.clone() else {
+                        return;
+                    };
+                    let Some(command) = editor.command() else {
+                        return;
+                    };
+                    self.error = None;
+                    self.write = Some(tokio::spawn(async move {
+                        WriteReply::Settings(command.send(&client).await)
+                    }));
+                }
+                _ => {}
+            }
+            return;
+        }
         if matches!(self.form_mode, FormMode::Creation) {
             let Some(creation) = &mut self.creation else {
                 return;
@@ -525,7 +564,7 @@ impl App {
                 return;
             }
             match action {
-                FormAction::Focus(index) if (2..5).contains(&index) => {
+                FormAction::Focus(index) if (2..7).contains(&index) => {
                     form.focus = index;
                     if creation.pending.is_none() {
                         creation.cycle(form, 1);
@@ -676,6 +715,7 @@ impl App {
             Action::Compose => self.compose(),
             Action::Send => self.send(),
             Action::Attach => self.attach(),
+            Action::Settings => self.model_settings_form(),
             Action::Control(control, id) => self.control_dialog(control, Some(&id)),
             Action::Decisions(id) => self.decisions_dialog(Some(&id)),
             Action::RetryControl => self.retry_control(),
@@ -701,6 +741,25 @@ impl App {
             return true;
         }
         if let Some(form) = &mut self.form {
+            if let Some(editor) = &mut self.model_settings {
+                if self.write.is_some() {
+                    return true;
+                }
+                if editor.pending.is_some() {
+                    match key.code {
+                        KeyCode::Enter => self.form_action(FormAction::Submit, 0, 0),
+                        KeyCode::Esc => self.form_action(FormAction::Cancel, 0, 0),
+                        _ => {}
+                    }
+                } else {
+                    let handled =
+                        form.focus < 2 && direct::picker_key(&mut editor.picker, form, 0, key);
+                    if !handled && let Some(action) = form.key(key) {
+                        self.form_action(action, 0, 0);
+                    }
+                }
+                return true;
+            }
             if let Some(creation) = &mut self.creation {
                 if self.write.is_some() {
                     return true;
@@ -715,7 +774,7 @@ impl App {
                     }
                     return true;
                 }
-                if (2..5).contains(&form.focus) {
+                if (2..7).contains(&form.focus) {
                     match key.code {
                         KeyCode::Left | KeyCode::Up => creation.cycle(form, -1),
                         KeyCode::Right | KeyCode::Down | KeyCode::Char(' ') => {
@@ -723,6 +782,9 @@ impl App {
                         }
                         KeyCode::Enter | KeyCode::Tab | KeyCode::BackTab => {
                             form.key(key);
+                        }
+                        _ if form.focus == 5 => {
+                            direct::picker_key(&mut creation.model, form, 5, key);
                         }
                         _ => {}
                     }
@@ -766,6 +828,7 @@ impl App {
             KeyCode::Char('n') => self.action(Action::Create, 0, 0),
             KeyCode::Char('i') if self.reading => self.action(Action::Compose, 0, 0),
             KeyCode::Char('a') if self.reading => self.action(Action::Attach, 0, 0),
+            KeyCode::Char('o') if self.reading => self.action(Action::Settings, 0, 0),
             KeyCode::Char('s') if self.reading => self.control_dialog(Control::Steer, None),
             KeyCode::Char('b') if self.reading => self.control_dialog(Control::Interrupt, None),
             KeyCode::Char('d') if self.reading => self.decisions_dialog(None),
@@ -783,7 +846,7 @@ impl App {
                 self.prepared = !self.prepared;
                 if let Some(window) = &self.transcript {
                     self.reader.set(
-                        &window.text(self.prepared, self.meta.as_ref()),
+                        &model::transcript_text(window, self.prepared, self.meta.as_ref()),
                         self.detail_cols,
                     );
                 }

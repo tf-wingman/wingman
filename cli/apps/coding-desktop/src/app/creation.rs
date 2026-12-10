@@ -1,53 +1,10 @@
+use super::settings::ModelFields;
 use super::*;
 use uuid::Uuid;
 use wingman_client::{
     api::ApiFailure,
-    coding::{Group, Harness, InstanceDraft, Node, Template, directory},
+    coding::{DirectCatalog, InstanceDraft},
 };
-
-struct Catalog {
-    group_id: String,
-    nodes: Vec<Node>,
-    templates: Vec<Template>,
-    harnesses: Vec<Harness>,
-}
-
-impl Catalog {
-    async fn load(client: &ServiceClient) -> Result<Self> {
-        let (nodes, groups, templates, harnesses) = tokio::try_join!(
-            directory::<Node>(client, "nodes"),
-            directory::<Group>(client, "groups"),
-            directory::<Template>(client, "templates"),
-            directory::<Harness>(client, "harnesses")
-        )?;
-        let group = groups
-            .into_iter()
-            .find(|group| {
-                group.base_group == "direct"
-                    && group.origin == "built_in"
-                    && group.retired_at.is_none()
-            })
-            .context("Hangar did not publish a Direct Coding group")?;
-        Ok(Self {
-            group_id: group.id,
-            nodes: nodes
-                .into_iter()
-                .filter(|node| node.retired_at.is_none() && node.reachability == "reachable")
-                .collect(),
-            templates: templates
-                .into_iter()
-                .filter(|template| {
-                    template.retired_at.is_none()
-                        && group.compatible_template_ids.contains(&template.id)
-                })
-                .collect(),
-            harnesses: harnesses
-                .into_iter()
-                .filter(|harness| harness.retired_at.is_none())
-                .collect(),
-        })
-    }
-}
 
 struct Form {
     dialog: gtk::Window,
@@ -61,7 +18,8 @@ struct Form {
     template: gtk::DropDown,
     harness: gtk::DropDown,
     compatible_harnesses: RefCell<Vec<usize>>,
-    catalog: Catalog,
+    catalog: DirectCatalog,
+    models: Rc<ModelFields>,
     owner: ServiceClient,
     deployment: String,
     pending: RefCell<Option<(Uuid, InstanceDraft)>>,
@@ -78,7 +36,7 @@ impl Desktop {
         let owner = client.clone();
         let job = self
             .runtime
-            .spawn(async move { Catalog::load(&client).await });
+            .spawn(async move { DirectCatalog::load(&client).await });
         let app = Rc::downgrade(self);
         gtk::glib::spawn_future_local(async move {
             let result = job
@@ -115,9 +73,14 @@ impl Desktop {
 }
 
 impl Form {
-    fn present(app: &Rc<Desktop>, catalog: Catalog, owner: ServiceClient, deployment: String) {
+    fn present(
+        app: &Rc<Desktop>,
+        catalog: DirectCatalog,
+        owner: ServiceClient,
+        deployment: String,
+    ) {
         let dialog = gtk::Window::builder()
-            .title("New direct instance")
+            .title("New coding thread")
             .transient_for(&app.window)
             .modal(true)
             .default_width(495)
@@ -134,7 +97,7 @@ impl Form {
         let workspace = gtk::Entry::builder()
             .placeholder_text("/path/on/the/selected/node")
             .build();
-        fields.append(&field_label("Label", &label));
+        fields.append(&field_label("Thread name", &label));
         fields.append(&label);
         fields.append(&field_label("Workspace on node", &workspace));
         fields.append(&workspace);
@@ -154,7 +117,8 @@ impl Form {
                 .iter()
                 .map(|template| template.name.clone()),
         );
-        let harness = dropdown(&fields, "Harness", std::iter::empty());
+        let harness = dropdown(&fields, "Coding tool", std::iter::empty());
+        let models = ModelFields::new(&fields);
         let status = text("");
         body.append(&fields);
         body.append(&status);
@@ -173,6 +137,7 @@ impl Form {
             template,
             harness,
             catalog,
+            models,
             owner,
             deployment,
             compatible_harnesses: RefCell::default(),
@@ -186,6 +151,14 @@ impl Form {
                 form.update_harnesses()
             }
         });
+        for selector in [&form.node, &form.harness] {
+            let weak = Rc::downgrade(&form);
+            selector.connect_selected_notify(move |_| {
+                if let Some(form) = weak.upgrade() {
+                    form.update_models();
+                }
+            });
+        }
         let window = form.dialog.downgrade();
         form.cancel.connect_clicked(move |_| {
             if let Some(window) = window.upgrade() {
@@ -249,21 +222,43 @@ impl Form {
             .iter()
             .map(|index| {
                 let harness = &self.catalog.harnesses[*index];
-                format!("{} · {}", harness.name, harness.connector)
+                harness.name_in_picker()
             })
             .collect();
+        drop(compatible);
         let options: Vec<_> = names.iter().map(String::as_str).collect();
         self.harness
             .set_model(Some(&gtk::StringList::new(&options)));
+        self.update_models();
         let message = if self.catalog.nodes.is_empty() {
             "No reachable nodes are available."
         } else if names.is_empty() {
-            "No harnesses support this template."
+            "No coding tools support this template."
         } else {
             ""
         };
         set_status(&self.status, message, !message.is_empty());
         self.create.set_sensitive(message.is_empty());
+    }
+
+    fn selected_harness(&self) -> Option<&wingman_client::coding::Harness> {
+        let index = *self
+            .compatible_harnesses
+            .borrow()
+            .get(self.harness.selected() as usize)?;
+        self.catalog.harnesses.get(index)
+    }
+
+    fn update_models(&self) {
+        if let Some((node, harness)) = self
+            .catalog
+            .nodes
+            .get(self.node.selected() as usize)
+            .zip(self.selected_harness())
+        {
+            self.models
+                .set(self.catalog.models(node, harness), &harness.defaults());
+        }
     }
 
     fn draft(&self) -> Option<InstanceDraft> {
@@ -272,11 +267,7 @@ impl Form {
             .catalog
             .templates
             .get(self.template.selected() as usize)?;
-        let index = *self
-            .compatible_harnesses
-            .borrow()
-            .get(self.harness.selected() as usize)?;
-        let harness = &self.catalog.harnesses[index];
+        let harness = self.selected_harness()?;
         let label = self.label.text().trim().to_owned();
         let workspace = self.workspace.text().trim().to_owned();
         if label.is_empty() || workspace.is_empty() {
@@ -289,6 +280,10 @@ impl Form {
             template_id: template.id.clone(),
             harness_id: harness.id.clone(),
             workspace,
+            settings: self
+                .models
+                .selection()
+                .filter(|choice| *choice != harness.defaults()),
         })
     }
 
@@ -298,6 +293,10 @@ impl Form {
         }
         let mut pending = self.pending.borrow_mut();
         if pending.is_none() {
+            if self.models.no_matches() {
+                set_status(&self.status, "No model matches the filter.", true);
+                return;
+            }
             let Some(draft) = self.draft() else {
                 set_status(
                     &self.status,
@@ -363,7 +362,11 @@ impl Form {
     }
 }
 
-fn dropdown(fields: &gtk::Box, label: &str, names: impl Iterator<Item = String>) -> gtk::DropDown {
+pub(super) fn dropdown(
+    fields: &gtk::Box,
+    label: &str,
+    names: impl Iterator<Item = String>,
+) -> gtk::DropDown {
     let names: Vec<_> = names.collect();
     let names: Vec<_> = names.iter().map(String::as_str).collect();
     let dropdown = gtk::DropDown::from_strings(&names);

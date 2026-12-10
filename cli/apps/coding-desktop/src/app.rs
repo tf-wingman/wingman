@@ -1,5 +1,6 @@
 mod coding;
 mod creation;
+mod settings;
 
 use crate::theme;
 use anyhow::{Context, Result};
@@ -15,6 +16,10 @@ use std::{
 use tokio::{runtime::Handle, task::AbortHandle};
 use wingman_client::{
     api::{Meta, Page, Reference, ServiceClient, web_link},
+    coding::{
+        tool_name,
+        transcript::{Entry, Transcript, format_reply},
+    },
     profile::{self, ConnectionSettings, Service},
 };
 
@@ -78,41 +83,12 @@ struct Instance {
     #[serde(default)]
     base_group: String,
     model: String,
+    #[serde(default)]
+    effort: String,
     status: String,
     reachability: String,
     project_id: Option<String>,
     conversation_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Actor {
-    kind: String,
-}
-
-#[derive(Deserialize)]
-struct TaskReference {
-    task_id: String,
-    entry_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Entry {
-    sequence: u64,
-    kind: String,
-    at: String,
-    actor: Actor,
-    actor_label: Option<String>,
-    text: String,
-    commander_text: Option<String>,
-    attachments: Vec<wingman_client::coding::Attachment>,
-    task_ref: Option<TaskReference>,
-}
-
-#[derive(Deserialize)]
-struct Transcript {
-    items: Vec<Entry>,
-    previous_cursor: Option<String>,
-    next_cursor: Option<String>,
 }
 
 #[derive(Default)]
@@ -211,8 +187,8 @@ impl Desktop {
 
         let split = adw::NavigationSplitView::builder()
             .min_sidebar_width(240.0)
-            .max_sidebar_width(380.0)
-            .sidebar_width_fraction(0.3)
+            .max_sidebar_width(288.0)
+            .sidebar_width_fraction(0.24)
             .build();
         let breakpoint = adw::Breakpoint::new(
             adw::BreakpointCondition::parse("max-width: 660px").expect("valid breakpoint"),
@@ -253,10 +229,10 @@ impl Desktop {
         edit.set_expanded(connection.endpoint.is_empty());
         edit.set_child(Some(&form));
         sidebar.append(&edit);
-        let filter = gtk::DropDown::from_strings(&["Open instances", "Ended instances"]);
+        let filter = gtk::DropDown::from_strings(&["Open threads", "Ended threads"]);
         filter.update_property(&[gtk::accessible::Property::Label("Instance lifecycle")]);
         sidebar.append(&filter);
-        let new_instance = gtk::Button::with_label("New direct instance");
+        let new_instance = gtk::Button::with_label("New thread");
         new_instance.set_sensitive(false);
         sidebar.append(&new_instance);
         let fleet_status = text("");
@@ -271,6 +247,9 @@ impl Desktop {
         let back_page = gtk::Button::with_label("Previous");
         let next_page = gtk::Button::with_label("Next");
         let refresh = gtk::Button::with_label("Refresh");
+        for button in [&back_page, &next_page, &refresh] {
+            button.add_css_class("flat");
+        }
         sidebar.append(&buttons(&[&back_page, &next_page, &refresh]));
 
         let header = adw::HeaderBar::new();
@@ -282,19 +261,25 @@ impl Desktop {
             "Conversation",
         )));
         let instance_title = text("Select an instance");
-        instance_title.add_css_class("title-2");
+        instance_title.add_css_class("title-3");
         content.append(&instance_title);
         let instance_details = text("");
         instance_details.set_selectable(true);
         instance_details.add_css_class("muted");
-        content.append(&instance_details);
+        let context = gtk::Expander::builder()
+            .label("Thread details")
+            .child(&instance_details)
+            .build();
+        content.append(&context);
         let transcript_status = text("");
         content.append(&transcript_status);
         let entries = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        content.append(&scroller(&entries));
         let previous_entries = gtk::Button::with_label("Earlier entries");
         let next_entries = gtk::Button::with_label("Later entries");
         let latest_entries = gtk::Button::with_label("Latest entries");
+        for button in [&previous_entries, &next_entries, &latest_entries] {
+            button.add_css_class("flat");
+        }
         content.append(&buttons(&[
             &previous_entries,
             &next_entries,
@@ -302,7 +287,33 @@ impl Desktop {
         ]));
 
         let coding = coding::Composer::new();
-        content.append(&coding.container);
+        let timeline = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        timeline.append(&entries);
+        timeline.append(coding.activity());
+        let transcript_scroll = scroller(
+            &adw::Clamp::builder()
+                .maximum_size(768)
+                .tightening_threshold(560)
+                .child(&timeline)
+                .build(),
+        );
+        transcript_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+        let adjust = transcript_scroll.vadjustment();
+        let previous_max = Cell::new(0.0_f64);
+        adjust.connect_changed(move |adjust| {
+            let last = previous_max.replace(adjust.upper() - adjust.page_size());
+            if adjust.value() >= last - 32.0 {
+                adjust.set_value(adjust.upper() - adjust.page_size());
+            }
+        });
+        content.append(&transcript_scroll);
+        content.append(
+            &adw::Clamp::builder()
+                .maximum_size(768)
+                .tightening_threshold(560)
+                .child(&coding.container)
+                .build(),
+        );
 
         let desktop = Rc::new(Self {
             runtime,
@@ -622,6 +633,33 @@ impl Desktop {
         self.transcript_request.cancel();
         self.transcript.take();
         clear(&self.entries);
+        self.describe_instance(&instance);
+        self.selected.replace(Some(instance));
+        self.split.set_show_content(true);
+        self.highlight_selection();
+        self.open_composer();
+        self.load_transcript(None);
+    }
+
+    fn apply_instance_settings(&self, instance: Instance, deployment: &str) {
+        if self
+            .meta
+            .borrow()
+            .as_ref()
+            .is_some_and(|meta| meta.deployment.id == deployment)
+            && self
+                .selected
+                .borrow()
+                .as_ref()
+                .is_some_and(|selected| selected.id == instance.id)
+        {
+            self.describe_instance(&instance);
+            self.selected.replace(Some(instance));
+            self.render_composer();
+        }
+    }
+
+    fn describe_instance(&self, instance: &Instance) {
         self.instance_title.set_text(&instance.label);
         let host = instance.node.label.as_deref().unwrap_or(&instance.node.id);
         let role = instance
@@ -636,17 +674,12 @@ impl Desktop {
             .unwrap_or_default();
         self.instance_details.set_text(&format!(
             "{host} · {role} · {} / {} · {} · {}\n{}{project}",
-            instance.connector,
+            tool_name(&instance.connector),
             instance.model,
             instance.status,
             instance.reachability,
             instance.workspace
         ));
-        self.selected.replace(Some(instance));
-        self.split.set_show_content(true);
-        self.highlight_selection();
-        self.open_composer();
-        self.load_transcript(None);
     }
 
     fn highlight_selection(&self) {
@@ -709,9 +742,22 @@ impl Desktop {
                 match result {
                     Ok(page) => {
                         clear(&app.entries);
-                        for entry in &page.items {
-                            app.entries
-                                .append(&entry_widget(entry, app.meta.borrow().as_ref()))
+                        let meta = app.meta.borrow();
+                        for row in page.rows() {
+                            if row[0].activity() {
+                                let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                                for entry in row {
+                                    details.append(&entry_widget(entry, meta.as_ref()));
+                                }
+                                let expander = gtk::Expander::builder()
+                                    .label(format!("Activity · {}", row.len()))
+                                    .child(&details)
+                                    .build();
+                                expander.add_css_class("muted");
+                                app.entries.append(&expander);
+                            } else {
+                                app.entries.append(&entry_widget(&row[0], meta.as_ref()));
+                            }
                         }
                         let status = if page.items.is_empty() {
                             "No entries in this Conversation."
@@ -734,18 +780,16 @@ impl Desktop {
 
     fn transcript_buttons(&self, loading: bool) {
         let transcript = self.transcript.borrow();
-        self.previous_entries.set_sensitive(
-            !loading
-                && transcript
-                    .as_ref()
-                    .is_some_and(|page| page.previous_cursor.is_some()),
-        );
-        self.next_entries.set_sensitive(
-            !loading
-                && transcript
-                    .as_ref()
-                    .is_some_and(|page| page.next_cursor.is_some()),
-        );
+        let earlier = transcript
+            .as_ref()
+            .is_some_and(|page| page.previous_cursor.is_some());
+        let later = transcript
+            .as_ref()
+            .is_some_and(|page| page.next_cursor.is_some());
+        self.previous_entries.set_visible(earlier);
+        self.previous_entries.set_sensitive(!loading && earlier);
+        self.next_entries.set_visible(later);
+        self.next_entries.set_sensitive(!loading && later);
         self.latest_entries
             .set_sensitive(!loading && self.conversation_id().is_some());
     }
@@ -857,11 +901,16 @@ fn instance_row(instance: &Instance) -> gtk::Button {
     let title = text(&instance.label);
     title.add_css_class("row-title");
     row.append(&title);
-    let host = instance.node.label.as_deref().unwrap_or(&instance.node.id);
-    let meta = text(&format!(
-        "{host} · {} · {} · {}",
-        instance.connector, instance.status, instance.reachability
-    ));
+    let location = instance.node.label.as_deref().unwrap_or(&instance.node.id);
+    let host = location.rsplit_once('@').map_or(location, |(_, host)| host);
+    let mut description = format!("{host} · {}", tool_name(&instance.connector));
+    if instance.reachability == "offline" {
+        description.push_str(" · Offline");
+    } else if instance.status != "idle" {
+        description.push_str(" · ");
+        description.push_str(&instance.status);
+    }
+    let meta = text(&description);
     meta.add_css_class("muted");
     row.append(&meta);
     let button = gtk::Button::builder().child(&row).build();
@@ -874,32 +923,46 @@ fn instance_row(instance: &Instance) -> gtk::Button {
 fn entry_widget(entry: &Entry, meta: Option<&Meta>) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 7);
     panel.add_css_class("conversation-entry");
-    let author = entry.actor_label.as_deref().unwrap_or(&entry.actor.kind);
-    let title = text(&format!(
-        "{author} · {} · #{} · {}",
-        entry.kind, entry.sequence, entry.at
-    ));
-    title.add_css_class("row-title");
-    panel.append(&title);
-    let content = text(entry.commander_text.as_deref().unwrap_or(&entry.text));
+    if entry.prompt() {
+        panel.add_css_class("conversation-prompt");
+        panel.set_halign(gtk::Align::End);
+    } else {
+        let title = if entry.reply() {
+            entry.actor_label.as_deref().unwrap_or("Assistant")
+        } else {
+            &entry.kind
+        };
+        let heading = text(title);
+        heading.add_css_class("row-title");
+        heading.set_tooltip_text(Some(&format!("#{} · {}", entry.sequence, entry.at)));
+        panel.append(&heading);
+    }
+    let content = text(entry.content());
+    if entry.reply() {
+        content.set_markup(&format_reply(entry.content(), true));
+    }
     content.set_selectable(true);
+    content.set_max_width_chars(90);
     panel.append(&content);
-    if entry.commander_text.is_some() {
-        let prepared = text(&entry.text);
+    if let Some(prepared) = entry.prepared() {
+        let prepared = text(prepared);
         prepared.set_selectable(true);
         let expander = gtk::Expander::new(Some("Prepared input"));
-        expander.set_child(Some(&prepared));
+        expander.add_css_class("muted");
+        let scroll = gtk::ScrolledWindow::builder()
+            .propagate_natural_height(true)
+            .max_content_height(225)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&prepared)
+            .build();
+        expander.set_child(Some(&scroll));
         panel.append(&expander);
     }
     for file in &entry.attachments {
         let path = ["files", file.hash.as_str()];
         let query = [("filename", file.filename.as_str())];
         let uri = web_link(meta, "file_store", &path, &query);
-        panel.append(&reference_row(
-            &format!("Attachment {}", file.filename),
-            &file.hash,
-            uri,
-        ));
+        panel.append(&reference_row(&file.filename, &file.hash, uri));
     }
     if let Some(task) = &entry.task_ref {
         let path = ["tasks", task.task_id.as_str()];
@@ -911,11 +974,6 @@ fn entry_widget(entry: &Entry, meta: Option<&Meta>) -> gtk::Box {
             .collect();
         let uri = web_link(meta, "formation", &path, &query);
         panel.append(&reference_row("Task", &task.task_id, uri));
-        if let Some(entry_id) = &task.entry_id {
-            let label = text(&format!("Task entry {entry_id}"));
-            label.set_selectable(true);
-            panel.append(&label);
-        }
     }
     panel
 }
@@ -927,11 +985,11 @@ fn reference_row(name: &str, id: &str, uri: Option<url::Url>) -> gtk::Box {
         link.set_halign(gtk::Align::Start);
         row.append(&link);
     } else {
-        row.append(&text(name));
+        let identifier = text(name);
+        identifier.set_selectable(true);
+        row.append(&identifier);
     }
-    let identifier = text(id);
-    identifier.set_selectable(true);
-    row.append(&identifier);
+    row.set_tooltip_text(Some(id));
     row
 }
 

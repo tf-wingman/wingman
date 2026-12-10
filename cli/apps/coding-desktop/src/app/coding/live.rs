@@ -256,9 +256,22 @@ impl Desktop {
         }
         live.rendered.replace(Some(views));
         clear(&live.decisions);
-        for request in &state.requests {
+        for request in state.requests.iter().filter(|request| !request.closed) {
             let panel = decision_row(self, request);
             live.decisions.append(&panel);
+        }
+        let closed = state.requests.iter().filter(|request| request.closed);
+        let archive = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        for request in closed {
+            archive.append(&decision_row(self, request));
+        }
+        if archive.first_child().is_some() {
+            let details = gtk::Expander::builder()
+                .label("Past decisions")
+                .child(&archive)
+                .build();
+            details.add_css_class("muted");
+            live.decisions.append(&details);
         }
     }
 

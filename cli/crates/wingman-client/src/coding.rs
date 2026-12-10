@@ -1,10 +1,13 @@
 //! Native desktop and terminal share these Coding API operations.
 
+pub mod transcript;
+
 use crate::api::{Method, Page, ServiceClient};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::Path;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
@@ -254,8 +257,188 @@ pub struct Harness {
     pub id: String,
     pub name: String,
     pub connector: String,
+    #[serde(default)]
+    pub default_model: String,
+    #[serde(default)]
+    pub default_effort: String,
     pub compatible_template_ids: Vec<String>,
     pub retired_at: Option<String>,
+}
+
+pub fn tool_name(connector: &str) -> &str {
+    match connector {
+        "codex" => "Codex",
+        "opencode" => "OpenCode",
+        "claude_code" => "Claude Code",
+        _ => connector,
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct Selection {
+    pub model: String,
+    pub effort: String,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct ModelChoice {
+    pub model: String,
+    pub efforts: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Tool {
+    connector: String,
+    models: Vec<ModelChoice>,
+}
+
+impl Harness {
+    pub fn name_in_picker(&self) -> String {
+        format!("{} · {}", tool_name(&self.connector), self.name)
+    }
+
+    pub fn defaults(&self) -> Selection {
+        Selection {
+            model: self.default_model.clone(),
+            effort: self.default_effort.clone(),
+        }
+    }
+}
+
+pub async fn tools(client: &ServiceClient, node_id: &str) -> Result<Vec<Tool>> {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("node_id", node_id)
+        .finish();
+    client.get(&format!("coding-tools?{query}")).await
+}
+
+pub fn model_choices(tools: &[Tool], connector: &str, current: &Selection) -> Vec<ModelChoice> {
+    let mut choices = tools
+        .iter()
+        .find(|tool| tool.connector == connector)
+        .map(|tool| tool.models.clone())
+        .unwrap_or_default();
+    if let Some(choice) = choices
+        .iter_mut()
+        .find(|choice| choice.model == current.model)
+    {
+        if !current.effort.is_empty() && !choice.efforts.contains(&current.effort) {
+            choice.efforts.push(current.effort.clone());
+        }
+    } else if !current.model.is_empty() && !current.effort.is_empty() {
+        choices.insert(
+            0,
+            ModelChoice {
+                model: current.model.clone(),
+                efforts: vec![current.effort.clone()],
+            },
+        );
+    }
+    choices.retain(|choice| !choice.efforts.is_empty());
+    choices
+}
+
+impl ModelChoice {
+    pub fn effort_index(&self, preferred: &str) -> usize {
+        self.efforts
+            .iter()
+            .position(|effort| effort == preferred)
+            .or_else(|| {
+                self.efforts
+                    .iter()
+                    .position(|effort| effort == "default" || effort == "medium")
+            })
+            .unwrap_or(0)
+    }
+}
+
+#[derive(Clone)]
+pub struct SettingsCommand {
+    instance: String,
+    etag: String,
+    key: Uuid,
+    selection: Selection,
+}
+
+impl SettingsCommand {
+    pub fn new(instance: String, etag: String, selection: Selection) -> Self {
+        Self {
+            instance,
+            etag,
+            key: Uuid::new_v4(),
+            selection,
+        }
+    }
+
+    pub async fn send<T: serde::de::DeserializeOwned>(&self, client: &ServiceClient) -> Result<T> {
+        client.command(
+            Method::PATCH,
+            &format!("instances/{}/settings", self.instance),
+            &json!({"actor": {"kind": "commander"}, "model": self.selection.model, "effort": self.selection.effort}),
+            &self.key.to_string(),
+            Some(&self.etag),
+        ).await
+    }
+}
+
+pub struct DirectCatalog {
+    pub group_id: String,
+    pub nodes: Vec<Node>,
+    pub templates: Vec<Template>,
+    pub harnesses: Vec<Harness>,
+    by_node: HashMap<String, Vec<Tool>>,
+}
+
+impl DirectCatalog {
+    pub async fn load(client: &ServiceClient) -> Result<Self> {
+        let (mut nodes, groups, mut templates, mut harnesses) = tokio::try_join!(
+            directory::<Node>(client, "nodes"),
+            directory::<Group>(client, "groups"),
+            directory::<Template>(client, "templates"),
+            directory::<Harness>(client, "harnesses"),
+        )?;
+        let group = groups
+            .into_iter()
+            .find(|group| {
+                group.base_group == "direct"
+                    && group.origin == "built_in"
+                    && group.retired_at.is_none()
+            })
+            .context("Hangar has no built-in Direct Coding group")?;
+        nodes.retain(|node| node.retired_at.is_none() && node.reachability == "reachable");
+        harnesses.retain(|harness| harness.retired_at.is_none());
+        templates.retain(|template| {
+            template.retired_at.is_none()
+                && group.compatible_template_ids.contains(&template.id)
+                && harnesses
+                    .iter()
+                    .any(|harness| harness.compatible_template_ids.contains(&template.id))
+        });
+        let mut by_node = HashMap::new();
+        for node in &nodes {
+            if let Ok(choices) = tools(client, &node.id).await {
+                by_node.insert(node.id.clone(), choices);
+            }
+        }
+        Ok(Self {
+            group_id: group.id,
+            nodes,
+            templates,
+            harnesses,
+            by_node,
+        })
+    }
+
+    pub fn models(&self, node: &Node, harness: &Harness) -> Vec<ModelChoice> {
+        model_choices(
+            self.by_node
+                .get(&node.id)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+            &harness.connector,
+            &harness.defaults(),
+        )
+    }
 }
 
 pub async fn directory<T: serde::de::DeserializeOwned>(
@@ -288,6 +471,8 @@ pub struct InstanceDraft {
     pub template_id: String,
     pub harness_id: String,
     pub workspace: String,
+    #[serde(flatten)]
+    pub settings: Option<Selection>,
 }
 
 impl InstanceDraft {
