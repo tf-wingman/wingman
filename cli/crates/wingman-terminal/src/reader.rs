@@ -48,6 +48,13 @@ impl Reader {
                 continue;
             }
             let size = UnicodeWidthStr::width(grapheme);
+            if self.word_wrap && grapheme == " " && cells == width {
+                self.rows.push(start..offset);
+                start = offset + 1;
+                cells = 0;
+                boundary = None;
+                continue;
+            }
             if cells + size > width && offset > start {
                 if let Some((edge, width_at_edge)) = boundary
                     && cells - width_at_edge + size <= width
@@ -146,6 +153,14 @@ mod tests {
             reader.visible(10).collect::<Vec<_>>(),
             vec!["same", "", "same", ""]
         );
+    }
+
+    #[test]
+    fn word_wrap_keeps_a_word_that_fits_exactly_before_a_separator() {
+        let mut reader = Reader::default();
+        reader.wrap_words();
+        reader.set("they fit here", 8);
+        assert_eq!(reader.visible(10).collect::<Vec<_>>(), ["they fit", "here"]);
     }
 
     #[test]
