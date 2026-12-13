@@ -18,9 +18,7 @@ SERVICES = {
     "formation": (57411, 58424),
     "hangar": (57410, 58423),
 }
-WEBAPPS = {name: (name, ports[1]) for name, ports in SERVICES.items()} | {
-    "coding": ("hangar", 58425),
-}
+WEBAPPS = {name: ports[1] for name, ports in SERVICES.items()}
 
 
 def xdg(name, default):
@@ -48,19 +46,13 @@ def prepare_config():
             storage=json.dumps(str(storage))[1:-1],
         )
         create_missing(LOCAL / f"{service}.toml", config)
-    for app, (service, _) in WEBAPPS.items():
-        api_port = SERVICES[service][0]
-        files = (
-            f'  fileStoreApiBase: "http://127.0.0.1:{SERVICES["file-store"][0]}/api/v1",\n'
-            f'  formationApiBase: "http://127.0.0.1:{SERVICES["formation"][0]}/api/v1",\n'
-            if app == "coding"
-            else ""
-        )
+    for app in WEBAPPS:
+        api_port = SERVICES[app][0]
         create_missing(
             LOCAL / "web" / app / "config.js",
             "window.WINGMAN_CONFIG = {\n"
             f'  apiBase: "http://127.0.0.1:{api_port}/api/v1",\n'
-            f"{files}  allowInsecureHttp: true,\n}};\n",
+            f"  allowInsecureHttp: true,\n}};\n",
         )
 
 
@@ -112,7 +104,7 @@ def install_units():
         (units / name).write_text(content)
         backends.append(name)
         names.append(name)
-    for app, (service, web_port) in WEBAPPS.items():
+    for app, web_port in WEBAPPS.items():
         web = f"wingman-web@{app}.service"
         content = service_unit(
             f"Wingman {app} webapp",
@@ -125,7 +117,7 @@ def install_units():
                 "--strictPort",
             ],
             config / "web.env",
-            [f"wingman-{service}.service"],
+            [f"wingman-{app}.service"],
         )
         (units / web).write_text(content + "Environment=WINGMAN_LOCAL_WEB=1\n")
         names.append(web)

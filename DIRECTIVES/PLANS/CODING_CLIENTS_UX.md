@@ -1,5 +1,9 @@
 # Wingman Coding workspace redesign
 
+> Historical Wingman client plan. Air Command owns current client development.
+> The original client paths are available at Wingman revision `eb5a854`.
+> https://github.com/tf-wingman/air-command
+
 For the current home and session layout, follow [Match the OpenCode session screen and Desktop Inbox](CODING_CLIENTS_LAYOUT.md). It supersedes this plan's startup, sidebar, typography, composition and palette decisions. The turn evidence and workflow sections below remain the implementation record.
 
 Deliver a coding workspace for web, GTK and the terminal in which a Commander can find an open thread on any node, follow the agent's work, inspect a change and continue typing. The first release should make one common task excellent on all three clients. Use the existing [Coding clients plan](CODING_CLIENTS.md) for fleet, provider and workflow requirements.

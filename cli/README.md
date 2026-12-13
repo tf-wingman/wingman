@@ -31,34 +31,8 @@ cargo install --path apps/formation --locked
 wingman-formation --url https://formation.cluster.example/api/v1 --ca-file /path/to/cluster-ca.pem
 ```
 
-Install the Coding terminal and desktop clients independently. Desktop builds
-require `pkg-config`, GTK 4.10 or later and libadwaita 1.4 or later.
-
-```sh
-cargo install --path apps/coding --locked
-cargo install --path apps/coding-desktop --locked
-install -Dm644 apps/coding-desktop/org.wingman.Coding.desktop \
-  "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.wingman.Coding.desktop"
-```
-
-With the Cargo binary directory on `PATH`, run `wingman-coding` in a terminal
-or launch **Wingman Coding** from the desktop menu. Both use the selected
-profile's `hangar` section for instances and Conversations, `formation` for
-Projects and Tasks, and `file_store` for attachments. Give each configured
-section its service `url` and, for private TLS, its `ca_file`.
-
-Coding reopens your last open thread for the deployment, or the first open
-thread on a fresh installation. Use `--thread UUID` on either native client
-to open a particular conversation. On desktop, use the Inbox to find a
-thread by name, workspace or node. Use **New thread** to choose the coding
-tool, model and reasoning level.
-
-In the terminal, start typing in a writable thread. Enter inserts a newline
-and Ctrl-S sends. Click the thread title or choose **Threads** from Ctrl-P
-to open the left switcher. Arrow keys select a row, Enter opens it, and Esc
-returns to the draft. Ctrl-P also gives access to New thread, attachments
-and model settings. Type `/theme` and press Ctrl-S to preview themes. Enter
-saves the selection and Esc restores the previous theme.
+Air Command provides the terminal and desktop clients for coding sessions.
+https://github.com/tf-wingman/air-command
 
 The endpoint may include a deployment path prefix. The client verifies the
 certificate against host trust and any additional CA bundle, then checks the

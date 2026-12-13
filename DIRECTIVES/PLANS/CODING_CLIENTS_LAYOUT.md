@@ -1,5 +1,9 @@
 # Match the OpenCode session screen and Desktop Inbox
 
+> Historical Wingman client plan. Air Command owns current client development.
+> The original client paths are available at Wingman revision `eb5a854`.
+> https://github.com/tf-wingman/air-command
+
 Wingman Coding should open into a conversation. Use OpenCode's in-session terminal as the CLI target and its Desktop **Inbox** layout as the web and native Linux targets. This plan takes precedence over the earlier [workspace redesign](CODING_CLIENTS_UX.md) for startup, sidebar, typography, composition and color. The [Coding client plan](CODING_CLIENTS.md) still defines the workflows and API contracts.
 
 ## Visual references

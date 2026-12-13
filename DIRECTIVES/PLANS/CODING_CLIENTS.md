@@ -1,5 +1,9 @@
 # Implement the three Wingman Coding clients
 
+> Historical Wingman client plan. Air Command owns current client development.
+> The original client paths are available at Wingman revision `eb5a854`.
+> https://github.com/tf-wingman/air-command
+
 Deliver one fleet-wide coding workspace as a TypeScript webapp, a native Rust Linux desktop app and a native Rust Linux terminal client. Each addresses an Agent Instance by its Wingman ID through the Wingman APIs. Only the owning Hangar node communicates with the native coding tool. A Commander can start a turn in one client, answer a pending approval in another and read the committed result in the third.
 
 The [Coding client layout plan](CODING_CLIENTS_LAYOUT.md) defines the current startup, CLI session and Desktop Inbox targets. The [earlier workspace redesign](CODING_CLIENTS_UX.md) records turn activity, native interactions and cross-client workflows.

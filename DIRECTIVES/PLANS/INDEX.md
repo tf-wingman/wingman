@@ -20,9 +20,9 @@ Each row has two independently deliverable clients. Start with the web journeys 
 | File Store | [Web implementation](FILE_STORE_WEB.md) | [CLI implementation](FILE_STORE_CLI.md) |
 | Formation | [Web implementation](FORMATION_WEB.md) | [CLI implementation](FORMATION_CLI.md) |
 
-The [Wingman Coding client plan](CODING_CLIENTS.md) covers a fleet-wide coding workspace for web, native Linux desktop and native Linux terminal, with a common feature set and six themes.
-
-The [Coding client layout plan](CODING_CLIENTS_LAYOUT.md) sets the current CLI session and graphical Inbox targets and includes captures of the installed OpenCode references.
+Air Command owns the coding clients and their release plan. Hangar exposes the
+coding operations described in the [Hangar API](../SPECS/HANGAR_API.md).
+https://github.com/tf-wingman/air-command
 
 ### Client sequencing
 
