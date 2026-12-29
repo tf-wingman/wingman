@@ -120,35 +120,73 @@ covers Codex, Claude Code and chat accounts.
 For a separate Codex and OpenCode workspace, see Jet at
 https://github.com/tf-wingman/jet
 
-### Develop and update
+## Operations
 
-Vite serves frontend edits immediately. Pull updates into the checkout. If
-dependencies changed, stop `wingman.target`, rerun `scripts/setup-local`, and
-start the target again after any migrations. If migrations are pending, stop
-the services in an idle window, back up PostgreSQL, run `backend/.venv/bin/wingman-db migrate`,
-and reapply grants if you use separate service roles. Start `wingman.target`
-again after migrating. Use
-`systemctl --user restart wingman-hangar.service` for a Hangar code change or
-restart the affected service by name. Hangar restarts can interrupt agent turns.
+<details>
+<summary><strong>Run without systemd</strong></summary>
 
-On a machine without systemd, run `scripts/setup-local` without `--systemd`.
-Export the runtime database URL in each shell and start each backend and webapp
-in its own terminal. For Hangar, for example:
+Run `scripts/setup-local` without `--systemd`, then create and migrate the
+database as above. Skip the service environment files. Start each backend
+and web app in its own terminal from the checkout root. Export
+`WINGMAN_DATABASE_URL` in each backend shell.
+
+For Hangar, start the backend in one terminal.
 
 ```bash
 cd backend
-.venv/bin/wingman-hangar-server --config config/local/hangar.toml --allow-insecure-http
+.venv/bin/wingman-hangar-server \
+  --config config/local/hangar.toml \
+  --allow-insecure-http
 ```
+
+Start the web app in a second terminal.
 
 ```bash
-WINGMAN_LOCAL_WEB=1 npm --prefix frontend run dev --workspace @wingman/hangar-web -- --port 58423 --strictPort
+cd frontend
+WINGMAN_LOCAL_WEB=1 npm run dev \
+  --workspace @wingman/hangar-web -- \
+  --port 58423 --strictPort
 ```
 
-For LAN access, align the backend bind addresses, browser origins, public URLs,
-and the per-app `config.js` in `backend/config/local/web/`. The web units read
-`~/.config/wingman/web.env` for `WINGMAN_WEB_HOST` and a comma-separated
-`WINGMAN_WEB_ALLOWED_HOSTS` list of LAN hostnames. For HTTPS, see the
-[backend transport settings](backend/README.md). Update any API URL already
-saved by the browser through the connection form.
+Repeat both commands with `formation` on web port `58424` and `file-store`
+on web port `58413`, replacing each occurrence of `hangar`.
+
+</details>
+
+<details>
+<summary><strong>Start at login, stop or update the stack</strong></summary>
+
+- To start at login, run `systemctl --user enable wingman.target`.
+- To stop all six services, run `systemctl --user stop wingman.target`.
+  Wait for active agent turns to finish before stopping or restarting Hangar.
+- Vite picks up frontend edits automatically. For a backend change, restart
+  the affected service, for example `systemctl --user restart wingman-hangar.service`.
+
+For an upgrade, stop the stack, back up PostgreSQL and pull the new code.
+Run `scripts/setup-local` to refresh dependencies. If the schema changed,
+export the migration owner’s `WINGMAN_DATABASE_URL`, run
+`backend/.venv/bin/wingman-db migrate` and reapply any
+[service grants](backend/README.md#service-roles). Start the stack with
+`systemctl --user start wingman.target`.
+
+</details>
+
+<details>
+<summary><strong>Configure LAN access and HTTPS</strong></summary>
+
+The Config screens edit the TOML files in `backend/config/local/`. Match
+each service’s `host`, `browser_origins` and `public_web_bases` to your
+deployment. Set each app’s API base in `backend/config/local/web/<app>/config.js`.
+A saved browser connection takes precedence, so update it in the connection
+form as well.
+
+The web units read `WINGMAN_WEB_HOST` and a comma-separated list of hostnames
+in `WINGMAN_WEB_ALLOWED_HOSTS` from `~/.config/wingman/web.env` by default.
+See the [backend transport settings](backend/README.md) and
+[web deployment guide](frontend/README.md) for HTTPS and path prefixes.
+
+</details>
+
+---
 
 [Specifications](DIRECTIVES/SPECS/INDEX.md) · [Task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md) · [MIT license](LICENSE)
