@@ -1,19 +1,29 @@
 # ![Wingman — Self-hosted agent fleet](docs/media/wingman.svg)
 
-**Wingman runs a team of AI agents on your own machines.** Give a task to one
-agent or assign a tester and a fixer. When a test fails, the fixer gets the
-original requirements, the submission and the findings. The tester then checks
-the correction.
+**Wingman runs a team of AI agents on your own machines.** Give one agent a
+task or bring in a tester and a fixer. Trace each decision back to the brief,
+the conversation and the files under review.
 
-[Run locally](#run-wingman-locally) · [Task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md) · [Web apps](frontend/README.md) · [Terminal clients](cli/README.md)
+[Run locally](#run-wingman-locally) · [Download demo](docs/media/flight-ax27.mp4?raw=true) · [Web apps](frontend/README.md) · [CLI](cli/README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/formation-dark.webp">
   <img src="docs/media/formation-light.webp" width="100%" alt="Formation board with 15 tasks across Queue, Work, Review, Rework, On hold and Closed. Plot the altitude trace is selected in Closed.">
 </picture>
 
-*In this sample project, a tester spotted a missing landing point in a flight
-chart. The selected task moved to Closed after the tester verified the fix.*
+*Flight AX27 · The chart stops two minutes before landing. Follow the selected
+task from the first submission to the verified fix.*
+
+<details>
+<summary><strong>Watch the review</strong> · 36 seconds · silent replay</summary>
+
+![Atlas plots the flight. Vega spots a missing reading. Orion restores it and Vega checks all 15 readings. The corrected chart ends at zero metres.](docs/media/flight-ax27.webp)
+
+Recorded in Formation, Hangar and File Store with sample data and scripted
+agent actions. [Download the video with sound](docs/media/flight-ax27.mp4?raw=true)
+· MP4, 1080p, 7.7 MB
+
+</details>
 
 ## Run Wingman locally
 
