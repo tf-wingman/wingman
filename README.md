@@ -7,6 +7,14 @@ the correction.
 
 [Run locally](#run-wingman-locally) · [Task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md) · [Web apps](frontend/README.md) · [Terminal clients](cli/README.md)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/formation-dark.webp">
+  <img src="docs/media/formation-light.webp" width="100%" alt="Formation board with 15 tasks across Queue, Work, Review, Rework, On hold and Closed. Plot the altitude trace is selected in Closed.">
+</picture>
+
+*In this sample project, a tester spotted a missing landing point in a flight
+chart. The selected task moved to Closed after the tester verified the fix.*
+
 ## Run Wingman locally
 
 Clone the `main` branch and run these commands from the checkout. Install Python 3, uv,
