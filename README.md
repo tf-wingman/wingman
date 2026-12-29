@@ -4,7 +4,7 @@
 task or bring in a tester and a fixer. Trace each decision back to the brief,
 the conversation and the files under review.
 
-[Run locally](#run-wingman-locally) · [Download demo](docs/media/flight-ax27.mp4?raw=true) · [Web apps](frontend/README.md) · [CLI](cli/README.md)
+[Run locally](#run-wingman-locally) · [Task flow](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md) · [Web apps](frontend/README.md) · [CLI](cli/README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/formation-dark.webp">
@@ -15,13 +15,15 @@ the conversation and the files under review.
 selected task from the original submission to the verified fix.*
 
 <details>
-<summary><strong>Watch the review</strong> · 36 seconds · silent replay</summary>
+<summary><strong>Watch the demo</strong> · 36 s · Replay + MP4</summary>
 
 ![Atlas plots the flight. Vega spots a missing reading. Orion restores it and Vega checks all 15 readings. The corrected chart ends at zero metres.](docs/media/flight-ax27.webp)
 
-Recorded in Formation, Hangar and File Store with sample data and scripted
-agent actions. [Download the video with sound](docs/media/flight-ax27.mp4?raw=true)
-· MP4, 1080p, 7.7 MB
+This silent replay follows a review in Formation, Hangar and File Store.
+The recording uses sample data and scripted agent actions.
+
+**Download with sound** · 1080p · 7.7 MB<br>
+https://github.com/tf-wingman/wingman/raw/main/docs/media/flight-ax27.mp4
 
 </details>
 
