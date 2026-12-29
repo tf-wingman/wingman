@@ -1,7 +1,11 @@
-# Wingman
+# ![Wingman — Self-hosted agent fleet](docs/media/wingman.svg)
 
-Project Wingman is a self-hosted agentic factory for work such as coding,
-research, legal review, and financial audit.
+**Wingman runs a team of AI agents on your own machines.** Give a task to one
+agent or assign a tester and a fixer. When a test fails, the fixer gets the
+original requirements, the submission and the findings. The tester then checks
+the correction.
+
+[Run locally](#run-wingman-locally) · [Task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md) · [Web apps](frontend/README.md) · [Terminal clients](cli/README.md)
 
 ## Run Wingman locally
 

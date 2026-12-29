@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 384" width="1600" height="384" role="img" aria-labelledby="title desc">
+  <title id="title">Wingman</title>
+  <desc id="desc">Self-hosted agent fleet. Four aircraft climb in formation across the sky.</desc>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      #paper stop:first-child { stop-color: #101f3b }
+      #paper stop:last-child { stop-color: #1a365d }
+      [fill="#142b53"] { fill: #f5f2e9 }
+      [stroke="#142b53"] { stroke: #f5f2e9 }
+      [fill="#e63946"] { fill: #ff4c52 }
+      #wake stop { stop-color: #f5f2e9 }
+      #trail stop { stop-color: #ff4c52 }
+    }
+  </style>
+  <defs>
+    <linearGradient id="paper" x2="1" y2=".25">
+      <stop stop-color="#fbf8ef"/>
+      <stop offset="1" stop-color="#eee9db"/>
+    </linearGradient>
+    <linearGradient id="trail" x2="0" y2="1">
+      <stop stop-color="#e63946" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#e63946" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="wake" x2="0" y2="1">
+      <stop stop-color="#142b53" stop-opacity=".66"/>
+      <stop offset="1" stop-color="#142b53" stop-opacity="0"/>
+    </linearGradient>
+    <path id="wing" d="M0 0 20 58 2 52 -5 73 -10 51 -28 57Z"/>
+  </defs>
+  <path fill="url(#paper)" d="M0 0H1600V384H0Z"/>
+  <g fill="none" stroke="#142b53" opacity=".14">
+    <circle cx="1489" cy="85" r="282"/>
+    <circle cx="1489" cy="85" r="317" stroke-width="2" stroke-dasharray="2 12"/>
+    <circle cx="1489" cy="85" r="454"/>
+  </g>
+  <g id="flight" transform="translate(1489 85) rotate(47) scale(1.6)">
+    <g id="trails">
+      <path d="M-6 106H6L29 360H-29Z" fill="url(#trail)"/>
+      <path d="M-75 144H-67L-58 336H-89Z M67 144H75L89 336H58Z" fill="url(#wake)"/>
+      <path d="M-122 179H-129L-135 257H-118Z" fill="url(#trail)"/>
+    </g>
+    <g id="squadron">
+      <path fill="#142b53" d="M0 0 36 83 11 72 0 98 -11 72 -36 83Z"/>
+      <path fill="#e63946" d="M0 24 7 54 0 66 -7 54Z"/>
+      <use href="#wing" fill="#e63946" transform="translate(-66 63)"/>
+      <use href="#wing" fill="#e63946" transform="translate(66 63) scale(-1 1)"/>
+      <use href="#wing" fill="#142b53" transform="translate(-121 99)"/>
+    </g>
+  </g>
+  <g id="wingman" transform="translate(94 101) scale(1.16 1.22) skewX(-10)" fill="#142b53" fill-rule="evenodd">
+    <path d="M0 0H30L41 61 58 0H84L100 61 112 0H142L116 100H87L71 43 55 100H25Z"/>
+    <path d="M150 0H179V100H150Z"/>
+    <path d="M191 0H217L262 56V0H290V100H264L219 44V100H191Z"/>
+    <path d="M321 0H399V24H336L330 30V70L336 76H371V62H348V42H399V100H321L301 80V20Z"/>
+    <path d="M410 0H441L470 51 499 0H529V100H501V44L479 82H460L438 44V100H410Z"/>
+    <path d="M536 100 576 0H610L650 100H619L613 82H572L566 100ZM580 60H605L593 26Z"/>
+    <path d="M657 0H683L728 56V0H756V100H730L685 44V100H657Z"/>
+  </g>
+  <path id="stripes" transform="translate(15 -9)" fill="#e63946" d="M61 266H80L69 295H50Z M89 266H108L97 295H78Z M117 266H136L125 295H106Z"/>
+  <text x="176" y="283" fill="#142b53" font-family="Arial, Helvetica, sans-serif" font-size="31" font-weight="700" letter-spacing="7">SELF-HOSTED AGENT FLEET</text>
+</svg>
