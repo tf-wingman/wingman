@@ -50,11 +50,14 @@ server with its command-line tools.
 
 ### 1. Prepare the checkout
 
+Clone https://github.com/tf-wingman/wingman and open a Bash shell in the
+checkout root. Run `nvm install` from `frontend/` so it reads the project’s
+`.nvmrc`.
+
 ```bash
-git clone \
-  https://github.com/tf-wingman/wingman
-cd wingman
-nvm install "$(cat frontend/.nvmrc)"
+cd frontend
+nvm install
+cd ..
 scripts/setup-local --systemd
 ```
 
@@ -71,8 +74,10 @@ and set `db` to its owner’s connection URL. Run both blocks in the same shell.
 ```bash
 createdb wingman
 db=postgresql:///wingman
-export WINGMAN_DATABASE_URL="$db"
-backend/.venv/bin/wingman-db migrate
+cd backend
+WINGMAN_DATABASE_URL="$db" \
+  .venv/bin/wingman-db migrate
+cd ..
 ```
 
 For a personal installation, give each service the same connection. This
@@ -84,12 +89,16 @@ already exists. For separate runtime roles, follow the
 (
   set -euC
   umask 077
-  base=${XDG_CONFIG_HOME:-$HOME/.config}
-  mkdir -p "$base/wingman"
-  for app in hangar formation file-store
+  dir=~/.config
+  dir=${XDG_CONFIG_HOME:-$dir}
+  mkdir -p "$dir/wingman"
+  cd "$dir/wingman"
+  key=WINGMAN_DATABASE_URL
+  for app in hangar \
+    formation file-store
   do
-    echo "WINGMAN_DATABASE_URL=$db" \
-      > "$base/wingman/$app.env"
+    echo "$key=$db" \
+      > "$app.env"
   done
 )
 ```
@@ -98,7 +107,8 @@ already exists. For separate runtime roles, follow the
 
 ```bash
 systemctl --user daemon-reload
-systemctl --user start wingman.target
+systemctl --user start \
+  wingman.target
 ```
 
 **Hangar** · http://127.0.0.1:58423<br>
@@ -136,17 +146,19 @@ For Hangar, start the backend in one terminal.
 
 ```bash
 cd backend
-.venv/bin/wingman-hangar-server \
-  --config config/local/hangar.toml \
+source .venv/bin/activate
+cfg=config/local/hangar.toml
+wingman-hangar-server \
+  --config "$cfg" \
   --allow-insecure-http
 ```
 
 Start the web app in a second terminal.
 
 ```bash
-cd frontend
-WINGMAN_LOCAL_WEB=1 npm run dev \
-  --workspace @wingman/hangar-web -- \
+cd frontend/apps/hangar
+WINGMAN_LOCAL_WEB=1 \
+  npm run dev -- \
   --port 58423 --strictPort
 ```
 
