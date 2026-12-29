@@ -42,55 +42,83 @@ first chart after the corrected version arrives.
 
 ## Run Wingman locally
 
-Clone the `main` branch and run these commands from the checkout. Install Python 3, uv,
-PostgreSQL 18+, and Node.js LTS through nvm. The checkout selects Python and
-Node versions in `backend/.python-version` and `frontend/.nvmrc`. Install and
-authenticate OpenCode or Codex separately to run agent turns.
+This quickstart runs all three services on one Linux machine using systemd
+user units. You’ll need Git, Python 3, uv, nvm and a running PostgreSQL 18+
+server with its command-line tools.
+
+### 1. Prepare the checkout
 
 ```bash
-nvm use "$(cat frontend/.nvmrc)"
+git clone \
+  https://github.com/tf-wingman/wingman
+cd wingman
+nvm install "$(cat frontend/.nvmrc)"
 scripts/setup-local --systemd
 ```
 
-Use `nvm install "$(cat frontend/.nvmrc)"` if that version is missing. Setup
-installs locked dependencies and fills in missing files in
-`backend/config/local/` from the tracked examples. The generated configs bind
-to loopback and use HTTP for this single-machine setup. Edit the local
-TOMLs to change service settings. The Config UI writes to the same files.
+Setup installs the locked dependencies, creates missing configuration files
+under `backend/config/local/` and writes the user units. The defaults use
+HTTP on loopback. You can open the apps without model credentials.
 
-### Database and start
+### 2. Connect PostgreSQL
 
-Create a PostgreSQL database named `wingman` and give your migration connection
-ownership of it. Set `WINGMAN_DATABASE_URL` to that connection in your shell.
-Then run:
+For a fresh install, use a local PostgreSQL role that matches your login and
+can create databases. If you already have an empty database, skip `createdb`
+and set `db` to its owner’s connection URL. Run both blocks in the same shell.
 
 ```bash
+createdb wingman
+db=postgresql:///wingman
+export WINGMAN_DATABASE_URL="$db"
 backend/.venv/bin/wingman-db migrate
 ```
 
-For each of `hangar`, `formation`, and `file-store`, put the service's
-`WINGMAN_DATABASE_URL` in `~/.config/wingman/<service>.env` and restrict that file
-to your login. For a personal single-machine install you can use the same
-database connection in all three files. For separate runtime roles, follow the
-[backend grant instructions](backend/README.md#service-roles).
+For a personal installation, give each service the same connection. This
+creates private files in `~/.config/wingman/` by default and stops if a file
+already exists. For separate runtime roles, follow the
+[service grants guide](backend/README.md#service-roles).
+
+```bash
+(
+  set -euC
+  umask 077
+  base=${XDG_CONFIG_HOME:-$HOME/.config}
+  mkdir -p "$base/wingman"
+  for app in hangar formation file-store
+  do
+    echo "WINGMAN_DATABASE_URL=$db" \
+      > "$base/wingman/$app.env"
+  done
+)
+```
+
+### 3. Start the stack
 
 ```bash
 systemctl --user daemon-reload
-systemctl --user enable --now wingman.target
+systemctl --user start wingman.target
 ```
 
-| Service | Webapp | API |
-| --- | --- | --- |
-| File Store | http://127.0.0.1:58413 | http://127.0.0.1:57412/api/v1 |
-| Formation | http://127.0.0.1:58424 | http://127.0.0.1:57411/api/v1 |
-| Hangar | http://127.0.0.1:58423 | http://127.0.0.1:57410/api/v1 |
+**Hangar** · http://127.0.0.1:58423<br>
+API docs · http://127.0.0.1:57410/api/v1/docs
 
-Air Command connects to Wingman for coding sessions. Install it separately from
-https://github.com/tf-wingman/air-command
+**Formation** · http://127.0.0.1:58424<br>
+API docs · http://127.0.0.1:57411/api/v1/docs
 
-Open the webapps directly. Each API has Swagger at `/api/v1/docs` and readiness
-at `/health/ready`. See the [backend guide](backend/README.md) for chat setup
-and the [terminal client guide](cli/README.md) for CLI connections.
+**File Store** · http://127.0.0.1:58413<br>
+API docs · http://127.0.0.1:57412/api/v1/docs
+
+Open **Hangar → Nodes** and look for a **Reachable** main node. The
+**Formation → Board** view starts empty. Each backend uses `/api/v1` as its
+API base and serves a readiness check at `/health/ready`.
+
+To run your first agent, install and authenticate OpenCode on the Hangar
+host. In Hangar’s API docs, use the node, group, template and harness lists
+to pick IDs for `POST /api/v1/instances`. The [backend guide](backend/README.md)
+covers Codex, Claude Code and chat accounts.
+
+For a separate Codex and OpenCode workspace, see Jet at
+https://github.com/tf-wingman/jet
 
 ### Develop and update
 
