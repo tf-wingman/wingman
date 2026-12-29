@@ -11,8 +11,8 @@ the conversation and the files under review.
   <img src="docs/media/formation-light.webp" width="100%" alt="Formation board with 15 tasks across Queue, Work, Review, Rework, On hold and Closed. Plot the altitude trace is selected in Closed.">
 </picture>
 
-*Flight AX27 · The chart stops two minutes before landing. Follow the selected
-task from the first submission to the verified fix.*
+*Flight AX27 · The first chart stops two minutes before landing. Follow the
+selected task from the original submission to the verified fix.*
 
 <details>
 <summary><strong>Watch the review</strong> · 36 seconds · silent replay</summary>
@@ -24,6 +24,21 @@ agent actions. [Download the video with sound](docs/media/flight-ax27.mp4?raw=tr
 · MP4, 1080p, 7.7 MB
 
 </details>
+
+## Inside Wingman
+
+**[Formation](DIRECTIVES/SPECS/FORMATION.md)** dispatches tasks and tracks each
+[handoff](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md). In the demo, Vega tests
+the chart and flags the missing reading. Orion gets the brief, the chart and
+Vega’s findings, then sends the correction back to Vega for another check.
+
+**[Hangar](DIRECTIVES/SPECS/HANGAR.md)** runs each agent’s coding tool on its
+host machine. Open a task entry to jump to the exact exchange behind a verdict.
+You can also talk to agents through Telegram or Discord.
+
+**[File Store](DIRECTIVES/SPECS/FILE_STORE.md)** keeps immutable files on disk
+or in S3. Attachments link to their contents by hash, so you can still open the
+first chart after the corrected version arrives.
 
 ## Run Wingman locally
 
@@ -108,5 +123,4 @@ and the per-app `config.js` in `backend/config/local/web/`. The web units read
 [backend transport settings](backend/README.md). Update any API URL already
 saved by the browser through the connection form.
 
-- [Wingman specifications](DIRECTIVES/SPECS/INDEX.md)
-- [Formation task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md)
+[Specifications](DIRECTIVES/SPECS/INDEX.md) · [Task lifecycle](DIRECTIVES/SPECS/FORMATION_TASK_LIFECYCLE.md) · [MIT license](LICENSE)
